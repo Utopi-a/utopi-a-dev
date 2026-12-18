@@ -96,6 +96,7 @@ export function buildLedgerDisplayRows({
   permits,
   purpose,
   today,
+  lapsedByPermitId,
   from,
   to,
 }: {
@@ -104,6 +105,8 @@ export function buildLedgerDisplayRows({
   permits: (typeof ammoAcquisitionPermit.$inferSelect)[];
   purpose: LedgerPurpose;
   today: string;
+  /** 失効行と同じく今日の失効まで適用した、computeRunningPermitBalance の値 */
+  lapsedByPermitId: ReadonlyMap<string | null, number>;
   from?: string;
   to?: string;
 }): LedgerDisplayRow[] {
@@ -132,12 +135,14 @@ export function buildLedgerDisplayRows({
       }),
   });
 
+  // 有効期限までに使い切った許可は失効させる残りがないため、失効行を出さない。
   const permitExpiries = permitEvents
     .filter(
       (event) =>
         event.purpose === purpose &&
         event.eventKind === "expiry" &&
         event.permitId !== null &&
+        (lapsedByPermitId.get(event.permitId) ?? 0) > 0 &&
         isPermitEventOnOrBeforeToday({ occurredOn: event.occurredOn, today }) &&
         isWithinRange({ date: event.occurredOn, from, to }),
     )

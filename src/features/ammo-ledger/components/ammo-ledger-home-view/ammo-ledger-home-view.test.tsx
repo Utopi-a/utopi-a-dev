@@ -140,6 +140,7 @@ describe("AmmoLedgerHomeView の状況サマリ", () => {
     expiresOn: "2026-11-01",
     quantity: 500,
     memo: null,
+    returnedOn: null,
     createdAt: permitCreatedAt,
     updatedAt: permitCreatedAt,
   };

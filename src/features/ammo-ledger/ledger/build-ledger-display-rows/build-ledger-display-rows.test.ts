@@ -18,6 +18,7 @@ const permit = {
   expiresOn: "2026-12-31",
   quantity: 1200,
   memo: null,
+  returnedOn: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -33,6 +34,7 @@ const permit2 = {
   expiresOn: "2026-09-30",
   quantity: 800,
   memo: null,
+  returnedOn: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };

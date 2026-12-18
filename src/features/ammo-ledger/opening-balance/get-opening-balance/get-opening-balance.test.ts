@@ -44,6 +44,7 @@ describe("getOpeningBalance", () => {
           expiresOn: "2026-12-31",
           quantity: 1500,
           memo: null,
+          returnedOn: null,
           createdAt: new Date(),
           updatedAt: new Date(),
         },

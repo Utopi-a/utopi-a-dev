@@ -107,6 +107,7 @@ const permits = [
     expiresOn: "2026-02-15",
     quantity: 250,
     memo: null,
+    returnedOn: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
   },
@@ -121,6 +122,7 @@ const permits = [
     expiresOn: "2026-12-15",
     quantity: 4500,
     memo: null,
+    returnedOn: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
   },
@@ -137,6 +139,7 @@ const unlicensedQuota = {
   expiresOn: "2027-04-15",
   quantity: 300,
   memo: null,
+  returnedOn: null,
   createdAt: new Date("2026-10-15T00:00:00Z"),
   updatedAt: new Date("2026-10-15T00:00:00Z"),
 };

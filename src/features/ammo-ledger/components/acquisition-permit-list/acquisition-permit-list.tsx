@@ -8,21 +8,15 @@ import { MasterListItem } from "@/features/ammo-ledger/components/master-list-it
 import { formatStockQuantity } from "@/features/ammo-ledger/ledger/format-ledger-quantity/format-ledger-quantity";
 import { formatPermitExpiryLabel } from "@/features/ammo-ledger/permit/compute-permit-expiry/compute-permit-expiry";
 import {
-  computeCurrentPermitState,
-  filterByPurpose,
-} from "@/features/ammo-ledger/permit/compute-running-permit-balance/compute-running-permit-balance";
-import {
+  isPermitEnded,
   type PermitStatus,
-  resolvePermitStatus,
+  resolvePermitStatuses,
 } from "@/features/ammo-ledger/permit/resolve-permit-status/resolve-permit-status";
 import { isUnlicensedAcquisitionPermit } from "@/features/ammo-ledger/schema/acquisition-permit-kind";
-import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
 import {
   type LedgerPurpose,
   ledgerPurposeLabels,
-  ledgerPurposes,
 } from "@/features/ammo-ledger/schema/ledger-purpose";
-import type { PermitEventKind } from "@/features/ammo-ledger/schema/permit-event-kind";
 import { formatIsoDateForDisplay } from "@/lib/date/format-iso-date-for-display";
 
 type AcquisitionPermit = typeof ammoAcquisitionPermit.$inferSelect;
@@ -41,39 +35,6 @@ type PermitListItem = {
   isCarryover: boolean;
 };
 
-// 譲受記録は用途の中の許可から差し引くため、残りは用途ごとに計算する。
-function computePermitStates({
-  permitEvents,
-  ledgerEntries,
-  today,
-}: Omit<AcquisitionPermitListProps, "permits">): {
-  remainingByPermitId: Map<string | null, number>;
-  lapsedByPermitId: Map<string | null, number>;
-} {
-  const remainingByPermitId = new Map<string | null, number>();
-  const lapsedByPermitId = new Map<string | null, number>();
-  for (const purpose of ledgerPurposes) {
-    const state = computeCurrentPermitState({
-      permitEvents: filterByPurpose({ rows: permitEvents, purpose }).map((event) => ({
-        ...event,
-        eventKind: event.eventKind as PermitEventKind,
-      })),
-      ledgerEntries: filterByPurpose({ rows: ledgerEntries, purpose }).map((entry) => ({
-        ...entry,
-        category: entry.category as LedgerCategory,
-      })),
-      today,
-    });
-    for (const [permitId, remaining] of state.remainingByPermitId) {
-      remainingByPermitId.set(permitId, remaining);
-    }
-    for (const [permitId, lapsed] of state.lapsedByPermitId) {
-      lapsedByPermitId.set(permitId, lapsed);
-    }
-  }
-  return { remainingByPermitId, lapsedByPermitId };
-}
-
 function formatStatusLabel({ item }: { item: PermitListItem }): string {
   switch (item.status) {
     case "active":
@@ -89,7 +50,7 @@ function formatStatusLabel({ item }: { item: PermitListItem }): string {
 
 function PermitRow({ item, today }: { item: PermitListItem; today: string }) {
   const { permit, status } = item;
-  const isEnded = status === "used_up" || status === "expired";
+  const isEnded = isPermitEnded({ status });
   const isUnlicensed = isUnlicensedAcquisitionPermit(permit);
 
   return (
@@ -138,35 +99,19 @@ export function AcquisitionPermitList({
     return <p className="text-sm text-muted-foreground">まだ登録がありません。</p>;
   }
 
-  const { remainingByPermitId, lapsedByPermitId } = computePermitStates({
-    permitEvents,
-    ledgerEntries,
-    today,
-  });
   const carryoverPermitIds = new Set(
     permitEvents.flatMap((event) =>
       event.eventKind === "carryover" && event.permitId ? [event.permitId] : [],
     ),
   );
-  const items = permits.map((permit): PermitListItem => {
-    const remaining = remainingByPermitId.get(permit.id) ?? 0;
-    return {
-      permit,
-      remaining,
-      status: resolvePermitStatus({
-        grantedOn: permit.grantedOn,
-        expiresOn: permit.expiresOn,
-        remaining: today > permit.expiresOn ? (lapsedByPermitId.get(permit.id) ?? 0) : remaining,
-        today,
-      }),
-      isCarryover: carryoverPermitIds.has(permit.id),
-    };
-  });
+  const items = resolvePermitStatuses({ permits, permitEvents, ledgerEntries, today }).map(
+    (item): PermitListItem => ({ ...item, isCarryover: carryoverPermitIds.has(item.permit.id) }),
+  );
   const currentItems = [
     ...items.filter((item) => item.status === "active"),
     ...items.filter((item) => item.status === "upcoming"),
   ];
-  const endedItems = items.filter((item) => item.status === "used_up" || item.status === "expired");
+  const endedItems = items.filter(isPermitEnded);
 
   return (
     <div className="space-y-4">

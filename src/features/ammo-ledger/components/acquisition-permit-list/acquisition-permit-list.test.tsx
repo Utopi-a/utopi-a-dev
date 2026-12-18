@@ -209,7 +209,7 @@ describe("AcquisitionPermitList", () => {
     expect(expiredRow).not.toBeVisible();
   });
 
-  it.fails("有効期限までに使い切った許可は、期限後も期限切れではなく使い切りと出す", () => {
+  it("有効期限までに使い切った許可は、期限後も期限切れではなく使い切りと出す", () => {
     const usedUp = buildPermit({
       id: "used-up",
       name: "使い切った許可",

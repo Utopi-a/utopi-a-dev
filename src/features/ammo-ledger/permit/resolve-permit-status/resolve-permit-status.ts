@@ -3,8 +3,9 @@ import { isPermitActive } from "@/features/ammo-ledger/permit/compute-permit-exp
 export type PermitStatus = "active" | "upcoming" | "used_up" | "expired";
 
 /**
- * 今日時点の許可の状態。remaining は computeCurrentPermitState の remainingByPermitId の値で、
- * 有効期間中でも残りがなければ使い切りとする。
+ * 今日時点の許可の状態。remaining は、有効期間中なら computeCurrentPermitState の
+ * remainingByPermitId の値、期限後なら lapsedByPermitId の値（失効で消えた残り）。
+ * 残りがなければ、期限の前後を問わず使い切りとする。
  */
 export function resolvePermitStatus({
   grantedOn,
@@ -20,8 +21,8 @@ export function resolvePermitStatus({
   if (today < grantedOn) {
     return "upcoming";
   }
-  if (!isPermitActive({ grantedOn, expiresOn, today })) {
-    return "expired";
+  if (remaining <= 0) {
+    return "used_up";
   }
-  return remaining > 0 ? "active" : "used_up";
+  return isPermitActive({ grantedOn, expiresOn, today }) ? "active" : "expired";
 }

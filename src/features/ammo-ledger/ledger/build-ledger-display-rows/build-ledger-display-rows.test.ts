@@ -43,6 +43,7 @@ describe("buildLedgerDisplayRows", () => {
   it("許可繰越行を記録より前に並べる", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map(),
       today,
       permits: [permit],
       permitEvents: [
@@ -101,6 +102,7 @@ describe("buildLedgerDisplayRows", () => {
   it("同じ許可種別×目的の許可繰越行は1行にまとめる", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map(),
       today,
       permits: [permit, permit2],
       permitEvents: [
@@ -143,6 +145,7 @@ describe("buildLedgerDisplayRows", () => {
   it("同日の記録は許可残数失効より前に並べる", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map([["permit-1", 1200]]),
       today: "2026-12-31",
       permits: [permit],
       permitEvents: [
@@ -197,6 +200,7 @@ describe("buildLedgerDisplayRows", () => {
   it("許可残数失効行を帳簿に含める", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map([["permit-1", 1200]]),
       today: "2026-12-31",
       permits: [permit],
       permitEvents: [
@@ -239,6 +243,7 @@ describe("buildLedgerDisplayRows", () => {
   it("印刷期間外の許可繰越は含めない", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map(),
       today,
       permits: [permit],
       from: "2026-01-01",
@@ -266,6 +271,7 @@ describe("buildLedgerDisplayRows", () => {
   it("期間外の帳簿記録は含めない", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map(),
       today,
       permits: [],
       permitEvents: [],
@@ -299,6 +305,7 @@ describe("buildLedgerDisplayRows", () => {
   it("未来の許可残数失効行は帳簿に含めない", () => {
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
+      lapsedByPermitId: new Map(),
       today,
       permits: [permit],
       permitEvents: [
@@ -380,17 +387,18 @@ describe("buildLedgerDisplayRows", () => {
         updatedAt: new Date(),
       },
     ];
+    const { balanceById: permitBalances, lapsedByPermitId } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries: entries.map((entry) => ({ ...entry, category: "acquire" as const })),
+      today: "2026-10-31",
+    });
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
       today: "2026-10-31",
       permits: [permit, permit2],
       permitEvents,
       entries,
-    });
-    const permitBalances = computeRunningPermitBalance({
-      permitEvents,
-      ledgerEntries: entries.map((entry) => ({ ...entry, category: "acquire" as const })),
-      today: "2026-10-31",
+      lapsedByPermitId,
     });
 
     // 譲受500は有効期限の早い permit-2 から差し引くため、permit-2 の失効で消えるのは残りの300だけ
@@ -442,17 +450,18 @@ describe("buildLedgerDisplayRows", () => {
       updatedAt: new Date(),
     }));
 
+    const { balanceById: permitBalances, lapsedByPermitId } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries: [],
+      today: "2026-07-01",
+    });
     const rows = buildLedgerDisplayRows({
       purpose: "shooting",
       today: "2026-07-01",
       permits: [],
       permitEvents,
       entries: [],
-    });
-    const permitBalances = computeRunningPermitBalance({
-      permitEvents,
-      ledgerEntries: [],
-      today: "2026-07-01",
+      lapsedByPermitId,
     });
 
     expect(rows.map((row) => resolveDisplayRowPermitBalance({ row, permitBalances }))).toEqual([
@@ -460,7 +469,7 @@ describe("buildLedgerDisplayRows", () => {
     ]);
   });
 
-  it.fails("有効期限までに使い切った許可は、失効させる残りがないため失効行を出さない", () => {
+  it("有効期限までに使い切った許可は、失効させる残りがないため失効行を出さない", () => {
     const permitEvents = [
       {
         id: "pe-grant-1",

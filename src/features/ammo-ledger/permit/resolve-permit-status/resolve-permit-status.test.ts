@@ -18,7 +18,7 @@ describe("resolvePermitStatus", () => {
     expect(resolvePermitStatus({ ...period, remaining: 100, today: "2027-03-01" })).toBe("expired");
   });
 
-  it.fails("有効期限までに使い切った許可は、期限後も使い切り", () => {
+  it("有効期限までに使い切った許可は、期限後も使い切り", () => {
     expect(resolvePermitStatus({ ...period, remaining: 0, today: "2027-03-01" })).toBe("used_up");
   });
 });

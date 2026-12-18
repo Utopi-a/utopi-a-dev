@@ -51,7 +51,11 @@ describe("computeRunningPermitBalance", () => {
       acquire({ id: "e2", occurredOn: "2026-01-10", quantity: 20 }),
     ];
 
-    const balances = computeRunningPermitBalance({ permitEvents, ledgerEntries, today });
+    const { balanceById: balances } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries,
+      today,
+    });
 
     expect(balances.get("e1")).toBe(70);
     expect(balances.get("e2")).toBe(50);
@@ -72,7 +76,11 @@ describe("computeRunningPermitBalance", () => {
       { id: "e2", occurredOn: "2026-01-03", category: "consume" as const, quantity: 10 },
     ];
 
-    const balances = computeRunningPermitBalance({ permitEvents, ledgerEntries, today });
+    const { balanceById: balances } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries,
+      today,
+    });
 
     expect(balances.get("e1")).toBe(25);
     expect(balances.get("e2")).toBe(25);
@@ -90,7 +98,9 @@ describe("computeRunningPermitBalance", () => {
     ];
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2026-02-01", quantity: 150 })];
 
-    expect(computeRunningPermitBalance({ permitEvents, ledgerEntries, today }).get("e1")).toBe(0);
+    expect(
+      computeRunningPermitBalance({ permitEvents, ledgerEntries, today }).balanceById.get("e1"),
+    ).toBe(0);
   });
 
   it("失効は失効した許可の残りだけを消し、期間が重なる別の許可の残りは残す", () => {
@@ -128,7 +138,7 @@ describe("computeRunningPermitBalance", () => {
       { id: "e2", occurredOn: "2026-12-20", category: "consume" as const, quantity: 10 },
     ];
 
-    const balances = computeRunningPermitBalance({
+    const { balanceById: balances } = computeRunningPermitBalance({
       permitEvents,
       ledgerEntries,
       today: "2026-12-31",
@@ -164,7 +174,7 @@ describe("computeRunningPermitBalance", () => {
     ];
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2026-03-01", quantity: 30 })];
 
-    const balances = computeRunningPermitBalance({
+    const { balanceById: balances } = computeRunningPermitBalance({
       permitEvents,
       ledgerEntries,
       today: "2026-12-31",
@@ -210,7 +220,7 @@ describe("computeRunningPermitBalance", () => {
       acquire({ id: "e2", occurredOn: "2026-06-08", quantity: 20 }),
     ];
 
-    const balances = computeRunningPermitBalance({
+    const { balanceById: balances } = computeRunningPermitBalance({
       permitEvents,
       ledgerEntries,
       today: "2026-06-08",
@@ -234,7 +244,11 @@ describe("computeRunningPermitBalance", () => {
     ];
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2026-06-07", quantity: 30 })];
 
-    const balances = computeRunningPermitBalance({ permitEvents, ledgerEntries, today });
+    const { balanceById: balances } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries,
+      today,
+    });
 
     expect(balances.get("e1")).toBe(70);
     expect(balances.get("x1")).toBe(0);
@@ -253,7 +267,11 @@ describe("computeRunningPermitBalance", () => {
     ];
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2026-06-07", quantity: 20 })];
 
-    const balances = computeRunningPermitBalance({ permitEvents, ledgerEntries, today });
+    const { balanceById: balances } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries,
+      today,
+    });
 
     expect(balances.get("e1")).toBe(30);
     expect(balances.get("x1")).toBe(0);
@@ -282,7 +300,7 @@ describe("computeRunningPermitBalance", () => {
       acquire({ id: "e2", occurredOn: "2026-07-01", quantity: 10 }),
     ];
 
-    const balances = computeRunningPermitBalance({
+    const { balanceById: balances } = computeRunningPermitBalance({
       permitEvents,
       ledgerEntries,
       today: "2026-12-31",
@@ -318,7 +336,7 @@ describe("computeRunningPermitBalance", () => {
     ];
 
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2026-06-08", quantity: 20 })];
-    const balances = computeRunningPermitBalance({
+    const { balanceById: balances } = computeRunningPermitBalance({
       permitEvents,
       ledgerEntries,
       today: "2026-06-08",
@@ -360,7 +378,9 @@ describe("computeRunningPermitBalance", () => {
     ];
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2026-06-07", quantity: 30 })];
 
-    expect(computeRunningPermitBalance({ permitEvents, ledgerEntries, today }).get("e1")).toBe(470);
+    expect(
+      computeRunningPermitBalance({ permitEvents, ledgerEntries, today }).balanceById.get("e1"),
+    ).toBe(470);
     expect(
       computeCurrentPermitState({ permitEvents, ledgerEntries: [], today: "2026-06-08" }).balance,
     ).toBe(500);
@@ -379,7 +399,11 @@ describe("computeRunningPermitBalance", () => {
     ];
     const ledgerEntries = [acquire({ id: "e1", occurredOn: "2027-01-05", quantity: 30 })];
 
-    const balances = computeRunningPermitBalance({ permitEvents, ledgerEntries, today });
+    const { balanceById: balances } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries,
+      today,
+    });
 
     expect(balances.get("e1")).toBe(70);
     expect(balances.has("x1")).toBe(false);

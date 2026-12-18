@@ -209,6 +209,31 @@ describe("AcquisitionPermitList", () => {
     expect(expiredRow).not.toBeVisible();
   });
 
+  it.fails("有効期限までに使い切った許可は、期限後も期限切れではなく使い切りと出す", () => {
+    const usedUp = buildPermit({
+      id: "used-up",
+      name: "使い切った許可",
+      grantedOn: "2026-01-01",
+      expiresOn: "2026-12-15",
+      quantity: 4500,
+    });
+    render(
+      <AcquisitionPermitList
+        permits={[usedUp]}
+        permitEvents={buildEventsFor({ permit: usedUp, openKind: "carryover" })}
+        ledgerEntries={[
+          acquire({ id: "e1", occurredOn: "2026-05-01", quantity: 3000 }),
+          acquire({ id: "e2", occurredOn: "2026-09-27", quantity: 1500 }),
+        ]}
+        today="2026-12-18"
+      />,
+    );
+
+    const row = findPermitRow({ name: "使い切った許可" });
+    expect(row).toHaveTextContent("使い切り");
+    expect(row).not.toHaveTextContent("期限切れ");
+  });
+
   it("年初繰越から作った許可にだけ年初繰越の印を付ける", () => {
     renderList();
 

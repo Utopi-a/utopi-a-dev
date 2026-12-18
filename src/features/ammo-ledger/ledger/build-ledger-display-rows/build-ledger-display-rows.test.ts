@@ -459,4 +459,56 @@ describe("buildLedgerDisplayRows", () => {
       100, 0,
     ]);
   });
+
+  it.fails("有効期限までに使い切った許可は、失効させる残りがないため失効行を出さない", () => {
+    const permitEvents = [
+      {
+        id: "pe-grant-1",
+        permitId: "permit-1",
+        eventKind: "grant" as const,
+        occurredOn: "2026-01-01",
+        quantity: 1200,
+      },
+      {
+        id: "pe-grant-2",
+        permitId: "permit-2",
+        eventKind: "grant" as const,
+        occurredOn: "2026-01-01",
+        quantity: 800,
+      },
+      {
+        id: "pe-expiry-2",
+        permitId: "permit-2",
+        eventKind: "expiry" as const,
+        occurredOn: "2026-09-30",
+        quantity: 0,
+      },
+    ].map((event) => ({
+      ...event,
+      userId: "u1",
+      purpose: "shooting",
+      memo: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+    // 有効期限の早い permit-2 から差し引くため、800 で permit-2 を使い切る
+    const entries = [
+      buildTestEntry({ id: "e1", category: "acquire", occurredOn: "2026-03-01", quantity: 800 }),
+    ];
+    const { lapsedByPermitId } = computeRunningPermitBalance({
+      permitEvents,
+      ledgerEntries: entries.map((entry) => ({ ...entry, category: "acquire" as const })),
+      today: "2026-10-31",
+    });
+    const rows = buildLedgerDisplayRows({
+      purpose: "shooting",
+      today: "2026-10-31",
+      permits: [permit, permit2],
+      permitEvents,
+      entries,
+      lapsedByPermitId,
+    });
+
+    expect(rows.map((row) => row.kind)).toEqual(["entry"]);
+  });
 });

@@ -3,6 +3,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
+import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 const databaseName = `ammo_server_integration_${crypto.randomUUID().replaceAll("-", "")}`;
 let admin: ReturnType<typeof postgres> | undefined;
@@ -13,6 +14,7 @@ let upsertLedgerProfileAction: typeof import("@/features/ammo-ledger/profile/ups
 let getLedgerProfile: typeof import("@/features/ammo-ledger/profile/get-ledger-profile/get-ledger-profile").getLedgerProfile;
 let createTransactionAction: typeof import("@/features/ammo-ledger/transactions/create-transaction/create-transaction-action").createTransactionAction;
 let createUnlicensedAcquisitionQuotaAction: typeof import("@/features/ammo-ledger/permit/create-unlicensed-acquisition-quota/create-unlicensed-acquisition-quota-action").createUnlicensedAcquisitionQuotaAction;
+let updateAcquisitionPermitReturnAction: typeof import("@/features/ammo-ledger/permit/update-acquisition-permit-return/update-acquisition-permit-return-action").updateAcquisitionPermitReturnAction;
 let reorderLedgerEntryAction: typeof import("@/features/ammo-ledger/transactions/reorder-ledger-entry/reorder-ledger-entry-action").reorderLedgerEntryAction;
 let getDb: typeof import("@/db").getDb | undefined;
 let databaseCreated = false;
@@ -63,6 +65,9 @@ beforeAll(async () => {
   ));
   ({ createUnlicensedAcquisitionQuotaAction } = await import(
     "@/features/ammo-ledger/permit/create-unlicensed-acquisition-quota/create-unlicensed-acquisition-quota-action"
+  ));
+  ({ updateAcquisitionPermitReturnAction } = await import(
+    "@/features/ammo-ledger/permit/update-acquisition-permit-return/update-acquisition-permit-return-action"
   ));
   ({ reorderLedgerEntryAction } = await import(
     "@/features/ammo-ledger/transactions/reorder-ledger-entry/reorder-ledger-entry-action"
@@ -917,6 +922,95 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
     await expect(createTransactionAction(huntingAcquire)).resolves.toMatchObject({
       ok: true,
       entry: { category: "acquire", purpose: "hunting", quantity: 50 },
+    });
+  });
+
+  describe("譲受許可の返納日", () => {
+    // 期限前に使い切った許可、残りを残して期限切れの許可、有効中の許可、終わった無許可譲受の枠
+    async function seedPermits() {
+      const fixture = await seedLedger({ stock: 0 });
+      const ids = {
+        usedUp: `used-up-${fixture.userId}`,
+        expired: `expired-${fixture.userId}`,
+        active: `active-${fixture.userId}`,
+        quota: `quota-${fixture.userId}`,
+      };
+      await sql`insert into ammo_acquisition_permit
+        (id, user_id, ledger_purpose, kind, name, permit_purpose, granted_on, expires_on, quantity)
+        values
+          (${ids.usedUp}, ${fixture.userId}, 'hunting', 'permit', 'test', 'test', '2025-04-01', '2026-03-31', 50),
+          (${ids.expired}, ${fixture.userId}, 'pest_control', 'permit', 'test', 'test', '2025-04-01', '2026-03-31', 50),
+          (${ids.active}, ${fixture.userId}, 'pest_control', 'permit', 'test', 'test', '2026-04-01', '2099-03-31', 50),
+          (${ids.quota}, ${fixture.userId}, 'hunting', 'unlicensed', '無許可譲受', 'test', '2025-10-15', '2026-04-15', 300)`;
+      for (const [permitId, purpose, quantity, expiresOn, grantedOn] of [
+        [ids.usedUp, "hunting", 50, "2026-03-31", "2025-04-01"],
+        [ids.expired, "pest_control", 50, "2026-03-31", "2025-04-01"],
+        [ids.active, "pest_control", 50, "2099-03-31", "2026-04-01"],
+        [ids.quota, "hunting", 300, "2026-04-15", "2025-10-15"],
+      ] as const) {
+        await sql`insert into ammo_permit_event
+          (id, user_id, permit_id, purpose, event_kind, occurred_on, quantity)
+          values
+            (${`${permitId}-grant`}, ${fixture.userId}, ${permitId}, ${purpose}, 'grant', ${grantedOn}, ${quantity}),
+            (${`${permitId}-expiry`}, ${fixture.userId}, ${permitId}, ${purpose}, 'expiry', ${expiresOn}, 0)`;
+      }
+      // 期限の早い許可から差し引くため、狩猟用の50発は使い切りの許可に充てる
+      await sql`insert into ammo_ledger_entry
+        (id, user_id, category, purpose, occurred_on, day_order, ammo_type_id, ammo_type_name, quantity)
+        values (${`acquire-${fixture.userId}`}, ${fixture.userId}, 'acquire', 'hunting', '2025-09-01', 0,
+          ${fixture.ammoTypeId}, '12番・散弾', 50)`;
+      return { fixture, ids };
+    }
+
+    async function readReturnedOn({ id }: { id: string }) {
+      const [row] = await sql`select returned_on from ammo_acquisition_permit where id = ${id}`;
+      return row?.returned_on ?? null;
+    }
+
+    it("使い切り・期限切れの許可に返納日を記録し、取り消せる", async () => {
+      const { ids } = await seedPermits();
+
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.usedUp, returnedOn: "2026-04-10" }),
+      ).resolves.toEqual({ ok: true });
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.expired, returnedOn: "2026-04-10" }),
+      ).resolves.toEqual({ ok: true });
+      expect(await readReturnedOn({ id: ids.usedUp })).toBe("2026-04-10");
+      expect(await readReturnedOn({ id: ids.expired })).toBe("2026-04-10");
+
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.usedUp, returnedOn: null }),
+      ).resolves.toEqual({ ok: true });
+      expect(await readReturnedOn({ id: ids.usedUp })).toBeNull();
+    });
+
+    it("有効中の許可・無許可譲受の枠・範囲外の日付・他人の許可には記録しない", async () => {
+      const { fixture, ids } = await seedPermits();
+      const tomorrow = new Date(`${getTokyoIsoDate()}T00:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+
+      for (const input of [
+        { id: ids.active, returnedOn: "2026-04-10" },
+        { id: ids.quota, returnedOn: "2026-04-20" },
+        { id: ids.usedUp, returnedOn: "2025-03-31" },
+        { id: ids.usedUp, returnedOn: tomorrow.toISOString().slice(0, 10) },
+        { id: ids.usedUp, returnedOn: "2026/04/10" },
+      ]) {
+        await expect(updateAcquisitionPermitReturnAction(input)).resolves.toMatchObject({
+          ok: false,
+        });
+      }
+
+      // seedLedger は認証の利用者を新しい利用者に切り替える
+      await seedLedger({ stock: 0 });
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.expired, returnedOn: "2026-04-10" }),
+      ).resolves.toMatchObject({ ok: false, error: "許可が見つかりません" });
+
+      const rows = await sql`select returned_on from ammo_acquisition_permit
+        where user_id = ${fixture.userId} and returned_on is not null`;
+      expect(rows).toEqual([]);
     });
   });
 });

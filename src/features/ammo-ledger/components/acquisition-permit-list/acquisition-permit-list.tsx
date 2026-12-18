@@ -8,21 +8,15 @@ import { MasterListItem } from "@/features/ammo-ledger/components/master-list-it
 import { formatStockQuantity } from "@/features/ammo-ledger/ledger/format-ledger-quantity/format-ledger-quantity";
 import { formatPermitExpiryLabel } from "@/features/ammo-ledger/permit/compute-permit-expiry/compute-permit-expiry";
 import {
-  computeCurrentPermitState,
-  filterByPurpose,
-} from "@/features/ammo-ledger/permit/compute-running-permit-balance/compute-running-permit-balance";
-import {
+  isPermitEnded,
   type PermitStatus,
-  resolvePermitStatus,
+  resolvePermitStatuses,
 } from "@/features/ammo-ledger/permit/resolve-permit-status/resolve-permit-status";
 import { isUnlicensedAcquisitionPermit } from "@/features/ammo-ledger/schema/acquisition-permit-kind";
-import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
 import {
   type LedgerPurpose,
   ledgerPurposeLabels,
-  ledgerPurposes,
 } from "@/features/ammo-ledger/schema/ledger-purpose";
-import type { PermitEventKind } from "@/features/ammo-ledger/schema/permit-event-kind";
 import { formatIsoDateForDisplay } from "@/lib/date/format-iso-date-for-display";
 
 type AcquisitionPermit = typeof ammoAcquisitionPermit.$inferSelect;
@@ -41,40 +35,14 @@ type PermitListItem = {
   isCarryover: boolean;
 };
 
-// 譲受記録は用途の中の許可から差し引くため、残りは用途ごとに計算する。
-function computePermitStates({
-  permitEvents,
-  ledgerEntries,
-  today,
-}: Omit<AcquisitionPermitListProps, "permits">): {
-  remainingByPermitId: Map<string | null, number>;
-  lapsedByPermitId: Map<string | null, number>;
-} {
-  const remainingByPermitId = new Map<string | null, number>();
-  const lapsedByPermitId = new Map<string | null, number>();
-  for (const purpose of ledgerPurposes) {
-    const state = computeCurrentPermitState({
-      permitEvents: filterByPurpose({ rows: permitEvents, purpose }).map((event) => ({
-        ...event,
-        eventKind: event.eventKind as PermitEventKind,
-      })),
-      ledgerEntries: filterByPurpose({ rows: ledgerEntries, purpose }).map((entry) => ({
-        ...entry,
-        category: entry.category as LedgerCategory,
-      })),
-      today,
-    });
-    for (const [permitId, remaining] of state.remainingByPermitId) {
-      remainingByPermitId.set(permitId, remaining);
-    }
-    for (const [permitId, lapsed] of state.lapsedByPermitId) {
-      lapsedByPermitId.set(permitId, lapsed);
-    }
-  }
-  return { remainingByPermitId, lapsedByPermitId };
+function formatStatusLabel({ item }: { item: PermitListItem }): string {
+  const { returnedOn } = item.permit;
+  return returnedOn
+    ? `${formatBaseStatusLabel({ item })}・返納済み ${formatIsoDateForDisplay({ value: returnedOn })}`
+    : formatBaseStatusLabel({ item });
 }
 
-function formatStatusLabel({ item }: { item: PermitListItem }): string {
+function formatBaseStatusLabel({ item }: { item: PermitListItem }): string {
   switch (item.status) {
     case "active":
       return `残り ${formatStockQuantity({ quantity: item.remaining })}`;
@@ -89,7 +57,7 @@ function formatStatusLabel({ item }: { item: PermitListItem }): string {
 
 function PermitRow({ item, today }: { item: PermitListItem; today: string }) {
   const { permit, status } = item;
-  const isEnded = status === "used_up" || status === "expired";
+  const isEnded = isPermitEnded({ status });
   const isUnlicensed = isUnlicensedAcquisitionPermit(permit);
 
   return (
@@ -123,7 +91,15 @@ function PermitRow({ item, today }: { item: PermitListItem; today: string }) {
             : formatPermitExpiryLabel({ expiresOn: permit.expiresOn, today })}
         </span>
       </span>
-      <AcquisitionPermitRowActions permitId={permit.id} />
+      <AcquisitionPermitRowActions
+        permitId={permit.id}
+        permitReturn={
+          // 返納後に帳簿の訂正で残りが戻ることがあるため、記録済みなら状態に関係なく取り消せるようにする
+          !isUnlicensed && (isEnded || permit.returnedOn)
+            ? { grantedOn: permit.grantedOn, returnedOn: permit.returnedOn, today }
+            : undefined
+        }
+      />
     </MasterListItem>
   );
 }
@@ -138,35 +114,24 @@ export function AcquisitionPermitList({
     return <p className="text-sm text-muted-foreground">まだ登録がありません。</p>;
   }
 
-  const { remainingByPermitId, lapsedByPermitId } = computePermitStates({
-    permitEvents,
-    ledgerEntries,
-    today,
-  });
   const carryoverPermitIds = new Set(
     permitEvents.flatMap((event) =>
       event.eventKind === "carryover" && event.permitId ? [event.permitId] : [],
     ),
   );
-  const items = permits.map((permit): PermitListItem => {
-    const remaining = remainingByPermitId.get(permit.id) ?? 0;
-    return {
-      permit,
-      remaining,
-      status: resolvePermitStatus({
-        grantedOn: permit.grantedOn,
-        expiresOn: permit.expiresOn,
-        remaining: today > permit.expiresOn ? (lapsedByPermitId.get(permit.id) ?? 0) : remaining,
-        today,
-      }),
-      isCarryover: carryoverPermitIds.has(permit.id),
-    };
-  });
+  const items = resolvePermitStatuses({ permits, permitEvents, ledgerEntries, today }).map(
+    (item): PermitListItem => ({ ...item, isCarryover: carryoverPermitIds.has(item.permit.id) }),
+  );
   const currentItems = [
     ...items.filter((item) => item.status === "active"),
     ...items.filter((item) => item.status === "upcoming"),
   ];
-  const endedItems = items.filter((item) => item.status === "used_up" || item.status === "expired");
+  const endedItems = items.filter(isPermitEnded);
+  // 許可証は使い切り・期限満了の後に返納するため、未返納の許可は折りたたまずに出す
+  const awaitingReturnItems = endedItems.filter(
+    (item) => !isUnlicensedAcquisitionPermit(item.permit) && !item.permit.returnedOn,
+  );
+  const closedItems = endedItems.filter((item) => !awaitingReturnItems.includes(item));
 
   return (
     <div className="space-y-4">
@@ -179,13 +144,25 @@ export function AcquisitionPermitList({
       ) : (
         <p className="text-sm text-muted-foreground">有効な許可・開始前の許可はありません。</p>
       )}
-      {endedItems.length > 0 ? (
+      {awaitingReturnItems.length > 0 ? (
+        <section aria-labelledby="permit-awaiting-return-heading" className="space-y-2">
+          <h3 id="permit-awaiting-return-heading" className="text-sm font-medium">
+            返納待ち（{awaitingReturnItems.length}件）
+          </h3>
+          <ul className="divide-y divide-border/50 text-sm">
+            {awaitingReturnItems.map((item) => (
+              <PermitRow key={item.permit.id} item={item} today={today} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {closedItems.length > 0 ? (
         <details className="rounded-lg border border-border/60 px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
-            終了した許可（期限切れ・使い切り {endedItems.length}件）
+            終了した許可（{closedItems.length}件）
           </summary>
           <ul className="mt-3 divide-y divide-border/50 text-sm">
-            {endedItems.map((item) => (
+            {closedItems.map((item) => (
               <PermitRow key={item.permit.id} item={item} today={today} />
             ))}
           </ul>

@@ -1,0 +1,1 @@
+ALTER TABLE "ammo_acquisition_permit" ADD COLUMN "returned_on" text;

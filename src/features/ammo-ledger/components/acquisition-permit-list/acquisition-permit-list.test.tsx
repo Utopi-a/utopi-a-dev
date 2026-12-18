@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ammoAcquisitionPermit,
@@ -11,6 +12,13 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock(
   "@/features/ammo-ledger/permit/delete-acquisition-permit/delete-acquisition-permit-action",
   () => ({ deleteAcquisitionPermitAction: vi.fn() }),
+);
+const { updateAcquisitionPermitReturnAction } = vi.hoisted(() => ({
+  updateAcquisitionPermitReturnAction: vi.fn(async () => ({ ok: true as const })),
+}));
+vi.mock(
+  "@/features/ammo-ledger/permit/update-acquisition-permit-return/update-acquisition-permit-return-action",
+  () => ({ updateAcquisitionPermitReturnAction }),
 );
 
 const createdAt = new Date("2026-01-01T00:00:00Z");
@@ -27,13 +35,14 @@ function buildPermit({
   expiresOn,
   quantity,
   ledgerPurpose = "shooting",
-}: Pick<Permit, "id" | "name" | "grantedOn" | "expiresOn" | "quantity"> & {
-  ledgerPurpose?: string;
-}): Permit {
+  kind = "permit",
+  returnedOn = null,
+}: Pick<Permit, "id" | "name" | "grantedOn" | "expiresOn" | "quantity"> &
+  Partial<Pick<Permit, "ledgerPurpose" | "kind" | "returnedOn">>): Permit {
   return {
     id,
     userId: "user-1",
-    kind: "permit",
+    kind,
     ledgerPurpose,
     name,
     permitPurpose: "標的射撃",
@@ -41,6 +50,7 @@ function buildPermit({
     expiresOn,
     quantity,
     memo: null,
+    returnedOn,
     createdAt,
     updatedAt: createdAt,
   };
@@ -188,25 +198,146 @@ describe("AcquisitionPermitList", () => {
     expect(findPermitRow({ name: "次の許可" })).toHaveTextContent("開始前");
   });
 
-  it("有効 → 開始前の順に並べ、終了した許可は折りたたんで状態を出す", () => {
+  it("有効 → 開始前の順に並べ、返納していない終了した許可は折りたたまず返納待ちに出す", () => {
     renderList();
 
+    const awaitingReturn = screen.getByRole("region", { name: "返納待ち（2件）" });
     const visibleRows = screen
       .getAllByRole("listitem")
-      .filter((row) => row.closest("details") === null);
+      .filter((row) => !awaitingReturn.contains(row));
     expect(visibleRows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("狩猟の許可"),
       expect.stringContaining("今年の許可"),
       expect.stringContaining("次の許可"),
     ]);
 
-    expect(screen.getByText("終了した許可（期限切れ・使い切り 2件）")).toBeVisible();
-    const usedUpRow = findPermitRow({ name: "繰越の許可" });
-    const expiredRow = findPermitRow({ name: "昨年の許可" });
+    const usedUpRow = within(awaitingReturn)
+      .getByText(/繰越の許可/)
+      .closest("li");
+    const expiredRow = within(awaitingReturn)
+      .getByText(/昨年の許可/)
+      .closest("li");
     expect(usedUpRow).toHaveTextContent("使い切り");
     expect(expiredRow).toHaveTextContent("期限切れ");
-    expect(usedUpRow).not.toBeVisible();
-    expect(expiredRow).not.toBeVisible();
+    expect(usedUpRow).toBeVisible();
+    expect(expiredRow).toBeVisible();
+    expect(within(awaitingReturn).getAllByRole("button", { name: "返納を記録" })).toHaveLength(2);
+    expect(screen.queryByText(/終了した許可/)).not.toBeInTheDocument();
+    // 有効な許可には返納の操作を出さない
+    expect(
+      within(findPermitRow({ name: "今年の許可" })).queryByRole("button", { name: /返納/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("返納を記録すると、今日を既定の返納日として保存する", async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await user.click(
+      within(findPermitRow({ name: "昨年の許可" })).getByRole("button", { name: "返納を記録" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "許可証の返納日" });
+    expect(within(dialog).getByLabelText("返納日")).toHaveValue("2026/10/13");
+    await user.click(within(dialog).getByRole("button", { name: "記録する" }));
+
+    expect(updateAcquisitionPermitReturnAction).toHaveBeenCalledWith({
+      id: "expired",
+      returnedOn: today,
+    });
+  });
+
+  it("返納済みの許可は折りたたんだ終了した許可に返納日つきで出し、返納を取り消せる", async () => {
+    const user = userEvent.setup();
+    const returned = buildPermit({
+      id: "returned",
+      name: "返納した許可",
+      grantedOn: "2025-03-01",
+      expiresOn: "2026-02-28",
+      quantity: 500,
+      returnedOn: "2026-03-05",
+    });
+    render(
+      <AcquisitionPermitList
+        permits={[returned]}
+        permitEvents={buildEventsFor({ permit: returned })}
+        ledgerEntries={[]}
+        today={today}
+      />,
+    );
+
+    expect(screen.queryByRole("region", { name: /返納待ち/ })).not.toBeInTheDocument();
+    expect(screen.getByText("終了した許可（1件）")).toBeVisible();
+    const row = findPermitRow({ name: "返納した許可" });
+    expect(row).toHaveTextContent("期限切れ・返納済み 2026/03/05");
+    expect(row).not.toBeVisible();
+
+    await user.click(screen.getByText("終了した許可（1件）"));
+    await user.click(within(row).getByRole("button", { name: "返納日を編集" }));
+    const dialog = screen.getByRole("dialog", { name: "許可証の返納日" });
+    expect(within(dialog).getByLabelText("返納日")).toHaveValue("2026/03/05");
+    await user.click(within(dialog).getByRole("button", { name: "返納を取り消す" }));
+
+    expect(updateAcquisitionPermitReturnAction).toHaveBeenCalledWith({
+      id: "returned",
+      returnedOn: null,
+    });
+  });
+
+  it("返納を記録したあと帳簿の訂正で許可が有効に戻っても、返納を取り消せる", async () => {
+    const user = userEvent.setup();
+    const returned = buildPermit({
+      id: "returned",
+      name: "返納した許可",
+      grantedOn: "2026-03-01",
+      expiresOn: "2027-02-28",
+      quantity: 500,
+      returnedOn: "2026-10-12",
+    });
+    render(
+      <AcquisitionPermitList
+        permits={[returned]}
+        permitEvents={buildEventsFor({ permit: returned })}
+        ledgerEntries={[acquire({ id: "e1", occurredOn: "2026-05-01", quantity: 499 })]}
+        today={today}
+      />,
+    );
+
+    const row = findPermitRow({ name: "返納した許可" });
+    expect(row).toHaveTextContent("残り 1個・返納済み 2026/10/12");
+    await user.click(within(row).getByRole("button", { name: "返納日を編集" }));
+    const dialog = screen.getByRole("dialog", { name: "許可証の返納日" });
+    await user.click(within(dialog).getByRole("button", { name: "返納を取り消す" }));
+
+    expect(updateAcquisitionPermitReturnAction).toHaveBeenCalledWith({
+      id: "returned",
+      returnedOn: null,
+    });
+  });
+
+  it("無許可譲受の枠は終わっても返納待ちに出さず、返納の操作を出さない", () => {
+    const quota = buildPermit({
+      id: "quota",
+      name: "無許可譲受",
+      grantedOn: "2025-10-15",
+      expiresOn: "2026-04-15",
+      quantity: 300,
+      ledgerPurpose: "hunting",
+      kind: "unlicensed",
+    });
+    render(
+      <AcquisitionPermitList
+        permits={[quota]}
+        permitEvents={buildEventsFor({ permit: quota })}
+        ledgerEntries={[]}
+        today={today}
+      />,
+    );
+
+    expect(screen.queryByRole("region", { name: /返納待ち/ })).not.toBeInTheDocument();
+    expect(screen.getByText("終了した許可（1件）")).toBeInTheDocument();
+    const row = findPermitRow({ name: "無許可譲受" });
+    expect(row).toHaveTextContent("期限切れ");
+    expect(within(row).queryByRole("button", { name: /返納/ })).not.toBeInTheDocument();
   });
 
   it("有効期限までに使い切った許可は、期限後も期限切れではなく使い切りと出す", () => {

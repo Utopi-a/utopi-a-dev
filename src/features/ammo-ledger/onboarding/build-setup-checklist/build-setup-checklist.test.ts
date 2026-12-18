@@ -31,6 +31,7 @@ const permit = {
   expiresOn: "2027-01-09",
   quantity: 500,
   memo: null,
+  returnedOn: null,
   createdAt: updatedAt,
   updatedAt,
 };

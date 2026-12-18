@@ -94,7 +94,8 @@ function PermitRow({ item, today }: { item: PermitListItem; today: string }) {
       <AcquisitionPermitRowActions
         permitId={permit.id}
         permitReturn={
-          isEnded && !isUnlicensed
+          // 返納後に帳簿の訂正で残りが戻ることがあるため、記録済みなら状態に関係なく取り消せるようにする
+          !isUnlicensed && (isEnded || permit.returnedOn)
             ? { grantedOn: permit.grantedOn, returnedOn: permit.returnedOn, today }
             : undefined
         }

@@ -283,6 +283,37 @@ describe("AcquisitionPermitList", () => {
     });
   });
 
+  it("返納を記録したあと帳簿の訂正で許可が有効に戻っても、返納を取り消せる", async () => {
+    const user = userEvent.setup();
+    const returned = buildPermit({
+      id: "returned",
+      name: "返納した許可",
+      grantedOn: "2026-03-01",
+      expiresOn: "2027-02-28",
+      quantity: 500,
+      returnedOn: "2026-10-12",
+    });
+    render(
+      <AcquisitionPermitList
+        permits={[returned]}
+        permitEvents={buildEventsFor({ permit: returned })}
+        ledgerEntries={[acquire({ id: "e1", occurredOn: "2026-05-01", quantity: 499 })]}
+        today={today}
+      />,
+    );
+
+    const row = findPermitRow({ name: "返納した許可" });
+    expect(row).toHaveTextContent("残り 1個・返納済み 2026/10/12");
+    await user.click(within(row).getByRole("button", { name: "返納日を編集" }));
+    const dialog = screen.getByRole("dialog", { name: "許可証の返納日" });
+    await user.click(within(dialog).getByRole("button", { name: "返納を取り消す" }));
+
+    expect(updateAcquisitionPermitReturnAction).toHaveBeenCalledWith({
+      id: "returned",
+      returnedOn: null,
+    });
+  });
+
   it("無許可譲受の枠は終わっても返納待ちに出さず、返納の操作を出さない", () => {
     const quota = buildPermit({
       id: "quota",

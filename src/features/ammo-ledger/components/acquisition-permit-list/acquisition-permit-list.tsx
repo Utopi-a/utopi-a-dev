@@ -36,6 +36,13 @@ type PermitListItem = {
 };
 
 function formatStatusLabel({ item }: { item: PermitListItem }): string {
+  const { returnedOn } = item.permit;
+  return returnedOn
+    ? `${formatBaseStatusLabel({ item })}・返納済み ${formatIsoDateForDisplay({ value: returnedOn })}`
+    : formatBaseStatusLabel({ item });
+}
+
+function formatBaseStatusLabel({ item }: { item: PermitListItem }): string {
   switch (item.status) {
     case "active":
       return `残り ${formatStockQuantity({ quantity: item.remaining })}`;
@@ -84,7 +91,14 @@ function PermitRow({ item, today }: { item: PermitListItem; today: string }) {
             : formatPermitExpiryLabel({ expiresOn: permit.expiresOn, today })}
         </span>
       </span>
-      <AcquisitionPermitRowActions permitId={permit.id} />
+      <AcquisitionPermitRowActions
+        permitId={permit.id}
+        permitReturn={
+          isEnded && !isUnlicensed
+            ? { grantedOn: permit.grantedOn, returnedOn: permit.returnedOn, today }
+            : undefined
+        }
+      />
     </MasterListItem>
   );
 }
@@ -112,6 +126,11 @@ export function AcquisitionPermitList({
     ...items.filter((item) => item.status === "upcoming"),
   ];
   const endedItems = items.filter(isPermitEnded);
+  // 許可証は使い切り・期限満了の後に返納するため、未返納の許可は折りたたまずに出す
+  const awaitingReturnItems = endedItems.filter(
+    (item) => !isUnlicensedAcquisitionPermit(item.permit) && !item.permit.returnedOn,
+  );
+  const closedItems = endedItems.filter((item) => !awaitingReturnItems.includes(item));
 
   return (
     <div className="space-y-4">
@@ -124,13 +143,25 @@ export function AcquisitionPermitList({
       ) : (
         <p className="text-sm text-muted-foreground">有効な許可・開始前の許可はありません。</p>
       )}
-      {endedItems.length > 0 ? (
+      {awaitingReturnItems.length > 0 ? (
+        <section aria-labelledby="permit-awaiting-return-heading" className="space-y-2">
+          <h3 id="permit-awaiting-return-heading" className="text-sm font-medium">
+            返納待ち（{awaitingReturnItems.length}件）
+          </h3>
+          <ul className="divide-y divide-border/50 text-sm">
+            {awaitingReturnItems.map((item) => (
+              <PermitRow key={item.permit.id} item={item} today={today} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {closedItems.length > 0 ? (
         <details className="rounded-lg border border-border/60 px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
-            終了した許可（期限切れ・使い切り {endedItems.length}件）
+            終了した許可（{closedItems.length}件）
           </summary>
           <ul className="mt-3 divide-y divide-border/50 text-sm">
-            {endedItems.map((item) => (
+            {closedItems.map((item) => (
               <PermitRow key={item.permit.id} item={item} today={today} />
             ))}
           </ul>

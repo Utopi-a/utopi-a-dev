@@ -21,8 +21,10 @@ import { PackagingFields } from "@/features/ammo-ledger/components/packaging-fie
 import { PurposeSelect } from "@/features/ammo-ledger/components/purpose-select/purpose-select";
 import { usePurposeFollowingAmmoType } from "@/features/ammo-ledger/components/purpose-select/use-purpose-following-ammo-type";
 import type { LedgerPurpose } from "@/features/ammo-ledger/schema/ledger-purpose";
+import { checkDailyConsumptionLimit } from "@/features/ammo-ledger/transactions/check-daily-consumption-limit/check-daily-consumption-limit";
 import { computeRounds } from "@/features/ammo-ledger/transactions/compute-rounds/compute-rounds";
 import { useLedgerTransactionSubmit } from "@/features/ammo-ledger/transactions/use-ledger-transaction-submit/use-ledger-transaction-submit";
+import { useAmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 type ConsumeFormProps = {
@@ -183,6 +185,22 @@ export function ConsumeForm({
     payload: selectedAmmoType ? { inputKind: "consume", ...values } : null,
     ledgerEntryId,
   });
+  const { workspace } = useAmmoLedgerWorkspace();
+  const dailyConsumptionUsage = workspace
+    ? checkDailyConsumptionLimit({
+        entries: workspace.entries,
+        occurredOn,
+        consumedAtRange: usesRange,
+        rounds: computedRounds,
+        rangeLocations: rangePickerData
+          ? [...rangePickerData.recent, ...rangePickerData.registered].flatMap((range) => [
+              range.name,
+              `${range.name} ${range.address}`,
+            ])
+          : [],
+        excludedEntryId: ledgerEntryId,
+      })
+    : null;
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -297,6 +315,12 @@ export function ConsumeForm({
             purposeStock={preview.purposeStock}
             rounds={computedRounds}
           />
+        ) : null}
+        {dailyConsumptionUsage &&
+        dailyConsumptionUsage.roundsAfterEntry > dailyConsumptionUsage.limit ? (
+          <p className="mt-1 text-xs font-medium tabular-nums text-amber-700 dark:text-amber-300">
+            {`消費許可なしで消費できるのは、${usesRange ? "射撃場での射的練習" : "狩猟・駆除"}で1日${dailyConsumptionUsage.limit}個までです（この日 ${dailyConsumptionUsage.consumedRounds}個 → 記録後 ${dailyConsumptionUsage.roundsAfterEntry}個）`}
+          </p>
         ) : null}
       </div>
 

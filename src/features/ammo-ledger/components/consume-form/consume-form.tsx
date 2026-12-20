@@ -279,7 +279,7 @@ export function ConsumeForm({
             required
             value={location}
             onChange={(e) => handleLocationChange(e.target.value)}
-            placeholder={purpose === "hunting" ? "狩猟場所" : "有害鳥獣駆除場所"}
+            placeholder="隣接する村落名またはメッシュ番号"
           />
         </div>
       )}

@@ -443,6 +443,22 @@ describe("ConsumeForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("狩猟・駆除場所の入力欄は、運用要領の書き方（隣接する村落名またはメッシュ番号）を案内する", () => {
+    render(
+      <ConsumeForm
+        guns={guns}
+        ammoTypes={ammoTypes}
+        stockByAmmoTypeId={{}}
+        initialValues={{ purpose: "pest_control", location: "" }}
+      />,
+    );
+
+    expect(screen.getByLabelText("場所")).toHaveAttribute(
+      "placeholder",
+      "隣接する村落名またはメッシュ番号",
+    );
+  });
+
   it("編集画面で元記録の銃・用途・射撃場・弾種・数量・注記を初期表示する", () => {
     render(
       <ConsumeForm

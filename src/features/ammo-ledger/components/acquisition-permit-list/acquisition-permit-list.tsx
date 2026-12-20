@@ -42,12 +42,16 @@ type PermitListItem = {
 };
 
 // 譲受記録は用途の中の許可から差し引くため、残りは用途ごとに計算する。
-function computeRemainingByPermitId({
+function computePermitStates({
   permitEvents,
   ledgerEntries,
   today,
-}: Omit<AcquisitionPermitListProps, "permits">): Map<string | null, number> {
+}: Omit<AcquisitionPermitListProps, "permits">): {
+  remainingByPermitId: Map<string | null, number>;
+  lapsedByPermitId: Map<string | null, number>;
+} {
   const remainingByPermitId = new Map<string | null, number>();
+  const lapsedByPermitId = new Map<string | null, number>();
   for (const purpose of ledgerPurposes) {
     const state = computeCurrentPermitState({
       permitEvents: filterByPurpose({ rows: permitEvents, purpose }).map((event) => ({
@@ -63,8 +67,11 @@ function computeRemainingByPermitId({
     for (const [permitId, remaining] of state.remainingByPermitId) {
       remainingByPermitId.set(permitId, remaining);
     }
+    for (const [permitId, lapsed] of state.lapsedByPermitId) {
+      lapsedByPermitId.set(permitId, lapsed);
+    }
   }
-  return remainingByPermitId;
+  return { remainingByPermitId, lapsedByPermitId };
 }
 
 function formatStatusLabel({ item }: { item: PermitListItem }): string {
@@ -131,7 +138,11 @@ export function AcquisitionPermitList({
     return <p className="text-sm text-muted-foreground">まだ登録がありません。</p>;
   }
 
-  const remainingByPermitId = computeRemainingByPermitId({ permitEvents, ledgerEntries, today });
+  const { remainingByPermitId, lapsedByPermitId } = computePermitStates({
+    permitEvents,
+    ledgerEntries,
+    today,
+  });
   const carryoverPermitIds = new Set(
     permitEvents.flatMap((event) =>
       event.eventKind === "carryover" && event.permitId ? [event.permitId] : [],
@@ -145,7 +156,7 @@ export function AcquisitionPermitList({
       status: resolvePermitStatus({
         grantedOn: permit.grantedOn,
         expiresOn: permit.expiresOn,
-        remaining,
+        remaining: today > permit.expiresOn ? (lapsedByPermitId.get(permit.id) ?? 0) : remaining,
         today,
       }),
       isCarryover: carryoverPermitIds.has(permit.id),

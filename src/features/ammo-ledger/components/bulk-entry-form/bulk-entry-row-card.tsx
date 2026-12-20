@@ -252,7 +252,7 @@ export function BulkEntryRowCard({
                 required
                 value={row.location}
                 onChange={(event) => updateRow({ patch: { location: event.target.value } })}
-                placeholder={row.purpose === "hunting" ? "狩猟場所" : "有害鳥獣駆除場所"}
+                placeholder="隣接する村落名またはメッシュ番号"
               />
             </div>
           )}

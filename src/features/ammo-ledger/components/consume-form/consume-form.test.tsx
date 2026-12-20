@@ -313,6 +313,142 @@ describe("ConsumeForm", () => {
     );
   });
 
+  it("射撃場での消費が用途をまたいで1日400個を超えると警告し、400個ちょうどなら警告しない。超えても保存できる", () => {
+    const entries = [
+      buildTestEntry({
+        id: "shooting-carryover",
+        category: "carryover",
+        occurredOn: "2026-01-01",
+        quantity: 1000,
+        ammoTypeId: "ammo-original",
+        ammoTypeName: "元記録の弾",
+      }),
+      buildTestEntry({
+        id: "shooting-same-day",
+        category: "consume",
+        occurredOn: "2026-08-01",
+        quantity: 300,
+        ammoTypeId: "ammo-original",
+        ammoTypeName: "元記録の弾",
+        location: "テスト射撃場 千葉県",
+      }),
+      buildTestEntry({
+        id: "hunting-at-range-same-day",
+        category: "consume",
+        purpose: "hunting",
+        occurredOn: "2026-08-01",
+        quantity: 75,
+        ammoTypeId: "ammo-hunting",
+        ammoTypeName: "狩猟用の弾",
+        location: "改名前の射撃場 旧住所",
+        recordedAtRange: true,
+      }),
+    ];
+    renderBase(
+      <AmmoLedgerOptimisticNavProvider>
+        <AmmoLedgerSwrProvider
+          initialWorkspace={{
+            ownerName: "テスト利用者",
+            workspace: buildTestWorkspace({
+              entries,
+              inventoryItems: computeInventoryItems({ entries, ammoTypes }),
+            }),
+          }}
+        >
+          <ConsumeForm
+            guns={guns}
+            ammoTypes={ammoTypes}
+            stockByAmmoTypeId={{ "ammo-original": 700 }}
+            initialValues={{
+              occurredOn: "2026-08-01",
+              purpose: "shooting",
+              ammoTypeId: "ammo-original",
+              gunId: "gun-682",
+              rangeId: "range-1",
+              looseRounds: 25,
+            }}
+          />
+        </AmmoLedgerSwrProvider>
+      </AmmoLedgerOptimisticNavProvider>,
+    );
+    expect(screen.queryByText(/1日400個まで/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("バラ（±）"), { target: { value: "26" } });
+
+    expect(
+      screen.getByText(
+        "消費許可なしで消費できるのは、射撃場での射的練習で1日400個までです（この日 375個 → 記録後 401個）",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+  });
+
+  it("狩猟・駆除場所での消費が1日100個を超えると警告する", () => {
+    const entries = [
+      buildTestEntry({
+        id: "hunting-carryover",
+        category: "carryover",
+        purpose: "hunting",
+        occurredOn: "2026-01-01",
+        quantity: 500,
+        ammoTypeId: "ammo-hunting",
+        ammoTypeName: "狩猟用の弾",
+      }),
+    ];
+    renderBase(
+      <AmmoLedgerOptimisticNavProvider>
+        <AmmoLedgerSwrProvider
+          initialWorkspace={{
+            ownerName: "テスト利用者",
+            workspace: buildTestWorkspace({
+              entries,
+              inventoryItems: computeInventoryItems({ entries, ammoTypes }),
+            }),
+          }}
+        >
+          <ConsumeForm
+            guns={guns}
+            ammoTypes={ammoTypes}
+            stockByAmmoTypeId={{ "ammo-hunting": 500 }}
+            initialValues={{
+              occurredOn: "2026-11-20",
+              purpose: "hunting",
+              ammoTypeId: "ammo-hunting",
+              gunId: "gun-682",
+              location: "○○村",
+              looseRounds: 100,
+            }}
+          />
+        </AmmoLedgerSwrProvider>
+      </AmmoLedgerOptimisticNavProvider>,
+    );
+    expect(screen.queryByText(/1日100個まで/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("バラ（±）"), { target: { value: "101" } });
+
+    expect(
+      screen.getByText(
+        "消費許可なしで消費できるのは、狩猟・駆除で1日100個までです（この日 0個 → 記録後 101個）",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("狩猟・駆除場所の入力欄は、運用要領の書き方（隣接する村落名またはメッシュ番号）を案内する", () => {
+    render(
+      <ConsumeForm
+        guns={guns}
+        ammoTypes={ammoTypes}
+        stockByAmmoTypeId={{}}
+        initialValues={{ purpose: "pest_control", location: "" }}
+      />,
+    );
+
+    expect(screen.getByLabelText("場所")).toHaveAttribute(
+      "placeholder",
+      "隣接する村落名またはメッシュ番号",
+    );
+  });
+
   it("編集画面で元記録の銃・用途・射撃場・弾種・数量・注記を初期表示する", () => {
     render(
       <ConsumeForm

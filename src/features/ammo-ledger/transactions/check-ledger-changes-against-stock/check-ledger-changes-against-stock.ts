@@ -3,10 +3,8 @@ import {
   validateStockTimeline,
 } from "@/features/ammo-ledger/ledger/validate-stock-timeline/validate-stock-timeline";
 import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
-import type {
-  LedgerEntryChanges,
-  LedgerEntryRow,
-} from "@/features/ammo-ledger/workspace/apply-ledger-entry-changes/apply-ledger-entry-changes";
+import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
+import type { LedgerEntryChanges } from "@/features/ammo-ledger/workspace/apply-ledger-entry-changes/apply-ledger-entry-changes";
 
 /**
  * 変更後の帳簿で、どの時点でも在庫が不足しないかを確かめる。

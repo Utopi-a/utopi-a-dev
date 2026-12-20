@@ -98,7 +98,7 @@ export function UnlicensedAcquisitionQuotaForm({ returnTo }: UnlicensedAcquisiti
             value={startsOn}
             onChange={({ value }) => {
               setStartsOn(value);
-              if (endsOn < value) {
+              if (endsOn && endsOn < value) {
                 setEndsOn(value);
               }
             }}

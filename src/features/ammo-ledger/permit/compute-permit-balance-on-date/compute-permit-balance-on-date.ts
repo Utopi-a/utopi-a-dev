@@ -6,7 +6,7 @@ import {
 import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
 import type { LedgerPurpose } from "@/features/ammo-ledger/schema/ledger-purpose";
 import type { PermitEventKind } from "@/features/ammo-ledger/schema/permit-event-kind";
-import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/apply-ledger-entry-changes/apply-ledger-entry-changes";
+import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 
 /**
  * 譲受日・用途で使える譲受許可の残数。その日までの譲受を差し引き、編集中の記録は除く。

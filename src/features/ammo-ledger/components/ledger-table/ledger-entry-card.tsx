@@ -190,7 +190,7 @@ export function LedgerEntryCard({
           ) : null}
           {isHomeStorageExceeded ? (
             <p className="text-xs text-rose-700 dark:text-rose-300">
-              この時点で全用途の残数が自宅保管の目安（800個）を超えています
+              この時点で全用途の残数が自宅保管の上限（800個）を超えています
             </p>
           ) : null}
         </div>

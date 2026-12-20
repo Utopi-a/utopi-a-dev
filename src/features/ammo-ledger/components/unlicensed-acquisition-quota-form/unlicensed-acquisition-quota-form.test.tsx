@@ -51,13 +51,14 @@ describe("UnlicensedAcquisitionQuotaForm", () => {
     });
   });
 
-  it("有害鳥獣駆除に切り替えると捕獲許可の期間として入れ直す", () => {
+  it("有害鳥獣駆除に切り替えると、終了日を空にして捕獲許可の期限を入れてもらう", () => {
     render(<UnlicensedAcquisitionQuotaForm />);
 
     fireEvent.change(screen.getByLabelText("用途区分"), { target: { value: "pest_control" } });
 
     expect(screen.getByLabelText("鳥獣の捕獲許可の有効期間（から）")).toHaveValue("2026/11/14");
-    expect(screen.getByLabelText("（まで）")).toHaveValue("2027/11/13");
+    expect(screen.getByLabelText("（まで）")).toHaveValue("");
+    expect(screen.getByLabelText("（まで）")).toBeRequired();
   });
 
   it("保存に失敗したら理由を示し、画面を離れない", async () => {

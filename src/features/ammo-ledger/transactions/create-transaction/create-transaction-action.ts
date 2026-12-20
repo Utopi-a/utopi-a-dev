@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { ammoLedgerEntry, ammoTransaction } from "@/db/schema/ammo-ledger";
 import { resolveAmmoUserForMutation } from "@/features/ammo-ledger/auth/require-ammo-user";
+import { ledgerEntryRowSelection } from "@/features/ammo-ledger/ledger/list-ledger-entries/list-ledger-entries";
 import { acquireLedgerAdvisoryLock } from "@/features/ammo-ledger/ledger/lock/acquire-ledger-advisory-lock/acquire-ledger-advisory-lock";
 import { assertDatesNotLocked } from "@/features/ammo-ledger/ledger/lock/assert-dates-not-locked/assert-dates-not-locked";
 import { resolveNextDayOrder } from "@/features/ammo-ledger/ledger/resolve-day-orders-for-new-entries/resolve-day-orders-for-new-entries";
@@ -65,8 +66,9 @@ export async function createTransactionAction(input: unknown) {
 
     if (requestedLedgerEntryId.data) {
       const [savedEntry] = await tx
-        .select()
+        .select(ledgerEntryRowSelection)
         .from(ammoLedgerEntry)
+        .leftJoin(ammoTransaction, eq(ammoTransaction.id, ammoLedgerEntry.transactionId))
         .where(eq(ammoLedgerEntry.id, ledgerEntryId));
       if (savedEntry) {
         if (savedEntry.userId !== user.id || savedEntry.voidedAt) {
@@ -156,7 +158,11 @@ export async function createTransactionAction(input: unknown) {
       })
       .returning();
 
-    return { ok: true as const, entry, alreadySaved: false };
+    return {
+      ok: true as const,
+      entry: { ...entry, recordedAtRange: rangeRow !== undefined },
+      alreadySaved: false,
+    };
   });
 
   if (!transactionResult.ok) {

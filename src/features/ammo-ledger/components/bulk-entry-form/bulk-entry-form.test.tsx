@@ -3,9 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { AmmoLedgerSwrProvider } from "@/features/ammo-ledger/workspace/ammo-ledger-swr-provider/ammo-ledger-swr-provider";
 import {
+  buildTestEntry,
+  buildTestWorkspace,
   testAmmoType,
   testGun,
 } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
+import { formatIsoDateForDisplay } from "@/lib/date/format-iso-date-for-display";
+import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 import { BulkEntryForm } from "./bulk-entry-form";
 
 const { retry } = vi.hoisted(() => ({ retry: vi.fn() }));
@@ -89,5 +93,50 @@ describe("BulkEntryForm", () => {
     expect(within(secondRow).getByLabelText("銃")).toHaveValue(testGun.id);
     expect(within(secondRow).getByLabelText("弾")).toHaveValue(testAmmoType.id);
     expect(within(secondRow).getByLabelText("用途区分")).toHaveValue("hunting");
+  });
+
+  it("既存の消費と入力中の全行を日付・区分ごとに合算し、1日の上限を超えると警告する。超えても保存できる", () => {
+    const today = getTokyoIsoDate();
+    render(
+      <AmmoLedgerOptimisticNavProvider>
+        <AmmoLedgerSwrProvider
+          initialWorkspace={{
+            ownerName: "テスト利用者",
+            workspace: buildTestWorkspace({
+              entries: [
+                buildTestEntry({
+                  id: "same-day",
+                  category: "consume",
+                  occurredOn: today,
+                  quantity: 300,
+                }),
+              ],
+            }),
+          }}
+        >
+          <BulkEntryForm
+            guns={[testGun]}
+            ammoTypes={[testAmmoType]}
+            stockByAmmoTypeId={{ [testAmmoType.id]: 1000 }}
+            firstRowCarryOver={{ gunId: testGun.id, ammoTypeId: testAmmoType.id }}
+          />
+        </AmmoLedgerSwrProvider>
+      </AmmoLedgerOptimisticNavProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "+ 消費を追加" }));
+    const [firstRow, secondRow] = screen.getAllByRole("article");
+    fireEvent.change(within(firstRow).getByLabelText("バラ（±）"), { target: { value: "50" } });
+    fireEvent.change(within(secondRow).getByLabelText("バラ（±）"), { target: { value: "50" } });
+    expect(screen.queryByText(/1日400個まで/)).not.toBeInTheDocument();
+
+    fireEvent.change(within(secondRow).getByLabelText("バラ（±）"), { target: { value: "51" } });
+
+    expect(
+      screen.getByText(
+        `消費許可なしで消費できるのは、射撃場での射的練習で1日400個までです（${formatIsoDateForDisplay({ value: today })}：記録済み 300個 → 記録後 401個）`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2件をまとめて保存" })).toBeEnabled();
   });
 });

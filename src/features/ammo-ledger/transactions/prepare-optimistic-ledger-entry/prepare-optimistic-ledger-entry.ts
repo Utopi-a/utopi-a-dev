@@ -13,8 +13,10 @@ import {
 } from "@/features/ammo-ledger/schema/transaction-schema";
 import { checkLedgerChangesAgainstStock } from "@/features/ammo-ledger/transactions/check-ledger-changes-against-stock/check-ledger-changes-against-stock";
 import { normalizeTransaction } from "@/features/ammo-ledger/transactions/normalize-transaction/normalize-transaction";
-import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
-import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/apply-ledger-entry-changes/apply-ledger-entry-changes";
+import type {
+  AmmoLedgerWorkspace,
+  LedgerEntryRow,
+} from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 
 export type LedgerTransactionPayload = {
   inputKind: Exclude<InputKind, "stock_check">;
@@ -143,6 +145,7 @@ export function prepareOptimisticLedgerEntry({
     id: currentEntry?.id ?? provisionalId,
     userId: currentEntry?.userId ?? "",
     transactionId: currentEntry?.transactionId ?? null,
+    recordedAtRange: Boolean(payload.rangeId),
     category: normalized.category,
     purpose: payload.purpose,
     occurredOn: normalized.occurredOn,

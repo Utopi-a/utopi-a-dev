@@ -23,10 +23,10 @@ describe("defaultUnlicensedQuotaPeriod", () => {
     });
   });
 
-  it("有害鳥獣駆除は今日から1年にする", () => {
+  it("有害鳥獣駆除は終了日を空にして、捕獲許可の期限を入れてもらう", () => {
     expect(defaultUnlicensedQuotaPeriod({ purpose: "pest_control", today: "2026-11-14" })).toEqual({
       startsOn: "2026-11-14",
-      endsOn: "2027-11-13",
+      endsOn: "",
     });
   });
 });

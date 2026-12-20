@@ -21,14 +21,9 @@ import {
   acquisitionPermitPurposeOptions,
   defaultAcquisitionPermitPurpose,
 } from "@/features/ammo-ledger/schema/acquisition-permit-purpose-options";
+import { getLatestAcquisitionPermitExpiresOn } from "@/features/ammo-ledger/schema/acquisition-permit-schema";
 import type { LedgerPurpose } from "@/features/ammo-ledger/schema/ledger-purpose";
-import { computePeriodEndIsoDate } from "@/lib/date/compute-period-end-iso-date";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
-
-function defaultExpiresOn({ grantedOn }: { grantedOn: string }): string {
-  // 譲受許可の有効期間は交付日から1年で、1年後の前日まで有効。
-  return computePeriodEndIsoDate({ startsOn: grantedOn, years: 1 });
-}
 
 type AcquisitionPermitFormProps = {
   /** 記録画面から登録に来たとき、保存後に戻る検証済みのパス */
@@ -43,16 +38,21 @@ export function AcquisitionPermitForm({ returnTo }: AcquisitionPermitFormProps =
   const [name, setName] = useState(defaultAcquisitionPermitName);
   const [permitPurpose, setPermitPurpose] = useState(defaultAcquisitionPermitPurpose);
   const [grantedOn, setGrantedOn] = useState(today);
-  const [expiresOn, setExpiresOn] = useState(defaultExpiresOn({ grantedOn: today }));
+  const [expiresOn, setExpiresOn] = useState(
+    getLatestAcquisitionPermitExpiresOn({ grantedOn: today }) ?? "",
+  );
   const [quantity, setQuantity] = useState("5000");
   const [memo, setMemo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
 
+  const latestExpiresOn = getLatestAcquisitionPermitExpiresOn({ grantedOn });
+
   function handleGrantedOnChange(value: string) {
     setGrantedOn(value);
-    if (expiresOn < value) {
-      setExpiresOn(defaultExpiresOn({ grantedOn: value }));
+    const latest = getLatestAcquisitionPermitExpiresOn({ grantedOn: value });
+    if (latest !== null && (expiresOn < value || expiresOn > latest)) {
+      setExpiresOn(latest);
     }
   }
 
@@ -134,6 +134,7 @@ export function AcquisitionPermitForm({ returnTo }: AcquisitionPermitFormProps =
             required
             value={expiresOn}
             min={grantedOn}
+            max={latestExpiresOn ?? undefined}
             onChange={({ value }) => setExpiresOn(value)}
           />
         </div>

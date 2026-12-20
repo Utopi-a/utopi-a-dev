@@ -37,3 +37,16 @@ describe("acquisitionPermitInputSchema", () => {
     expect(parsePermit({ grantedOn: "2026-09-29", expiresOn: "2026-09-28" }).success).toBe(false);
   });
 });
+
+describe("acquisitionPermitInputSchema（付与日が日付でないとき）", () => {
+  it.each([
+    "",
+    "2026-13-40",
+    "abc",
+  ])("付与日 %j は例外を投げずに日付の誤りとして拒否する", (grantedOn) => {
+    const result = parsePermit({ grantedOn, expiresOn: "2025-02-28" });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toContainEqual(["grantedOn"]);
+  });
+});

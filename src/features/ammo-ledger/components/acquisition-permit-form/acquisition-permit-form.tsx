@@ -39,7 +39,7 @@ export function AcquisitionPermitForm({ returnTo }: AcquisitionPermitFormProps =
   const [permitPurpose, setPermitPurpose] = useState(defaultAcquisitionPermitPurpose);
   const [grantedOn, setGrantedOn] = useState(today);
   const [expiresOn, setExpiresOn] = useState(
-    getLatestAcquisitionPermitExpiresOn({ grantedOn: today }),
+    getLatestAcquisitionPermitExpiresOn({ grantedOn: today }) ?? "",
   );
   const [quantity, setQuantity] = useState("5000");
   const [memo, setMemo] = useState("");
@@ -50,11 +50,9 @@ export function AcquisitionPermitForm({ returnTo }: AcquisitionPermitFormProps =
 
   function handleGrantedOnChange(value: string) {
     setGrantedOn(value);
-    if (
-      expiresOn < value ||
-      expiresOn > getLatestAcquisitionPermitExpiresOn({ grantedOn: value })
-    ) {
-      setExpiresOn(getLatestAcquisitionPermitExpiresOn({ grantedOn: value }));
+    const latest = getLatestAcquisitionPermitExpiresOn({ grantedOn: value });
+    if (latest !== null && (expiresOn < value || expiresOn > latest)) {
+      setExpiresOn(latest);
     }
   }
 
@@ -136,7 +134,7 @@ export function AcquisitionPermitForm({ returnTo }: AcquisitionPermitFormProps =
             required
             value={expiresOn}
             min={grantedOn}
-            max={latestExpiresOn}
+            max={latestExpiresOn ?? undefined}
             onChange={({ value }) => setExpiresOn(value)}
           />
         </div>

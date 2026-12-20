@@ -163,6 +163,7 @@ export function OpeningBalancePermitCarryoverList({
                   id={`permit-expires-on-${row.clientKey}`}
                   required
                   min={openingDay}
+                  max={defaultCarryoverExpiresOn({ year })}
                   value={row.expiresOn}
                   onChange={({ value }) =>
                     updateRow({

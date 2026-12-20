@@ -162,7 +162,9 @@ export async function saveOpeningBalanceAction(input: unknown) {
   const parsed = openingBalanceInputSchema.safeParse(input);
 
   if (!parsed.success) {
-    return { ok: false as const, error: "入力内容を確認してください" };
+    // 有効期限の誤りは画面の入力だけでは気づきにくいため、理由をそのまま返す。
+    const expiresOnIssue = parsed.error.issues.find((issue) => issue.path.at(-1) === "expiresOn");
+    return { ok: false as const, error: expiresOnIssue?.message ?? "入力内容を確認してください" };
   }
 
   const { year, purpose, permitCarryovers, stockByAmmoType } = parsed.data;

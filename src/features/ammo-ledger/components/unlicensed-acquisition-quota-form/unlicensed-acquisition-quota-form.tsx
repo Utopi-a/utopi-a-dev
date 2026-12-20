@@ -65,7 +65,7 @@ export function UnlicensedAcquisitionQuotaForm({ returnTo }: UnlicensedAcquisiti
         return;
       }
 
-      showAmmoLedgerToast({ action: "created", subject: "無許可譲受の枠" });
+      showAmmoLedgerToast({ action: "created", subject: "無許可譲受票" });
       navigateAfterMutation({ href: returnTo ?? buildLedgerHref({ purpose: ledgerPurpose }) });
     } catch {
       setError("通信に失敗しました。帳簿で保存状況を確認してから、再試行してください。");
@@ -139,7 +139,7 @@ export function UnlicensedAcquisitionQuotaForm({ returnTo }: UnlicensedAcquisiti
       ) : null}
 
       <Button type="submit" disabled={isPending}>
-        {isPending ? "登録中…" : "枠を登録"}
+        {isPending ? "登録中…" : "無許可譲受票を登録"}
       </Button>
     </form>
   );

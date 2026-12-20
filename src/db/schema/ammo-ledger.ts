@@ -108,6 +108,11 @@ export const ammoAcquisitionPermit = pgTable("ammo_acquisition_permit", {
   expiresOn: text("expires_on").notNull(),
   quantity: integer("quantity").notNull(),
   memo: text("memo"),
+  /**
+   * 残りを残して期限が切れた許可証（警察へ）・無許可譲受票（交付した猟友会支部などへ）を返納した日。
+   * 使い切った許可は返納を追わないため記録しない。未返納は null
+   */
+  returnedOn: text("returned_on"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

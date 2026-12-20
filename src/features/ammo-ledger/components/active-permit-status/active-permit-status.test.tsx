@@ -31,6 +31,7 @@ function buildPermit({
     expiresOn,
     quantity,
     memo: null,
+    returnedOn: null,
     createdAt,
     updatedAt: createdAt,
   };

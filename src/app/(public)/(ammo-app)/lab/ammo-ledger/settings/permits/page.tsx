@@ -37,7 +37,7 @@ export default async function AcquisitionPermitsSettingsPage({ searchParams }: P
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">譲受許可</h1>
         <p className="text-sm text-muted-foreground">
-          警察から交付された譲受許可と、狩猟者登録・捕獲許可による無許可譲受の枠を登録します。帳簿の許可残数計算に使われます。
+          警察から交付された譲受許可と、狩猟者登録・捕獲許可で交付された無許可譲受票を登録します。帳簿の許可残数計算に使われます。
         </p>
         {returnTo ? (
           <p className="text-sm text-muted-foreground">許可を保存すると、記録の入力に戻ります。</p>
@@ -67,7 +67,7 @@ export default async function AcquisitionPermitsSettingsPage({ searchParams }: P
       </AmmoLedgerPanel>
 
       <div id="unlicensed">
-        <AmmoLedgerPanel title="無許可譲受の枠を追加">
+        <AmmoLedgerPanel title="無許可譲受票を追加">
           <UnlicensedAcquisitionQuotaForm returnTo={returnTo} />
         </AmmoLedgerPanel>
       </div>

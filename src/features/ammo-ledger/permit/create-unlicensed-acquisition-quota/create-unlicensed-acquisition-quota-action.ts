@@ -11,7 +11,7 @@ import {
 } from "@/features/ammo-ledger/schema/unlicensed-acquisition-quota-schema";
 
 /**
- * 狩猟者登録・捕獲許可の有効期間を、無許可譲受の枠として登録する。
+ * 狩猟者登録・捕獲許可の有効期間を、無許可譲受票として登録する。
  * 譲受許可と同じ表に入れることで、譲受の保存可否と残数の計算を譲受許可と同じ仕組みで扱う。
  */
 export async function createUnlicensedAcquisitionQuotaAction(input: unknown) {

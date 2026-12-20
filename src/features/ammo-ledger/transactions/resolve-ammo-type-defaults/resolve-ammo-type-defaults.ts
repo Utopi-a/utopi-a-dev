@@ -5,7 +5,7 @@ import {
   parseLedgerPurpose,
   resolveDefaultPurpose,
 } from "@/features/ammo-ledger/schema/resolve-default-purpose";
-import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/apply-ledger-entry-changes/apply-ledger-entry-changes";
+import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 
 export type AmmoTypeDefaultsEntry = Pick<
   LedgerEntryRow,

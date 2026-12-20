@@ -13,8 +13,13 @@ export type AmmoLedgerInventoryItem = {
   bookStock: number;
 };
 
+export type LedgerEntryRow = typeof ammoLedgerEntry.$inferSelect & {
+  /** 射撃場を選んで記録した行か（取引に range_id が残っているか）。府令12条の1日の上限の区分に使う */
+  recordedAtRange: boolean;
+};
+
 export type AmmoLedgerWorkspace = {
-  entries: (typeof ammoLedgerEntry.$inferSelect)[];
+  entries: LedgerEntryRow[];
   permitEvents: (typeof ammoPermitEvent.$inferSelect)[];
   permits: (typeof ammoAcquisitionPermit.$inferSelect)[];
   profile: typeof ammoLedgerProfile.$inferSelect | null;

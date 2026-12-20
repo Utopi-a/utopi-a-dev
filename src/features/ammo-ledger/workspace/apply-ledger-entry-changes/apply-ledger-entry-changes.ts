@@ -1,9 +1,9 @@
-import type { ammoLedgerEntry } from "@/db/schema/ammo-ledger";
 import { compareLedgerEntries } from "@/features/ammo-ledger/ledger/compare-ledger-entries/compare-ledger-entries";
-import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
+import type {
+  AmmoLedgerWorkspace,
+  LedgerEntryRow,
+} from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 import { computeInventoryItems } from "@/features/ammo-ledger/workspace/compute-inventory-items/compute-inventory-items";
-
-export type LedgerEntryRow = typeof ammoLedgerEntry.$inferSelect;
 
 export type LedgerEntryChanges = {
   upserted: LedgerEntryRow[];

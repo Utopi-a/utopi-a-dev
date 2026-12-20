@@ -4,7 +4,7 @@ type ConsumeEntry = {
   category: string;
   occurredOn: string;
   quantity: number;
-  location: string | null;
+  recordedAtRange: boolean;
 };
 
 export type DailyConsumptionUsage = {
@@ -22,28 +22,24 @@ const fieldConsumptionDailyLimit = 100;
 
 /**
  * 同じ日の消費を、射撃場での消費（射的練習）と狩猟・駆除場所での消費に分けて合計し、府令12条の上限と比べる。
- * 帳簿行は射撃場の ID を持たないため、狩猟用・駆除用の消費は場所の文字列が登録済みの射撃場と一致するかで分ける。
  */
 export function checkDailyConsumptionLimit({
   entries,
   occurredOn,
   consumedAtRange,
   rounds,
-  rangeLocations,
   excludedEntryId,
 }: {
   entries: ConsumeEntry[];
   occurredOn: string;
   consumedAtRange: boolean;
   rounds: number;
-  /** 登録済みの射撃場の、帳簿に載る場所の書き方（名称、または名称と住所） */
-  rangeLocations: string[];
   excludedEntryId?: string;
 }): DailyConsumptionUsage {
-  const rangeLocationSet = new Set(rangeLocations);
-  const isAtRange = (entry: ConsumeEntry) =>
-    entry.purpose === "shooting" ||
-    (entry.location !== null && rangeLocationSet.has(entry.location));
+  // 射撃用の消費は射撃場でしか記録できない。狩猟用・駆除用は射撃場を選んで記録した行だけを射撃場での消費とし、
+  // 射撃場の削除で range_id が消えた行や、取引が残っていない行は、どこで消費したか分からないため狩猟・駆除での消費に数える。
+  // 警告は保存を止めないので、判定できない行は上限の厳しい側（100個）に寄せて警告の出し漏れを防ぐ。
+  const isAtRange = (entry: ConsumeEntry) => entry.purpose === "shooting" || entry.recordedAtRange;
 
   const consumedRounds = entries
     .filter(

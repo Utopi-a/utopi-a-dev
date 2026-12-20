@@ -192,12 +192,6 @@ export function ConsumeForm({
         occurredOn,
         consumedAtRange: usesRange,
         rounds: computedRounds,
-        rangeLocations: rangePickerData
-          ? [...rangePickerData.recent, ...rangePickerData.registered].flatMap((range) => [
-              range.name,
-              `${range.name} ${range.address}`,
-            ])
-          : [],
         excludedEntryId: ledgerEntryId,
       })
     : null;

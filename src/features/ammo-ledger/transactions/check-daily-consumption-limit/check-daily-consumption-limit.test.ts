@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildTestEntry } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
 import { checkDailyConsumptionLimit } from "./check-daily-consumption-limit";
 
-const rangeLocations = ["テスト射撃場 千葉県"];
-
 const shootingAtRange = buildTestEntry({
   id: "shooting-1",
   category: "consume",
@@ -18,6 +16,7 @@ const huntingAmmoAtRange = buildTestEntry({
   occurredOn: "2026-08-01",
   quantity: 75,
   location: "テスト射撃場 千葉県",
+  recordedAtRange: true,
 });
 const huntingInField = buildTestEntry({
   id: "hunting-field",
@@ -43,7 +42,6 @@ describe("checkDailyConsumptionLimit", () => {
       occurredOn: "2026-08-01",
       consumedAtRange: true,
       rounds: 25,
-      rangeLocations,
     });
 
     expect(usage).toEqual({ limit: 400, consumedRounds: 375, roundsAfterEntry: 400 });
@@ -55,7 +53,6 @@ describe("checkDailyConsumptionLimit", () => {
       occurredOn: "2026-08-01",
       consumedAtRange: true,
       rounds: 26,
-      rangeLocations,
     });
 
     expect(usage.roundsAfterEntry).toBeGreaterThan(usage.limit);
@@ -67,7 +64,6 @@ describe("checkDailyConsumptionLimit", () => {
       occurredOn: "2026-08-01",
       consumedAtRange: false,
       rounds: 11,
-      rangeLocations,
     });
 
     expect(usage).toEqual({ limit: 100, consumedRounds: 90, roundsAfterEntry: 101 });
@@ -93,14 +89,13 @@ describe("checkDailyConsumptionLimit", () => {
       occurredOn: "2026-08-01",
       consumedAtRange: true,
       rounds: 350,
-      rangeLocations,
       excludedEntryId: "shooting-1",
     });
 
     expect(usage).toEqual({ limit: 400, consumedRounds: 0, roundsAfterEntry: 350 });
   });
 
-  it("射撃用の消費は場所の書き方によらず射撃場での消費として数える", () => {
+  it("射撃場を選んで記録した消費は、射撃場の改名後も場所の書き方によらず射撃場での消費として数える", () => {
     const usage = checkDailyConsumptionLimit({
       entries: [
         buildTestEntry({
@@ -110,13 +105,52 @@ describe("checkDailyConsumptionLimit", () => {
           quantity: 100,
           location: "名前の変わった射撃場",
         }),
+        buildTestEntry({
+          id: "h",
+          category: "consume",
+          purpose: "hunting",
+          occurredOn: "2026-08-01",
+          quantity: 200,
+          location: "改名前の射撃場 旧住所",
+          recordedAtRange: true,
+        }),
       ],
       occurredOn: "2026-08-01",
       consumedAtRange: true,
-      rounds: 1,
-      rangeLocations,
+      rounds: 101,
     });
 
-    expect(usage.consumedRounds).toBe(100);
+    expect(usage).toEqual({ limit: 400, consumedRounds: 300, roundsAfterEntry: 401 });
+  });
+
+  it("射撃場の記録がない狩猟用・駆除用の消費（射撃場の削除後や取引のない行）は、場所が射撃場名でも狩猟・駆除での消費として数える", () => {
+    const usage = checkDailyConsumptionLimit({
+      entries: [
+        buildTestEntry({
+          id: "deleted-range",
+          category: "consume",
+          purpose: "pest_control",
+          occurredOn: "2026-08-01",
+          quantity: 40,
+          location: "テスト射撃場 千葉県",
+          recordedAtRange: false,
+        }),
+        buildTestEntry({
+          id: "imported",
+          category: "consume",
+          purpose: "hunting",
+          occurredOn: "2026-08-01",
+          quantity: 30,
+          location: "テスト射撃場 千葉県",
+          transactionId: null,
+          recordedAtRange: false,
+        }),
+      ],
+      occurredOn: "2026-08-01",
+      consumedAtRange: false,
+      rounds: 31,
+    });
+
+    expect(usage).toEqual({ limit: 100, consumedRounds: 70, roundsAfterEntry: 101 });
   });
 });

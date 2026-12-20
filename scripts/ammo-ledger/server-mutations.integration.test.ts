@@ -919,4 +919,49 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
       entry: { category: "acquire", purpose: "hunting", quantity: 50 },
     });
   });
+
+  it("射撃場を選んで記録した消費は、射撃場を改名しても帳簿行で射撃場での消費と分かり、射撃場を削除すると分からなくなる", async () => {
+    const fixture = await seedLedger({ stock: 0 });
+    await sql`insert into ammo_ledger_entry
+      (id, user_id, category, purpose, occurred_on, day_order, ammo_type_id, ammo_type_name, quantity)
+      values (${`hunting-opening-${fixture.userId}`}, ${fixture.userId}, 'carryover', 'hunting',
+        '2026-01-01', 0, ${fixture.ammoTypeId}, '12番・散弾', 100)`;
+    const huntingConsume = {
+      inputKind: "consume" as const,
+      purpose: "hunting" as const,
+      occurredOn: "2026-09-10",
+      ammoTypeId: fixture.ammoTypeId,
+      gunId: fixture.gunId,
+      outerBoxCount: 0,
+      boxCount: 0,
+      looseRounds: 10,
+    };
+    const atRange = await createTransactionAction({ ...huntingConsume, rangeId: fixture.rangeId });
+    const inField = await createTransactionAction({ ...huntingConsume, location: "射撃場 東京都" });
+    expect(atRange).toMatchObject({ ok: true, entry: { recordedAtRange: true } });
+    expect(inField).toMatchObject({ ok: true, entry: { recordedAtRange: false } });
+    if (!atRange.ok || !inField.ok) throw new Error("消費を保存できませんでした");
+
+    const { loadAmmoLedgerWorkspace } = await import(
+      "@/features/ammo-ledger/workspace/load-ammo-ledger-workspace/load-ammo-ledger-workspace"
+    );
+    const recordedAtRangeById = async () =>
+      Object.fromEntries(
+        (await loadAmmoLedgerWorkspace({ userId: fixture.userId })).entries.map((entry) => [
+          entry.id,
+          entry.recordedAtRange,
+        ]),
+      );
+
+    await sql`update ammo_range set name = '改名した射撃場', address = '千葉県'
+      where id = ${fixture.rangeId}`;
+    expect(await recordedAtRangeById()).toMatchObject({
+      [atRange.entry.id]: true,
+      [inField.entry.id]: false,
+      [`hunting-opening-${fixture.userId}`]: false,
+    });
+
+    await sql`delete from ammo_range where id = ${fixture.rangeId}`;
+    expect(await recordedAtRangeById()).toMatchObject({ [atRange.entry.id]: false });
+  });
 });

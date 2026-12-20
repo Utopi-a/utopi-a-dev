@@ -340,19 +340,10 @@ describe("ConsumeForm", () => {
         quantity: 75,
         ammoTypeId: "ammo-hunting",
         ammoTypeName: "狩猟用の弾",
-        location: "テスト射撃場 千葉県",
+        location: "改名前の射撃場 旧住所",
+        recordedAtRange: true,
       }),
     ];
-    useMasterPickerDataMock.mockReturnValue({
-      pickerData: {
-        favorites: [],
-        recent: [{ id: "range-1", name: "テスト射撃場", address: "千葉県", catalogId: null }],
-        registered: [],
-        catalogByPrefecture: [],
-        favoriteCatalogIds: [],
-        registeredCatalogIds: [],
-      },
-    });
     renderBase(
       <AmmoLedgerOptimisticNavProvider>
         <AmmoLedgerSwrProvider
@@ -390,7 +381,6 @@ describe("ConsumeForm", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
-    useMasterPickerDataMock.mockReturnValue({ pickerData: undefined });
   });
 
   it("狩猟・駆除場所での消費が1日100個を超えると警告する", () => {

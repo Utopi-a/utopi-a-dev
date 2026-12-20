@@ -1,5 +1,7 @@
-import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
-import type { LedgerEntryRow } from "@/features/ammo-ledger/workspace/apply-ledger-entry-changes/apply-ledger-entry-changes";
+import type {
+  AmmoLedgerWorkspace,
+  LedgerEntryRow,
+} from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 import { computeInventoryItems } from "@/features/ammo-ledger/workspace/compute-inventory-items/compute-inventory-items";
 
 const createdAt = new Date("2026-01-01T00:00:00Z");
@@ -41,6 +43,7 @@ export function buildTestEntry(
   return {
     userId: "user-1",
     transactionId: `transaction-${entry.id}`,
+    recordedAtRange: false,
     purpose: "shooting",
     ammoTypeId: testAmmoType.id,
     ammoTypeName: testAmmoType.name,

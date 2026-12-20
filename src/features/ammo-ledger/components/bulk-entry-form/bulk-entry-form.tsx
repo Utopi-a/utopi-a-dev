@@ -23,7 +23,10 @@ import { LedgerEntrySubmitBar } from "@/features/ammo-ledger/components/ledger-e
 import { showAmmoLedgerToast } from "@/features/ammo-ledger/feedback/show-ammo-ledger-toast/show-ammo-ledger-toast";
 import { useAmmoLedgerMutationNavigation } from "@/features/ammo-ledger/navigation/use-ammo-ledger-mutation-navigation/use-ammo-ledger-mutation-navigation";
 import { manualCounterpartyId } from "@/features/ammo-ledger/schema/manual-counterparty-id";
+import { findDailyConsumptionsOverLimit } from "@/features/ammo-ledger/transactions/check-daily-consumption-limit/check-daily-consumption-limit";
 import { createBulkTransactionsAction } from "@/features/ammo-ledger/transactions/create-bulk-transactions/create-bulk-transactions-action";
+import { useAmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
+import { formatIsoDateForDisplay } from "@/lib/date/format-iso-date-for-display";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 type BulkEntryFormProps = {
@@ -93,6 +96,24 @@ export function BulkEntryForm({
   const totalRounds = useMemo(
     () => rows.reduce((total, row) => total + computeBulkEntryRounds({ row, ammoTypes }), 0),
     [rows, ammoTypes],
+  );
+
+  const { workspace } = useAmmoLedgerWorkspace();
+  const dailyConsumptionsOverLimit = useMemo(
+    () =>
+      workspace
+        ? findDailyConsumptionsOverLimit({
+            entries: workspace.entries,
+            consumptions: rows
+              .filter((row) => row.inputKind === "consume")
+              .map((row) => ({
+                occurredOn: row.occurredOn,
+                consumedAtRange: row.purpose === "shooting" || row.locationInputKind === "range",
+                rounds: computeBulkEntryRounds({ row, ammoTypes }),
+              })),
+          })
+        : [],
+    [workspace, rows, ammoTypes],
   );
 
   function updateRow({ clientId, nextRow }: { clientId: string; nextRow: BulkEntryRowState }) {
@@ -245,6 +266,14 @@ export function BulkEntryForm({
         <p className="text-lg font-semibold">
           {activeRowCount}件 · 合計 {totalRounds}発
         </p>
+        {dailyConsumptionsOverLimit.map((usage) => (
+          <p
+            key={`${usage.occurredOn}:${usage.consumedAtRange}`}
+            className="mt-1 text-xs font-medium tabular-nums text-amber-700 dark:text-amber-300"
+          >
+            {`消費許可なしで消費できるのは、${usage.consumedAtRange ? "射撃場での射的練習" : "狩猟・駆除"}で1日${usage.limit}個までです（${formatIsoDateForDisplay({ value: usage.occurredOn })}：記録済み ${usage.consumedRounds}個 → 記録後 ${usage.roundsAfterEntry}個）`}
+          </p>
+        ))}
       </div>
 
       <LedgerEntrySubmitBar

@@ -57,3 +57,42 @@ export function checkDailyConsumptionLimit({
     limit: consumedAtRange ? rangeConsumptionDailyLimit : fieldConsumptionDailyLimit,
   };
 }
+
+export type DailyConsumptionOverLimit = DailyConsumptionUsage & {
+  occurredOn: string;
+  consumedAtRange: boolean;
+};
+
+/**
+ * まとめて入力する消費を日付と区分（射撃場・狩猟駆除）ごとに合計し、既存の消費と合わせて府令12条の上限を超える組を日付順に返す。
+ */
+export function findDailyConsumptionsOverLimit({
+  entries,
+  consumptions,
+}: {
+  entries: ConsumeEntry[];
+  consumptions: { occurredOn: string; consumedAtRange: boolean; rounds: number }[];
+}): DailyConsumptionOverLimit[] {
+  const roundsByGroup = new Map<
+    string,
+    { occurredOn: string; consumedAtRange: boolean; rounds: number }
+  >();
+  for (const { occurredOn, consumedAtRange, rounds } of consumptions) {
+    const key = `${occurredOn}:${consumedAtRange}`;
+    const group = roundsByGroup.get(key) ?? { occurredOn, consumedAtRange, rounds: 0 };
+    roundsByGroup.set(key, { ...group, rounds: group.rounds + rounds });
+  }
+
+  return [...roundsByGroup.values()]
+    .map(({ occurredOn, consumedAtRange, rounds }) => ({
+      occurredOn,
+      consumedAtRange,
+      ...checkDailyConsumptionLimit({ entries, occurredOn, consumedAtRange, rounds }),
+    }))
+    .filter((usage) => usage.roundsAfterEntry > usage.limit)
+    .sort(
+      (a, b) =>
+        a.occurredOn.localeCompare(b.occurredOn) ||
+        Number(b.consumedAtRange) - Number(a.consumedAtRange),
+    );
+}

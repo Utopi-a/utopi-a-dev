@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildTestEntry } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
-import { checkDailyConsumptionLimit } from "./check-daily-consumption-limit";
+import {
+  checkDailyConsumptionLimit,
+  findDailyConsumptionsOverLimit,
+} from "./check-daily-consumption-limit";
 
 const shootingAtRange = buildTestEntry({
   id: "shooting-1",
@@ -152,5 +155,39 @@ describe("checkDailyConsumptionLimit", () => {
     });
 
     expect(usage).toEqual({ limit: 100, consumedRounds: 70, roundsAfterEntry: 101 });
+  });
+});
+
+describe("findDailyConsumptionsOverLimit", () => {
+  it("まとめて入力する消費を日付と区分ごとに既存の消費と合算し、上限を超える組だけを返す", () => {
+    const overLimits = findDailyConsumptionsOverLimit({
+      entries: [shootingAtRange, huntingInField],
+      consumptions: [
+        { occurredOn: "2026-08-01", consumedAtRange: true, rounds: 50 },
+        { occurredOn: "2026-08-01", consumedAtRange: true, rounds: 51 },
+        { occurredOn: "2026-08-01", consumedAtRange: false, rounds: 40 },
+        { occurredOn: "2026-08-02", consumedAtRange: false, rounds: 60 },
+        { occurredOn: "2026-08-02", consumedAtRange: false, rounds: 41 },
+        { occurredOn: "2026-08-03", consumedAtRange: true, rounds: 200 },
+        { occurredOn: "2026-08-03", consumedAtRange: true, rounds: 200 },
+      ],
+    });
+
+    expect(overLimits).toEqual([
+      {
+        occurredOn: "2026-08-01",
+        consumedAtRange: true,
+        limit: 400,
+        consumedRounds: 300,
+        roundsAfterEntry: 401,
+      },
+      {
+        occurredOn: "2026-08-02",
+        consumedAtRange: false,
+        limit: 100,
+        consumedRounds: 0,
+        roundsAfterEntry: 101,
+      },
+    ]);
   });
 });

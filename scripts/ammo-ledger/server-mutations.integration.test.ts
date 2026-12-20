@@ -985,7 +985,7 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
       expect(await readReturnedOn({ id: ids.quota })).toBeNull();
     });
 
-    it("使い切った許可は返納を記録しないが、記録済みの返納は取り消せる", async () => {
+    it("使い切った許可は返納を記録しないが、記録済みの返納は日付を直せて、取り消せる", async () => {
       const { ids } = await seedPermits();
 
       await expect(
@@ -998,6 +998,11 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
 
       // 以前の版で記録した返納
       await sql`update ammo_acquisition_permit set returned_on = '2026-04-10' where id = ${ids.usedUp}`;
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.usedUp, returnedOn: "2026-04-11" }),
+      ).resolves.toEqual({ ok: true });
+      expect(await readReturnedOn({ id: ids.usedUp })).toBe("2026-04-11");
+
       await expect(
         updateAcquisitionPermitReturnAction({ id: ids.usedUp, returnedOn: null }),
       ).resolves.toEqual({ ok: true });

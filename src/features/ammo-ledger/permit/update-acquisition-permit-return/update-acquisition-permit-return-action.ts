@@ -45,23 +45,26 @@ export async function updateAcquisitionPermitReturnAction(input: {
       return { ok: false as const, error: "返納日は付与日から今日までの日付にしてください" };
     }
     // 有効中の許可の早期返納は残数の計算を変えるため扱わない。使い切った許可は利用者が必ず返納するため、
-    // 返し忘れが起きうる期限切れの許可だけを記録の対象にする。取り消し（null）は状態を問わず受け付ける
-    const purpose = permit.ledgerPurpose as LedgerPurpose;
-    const [permitEvents, ledgerEntries] = await Promise.all([
-      listPermitEvents({ userId: user.id, purpose }),
-      listLedgerEntries({ userId: user.id, purpose }),
-    ]);
-    const [{ status }] = resolvePermitStatuses({
-      permits: [permit],
-      permitEvents,
-      ledgerEntries,
-      today,
-    });
-    if (status !== "expired") {
-      return {
-        ok: false as const,
-        error: "返納を記録できるのは、残りを残して期限が切れた許可だけです",
-      };
+    // 返し忘れが起きうる期限切れの許可だけを記録の対象にする。
+    // 記録済みの返納は帳簿の訂正で状態が変わっても画面から直せるため、状態は新しく記録するときだけ確かめる
+    if (permit.returnedOn === null) {
+      const purpose = permit.ledgerPurpose as LedgerPurpose;
+      const [permitEvents, ledgerEntries] = await Promise.all([
+        listPermitEvents({ userId: user.id, purpose }),
+        listLedgerEntries({ userId: user.id, purpose }),
+      ]);
+      const [{ status }] = resolvePermitStatuses({
+        permits: [permit],
+        permitEvents,
+        ledgerEntries,
+        today,
+      });
+      if (status !== "expired") {
+        return {
+          ok: false as const,
+          error: "返納を記録できるのは、残りを残して期限が切れた許可だけです",
+        };
+      }
     }
   }
 

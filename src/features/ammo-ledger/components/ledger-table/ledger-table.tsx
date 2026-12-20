@@ -289,7 +289,7 @@ export function LedgerTable({
                         <LedgerCategoryBadge category={entry.category} />
                         {isSaving ? <SavingBadge /> : null}
                         {exceededSet.has(entry.id) ? (
-                          <span className="text-xs text-rose-700 dark:text-rose-300">目安超え</span>
+                          <span className="text-xs text-rose-700 dark:text-rose-300">上限超え</span>
                         ) : null}
                       </div>
                     </td>
@@ -366,7 +366,7 @@ export function LedgerTable({
           </table>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          行をクリックすると編集・並び替え・取消ができます。「目安超え」の行は、その時点で全用途の残数が自宅保管の目安（800個）を超えています。
+          行をクリックすると編集・並び替え・取消ができます。「上限超え」の行は、その時点で全用途の残数が自宅保管の上限（800個）を超えています。
         </p>
       </div>
       <p className="text-xs text-muted-foreground">

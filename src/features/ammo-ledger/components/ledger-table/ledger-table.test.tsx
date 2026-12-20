@@ -158,15 +158,15 @@ describe("LedgerTable", () => {
     expect(screen.getByRole("button", { name: "2026/08/08 譲受 50個 の操作" })).toBeInTheDocument();
   });
 
-  it("自宅保管の目安を超えた行は、色だけでなく文字でも示す", () => {
+  it("自宅保管の上限を超えた行は、色だけでなく文字でも示す", () => {
     render(
       <LedgerTable rows={[entryRow]} purpose="hunting" homeStorageExceededEntryIds={["entry-1"]} />,
     );
 
     const [, row] = within(screen.getByRole("table")).getAllByRole("row");
-    expect(within(row).getByText("目安超え")).toBeInTheDocument();
+    expect(within(row).getByText("上限超え")).toBeInTheDocument();
     expect(
-      screen.getByText("この時点で全用途の残数が自宅保管の目安（800個）を超えています"),
+      screen.getByText("この時点で全用途の残数が自宅保管の上限（800個）を超えています"),
     ).toBeInTheDocument();
   });
 });

@@ -866,7 +866,7 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
     expect(order[second.entry.id]).toBeLessThan(order[first.entry.id]);
   });
 
-  it("狩猟者登録の無許可譲受の枠で、譲受許可のない狩猟用の譲受を保存できる", async () => {
+  it("狩猟者登録の無許可譲受票で、譲受許可のない狩猟用の譲受を保存できる", async () => {
     const fixture = await seedLedger({ stock: 0 });
     const huntingAcquire = {
       inputKind: "acquire" as const,
@@ -909,7 +909,7 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
       {
         kind: "unlicensed",
         ledger_purpose: "hunting",
-        name: "無許可譲受",
+        name: "無許可譲受票",
         permit_purpose: "狩猟（鳥獣の捕獲）",
         granted_on: "2026-10-15",
         expires_on: "2027-04-15",
@@ -926,7 +926,7 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
   });
 
   describe("譲受許可の返納日", () => {
-    // 期限前に使い切った許可、残りを残して期限切れの許可、有効中の許可、終わった無許可譲受の枠
+    // 期限前に使い切った許可、残りを残して期限切れの許可、有効中の許可、期限切れの無許可譲受票
     async function seedPermits() {
       const fixture = await seedLedger({ stock: 0 });
       const ids = {
@@ -941,7 +941,7 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
           (${ids.usedUp}, ${fixture.userId}, 'hunting', 'permit', 'test', 'test', '2025-04-01', '2026-03-31', 50),
           (${ids.expired}, ${fixture.userId}, 'pest_control', 'permit', 'test', 'test', '2025-04-01', '2026-03-31', 50),
           (${ids.active}, ${fixture.userId}, 'pest_control', 'permit', 'test', 'test', '2026-04-01', '2099-03-31', 50),
-          (${ids.quota}, ${fixture.userId}, 'hunting', 'unlicensed', '無許可譲受', 'test', '2025-10-15', '2026-04-15', 300)`;
+          (${ids.quota}, ${fixture.userId}, 'hunting', 'unlicensed', '無許可譲受票', 'test', '2025-10-15', '2026-04-15', 300)`;
       for (const [permitId, purpose, quantity, expiresOn, grantedOn] of [
         [ids.usedUp, "hunting", 50, "2026-03-31", "2025-04-01"],
         [ids.expired, "pest_control", 50, "2026-03-31", "2025-04-01"],
@@ -967,35 +967,54 @@ describe("ammo ledger server mutations against local PostgreSQL", () => {
       return row?.returned_on ?? null;
     }
 
-    it("使い切り・期限切れの許可に返納日を記録し、取り消せる", async () => {
+    it("期限切れの譲受許可と無許可譲受票に返納日を記録し、取り消せる", async () => {
+      const { ids } = await seedPermits();
+
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.expired, returnedOn: "2026-04-10" }),
+      ).resolves.toEqual({ ok: true });
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.quota, returnedOn: "2026-04-20" }),
+      ).resolves.toEqual({ ok: true });
+      expect(await readReturnedOn({ id: ids.expired })).toBe("2026-04-10");
+      expect(await readReturnedOn({ id: ids.quota })).toBe("2026-04-20");
+
+      await expect(
+        updateAcquisitionPermitReturnAction({ id: ids.quota, returnedOn: null }),
+      ).resolves.toEqual({ ok: true });
+      expect(await readReturnedOn({ id: ids.quota })).toBeNull();
+    });
+
+    it("使い切った許可は返納を記録しないが、記録済みの返納は取り消せる", async () => {
       const { ids } = await seedPermits();
 
       await expect(
         updateAcquisitionPermitReturnAction({ id: ids.usedUp, returnedOn: "2026-04-10" }),
-      ).resolves.toEqual({ ok: true });
-      await expect(
-        updateAcquisitionPermitReturnAction({ id: ids.expired, returnedOn: "2026-04-10" }),
-      ).resolves.toEqual({ ok: true });
-      expect(await readReturnedOn({ id: ids.usedUp })).toBe("2026-04-10");
-      expect(await readReturnedOn({ id: ids.expired })).toBe("2026-04-10");
+      ).resolves.toEqual({
+        ok: false,
+        error: "返納を記録できるのは、残りを残して期限が切れた許可だけです",
+      });
+      expect(await readReturnedOn({ id: ids.usedUp })).toBeNull();
 
+      // 以前の版で記録した返納
+      await sql`update ammo_acquisition_permit set returned_on = '2026-04-10' where id = ${ids.usedUp}`;
       await expect(
         updateAcquisitionPermitReturnAction({ id: ids.usedUp, returnedOn: null }),
       ).resolves.toEqual({ ok: true });
       expect(await readReturnedOn({ id: ids.usedUp })).toBeNull();
     });
 
-    it("有効中の許可・無許可譲受の枠・範囲外の日付・他人の許可には記録しない", async () => {
+    it("有効中の許可・使い切りの許可・範囲外の日付・他人の許可には記録しない", async () => {
       const { fixture, ids } = await seedPermits();
       const tomorrow = new Date(`${getTokyoIsoDate()}T00:00:00Z`);
       tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
 
       for (const input of [
         { id: ids.active, returnedOn: "2026-04-10" },
-        { id: ids.quota, returnedOn: "2026-04-20" },
-        { id: ids.usedUp, returnedOn: "2025-03-31" },
-        { id: ids.usedUp, returnedOn: tomorrow.toISOString().slice(0, 10) },
-        { id: ids.usedUp, returnedOn: "2026/04/10" },
+        { id: ids.usedUp, returnedOn: "2026-04-10" },
+        { id: ids.expired, returnedOn: "2025-03-31" },
+        { id: ids.expired, returnedOn: tomorrow.toISOString().slice(0, 10) },
+        { id: ids.expired, returnedOn: "2026/04/10" },
       ]) {
         await expect(updateAcquisitionPermitReturnAction(input)).resolves.toMatchObject({
           ok: false,

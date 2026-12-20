@@ -118,7 +118,7 @@ export function AcquireForm({
     });
   }, [selectedAmmoType, outerBoxCount, boxCount, looseRounds]);
   const hasValidPermit = hasActiveAcquisitionPermit({ permits, purpose, occurredOn });
-  // 譲受許可がなく無許可譲受の枠だけが使える日は、残りを無許可譲受の上限として見せる。
+  // 譲受許可がなく無許可譲受票だけが使える日は、残りを無許可譲受の上限として見せる。
   const usesOnlyUnlicensedQuota =
     hasValidPermit &&
     !hasActiveAcquisitionPermit({
@@ -218,7 +218,7 @@ export function AcquireForm({
         <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
           <p>
             この譲受日に有効な{ledgerPurposeLabels[purpose]}の譲受許可
-            {isUnlicensedAcquisitionPurpose(purpose) ? "も、無許可譲受の枠も" : "が"}
+            {isUnlicensedAcquisitionPurpose(purpose) ? "も、無許可譲受票も" : "が"}
             ありません。用途または許可期間を確認してください。
           </p>
           <p className="flex flex-wrap gap-x-4 gap-y-1">
@@ -227,7 +227,7 @@ export function AcquireForm({
             </Link>
             {isUnlicensedAcquisitionPurpose(purpose) ? (
               <Link href="/lab/ammo-ledger/settings/permits#unlicensed" className="underline">
-                {unlicensedAcquisitionBasisLabels[purpose]}で無許可譲受の枠を登録する
+                {unlicensedAcquisitionBasisLabels[purpose]}で無許可譲受票を登録する
               </Link>
             ) : null}
           </p>
@@ -256,7 +256,7 @@ export function AcquireForm({
                 : "text-muted-foreground",
             )}
           >
-            {usesOnlyUnlicensedQuota ? "無許可譲受の残り" : "許可残"} {permitBalance}個 → 記録後{" "}
+            {usesOnlyUnlicensedQuota ? "無許可譲受票の残り" : "許可残"} {permitBalance}個 → 記録後{" "}
             {permitBalanceAfterEntry}個
             {permitBalanceAfterEntry < 0
               ? usesOnlyUnlicensedQuota

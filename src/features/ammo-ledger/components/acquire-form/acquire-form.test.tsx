@@ -133,7 +133,7 @@ const unlicensedQuota = {
   userId: "user-1",
   kind: "unlicensed",
   ledgerPurpose: "hunting",
-  name: "無許可譲受",
+  name: "無許可譲受票",
   permitPurpose: "狩猟（鳥獣の捕獲）",
   grantedOn: "2026-10-15",
   expiresOn: "2027-04-15",
@@ -193,7 +193,7 @@ describe("AcquireForm", () => {
     expect(screen.getByLabelText("用途区分")).toHaveValue("hunting");
     expect(
       screen.getByText(
-        "この譲受日に有効な狩猟用の譲受許可も、無許可譲受の枠もありません。用途または許可期間を確認してください。",
+        "この譲受日に有効な狩猟用の譲受許可も、無許可譲受票もありません。用途または許可期間を確認してください。",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
@@ -202,7 +202,7 @@ describe("AcquireForm", () => {
       "/lab/ammo-ledger/settings/permits",
     );
     expect(
-      screen.getByRole("link", { name: "狩猟者登録で無許可譲受の枠を登録する" }),
+      screen.getByRole("link", { name: "狩猟者登録で無許可譲受票を登録する" }),
     ).toHaveAttribute("href", "/lab/ammo-ledger/settings/permits#unlicensed");
 
     fireEvent.change(screen.getByLabelText("用途区分"), { target: { value: "shooting" } });
@@ -275,7 +275,7 @@ describe("AcquireForm", () => {
     ).toBeInTheDocument();
   });
 
-  it("狩猟者登録の無許可譲受の枠だけで保存でき、残りを無許可譲受の上限として示す", () => {
+  it("狩猟者登録の無許可譲受票だけで保存でき、残りを無許可譲受の上限として示す", () => {
     const initialWorkspace = {
       ownerName: "テスト利用者",
       workspace: buildTestWorkspace({
@@ -305,7 +305,7 @@ describe("AcquireForm", () => {
     );
 
     expect(screen.queryByText(/この譲受日に有効な/)).not.toBeInTheDocument();
-    expect(screen.getByText("無許可譲受の残り 300個 → 記録後 275個")).toBeInTheDocument();
+    expect(screen.getByText("無許可譲受票の残り 300個 → 記録後 275個")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
   });
 

@@ -7,7 +7,12 @@ import { deleteAcquisitionPermitAction } from "@/features/ammo-ledger/permit/del
 type AcquisitionPermitRowActionsProps = {
   permitId: string;
   /** 返納を記録できる許可だけに渡す */
-  permitReturn?: { grantedOn: string; returnedOn: string | null; today: string };
+  permitReturn?: {
+    documentName: string;
+    grantedOn: string;
+    returnedOn: string | null;
+    today: string;
+  };
 };
 
 export function AcquisitionPermitRowActions({

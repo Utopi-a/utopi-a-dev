@@ -7,6 +7,7 @@ import { AcquisitionPermitRowActions } from "@/features/ammo-ledger/components/a
 import { MasterListItem } from "@/features/ammo-ledger/components/master-list-item/master-list-item";
 import { formatStockQuantity } from "@/features/ammo-ledger/ledger/format-ledger-quantity/format-ledger-quantity";
 import { formatPermitExpiryLabel } from "@/features/ammo-ledger/permit/compute-permit-expiry/compute-permit-expiry";
+import { computeUnlicensedQuotaReturnDeadline } from "@/features/ammo-ledger/permit/compute-unlicensed-quota-return-deadline/compute-unlicensed-quota-return-deadline";
 import {
   isPermitEnded,
   type PermitStatus,
@@ -35,11 +36,20 @@ type PermitListItem = {
   isCarryover: boolean;
 };
 
+function isAwaitingReturn({ item }: { item: PermitListItem }): boolean {
+  return item.status === "expired" && !item.permit.returnedOn;
+}
+
 function formatStatusLabel({ item }: { item: PermitListItem }): string {
-  const { returnedOn } = item.permit;
-  return returnedOn
-    ? `${formatBaseStatusLabel({ item })}・返納済み ${formatIsoDateForDisplay({ value: returnedOn })}`
-    : formatBaseStatusLabel({ item });
+  const { permit } = item;
+  if (permit.returnedOn) {
+    return `${formatBaseStatusLabel({ item })}・返納済み ${formatIsoDateForDisplay({ value: permit.returnedOn })}`;
+  }
+  if (isAwaitingReturn({ item }) && isUnlicensedAcquisitionPermit(permit)) {
+    const deadline = computeUnlicensedQuotaReturnDeadline({ expiresOn: permit.expiresOn });
+    return `${formatBaseStatusLabel({ item })}・返納期限 ${formatIsoDateForDisplay({ value: deadline })}`;
+  }
+  return formatBaseStatusLabel({ item });
 }
 
 function formatBaseStatusLabel({ item }: { item: PermitListItem }): string {
@@ -94,9 +104,14 @@ function PermitRow({ item, today }: { item: PermitListItem; today: string }) {
       <AcquisitionPermitRowActions
         permitId={permit.id}
         permitReturn={
-          // 返納後に帳簿の訂正で残りが戻ることがあるため、記録済みなら状態に関係なく取り消せるようにする
-          !isUnlicensed && (isEnded || permit.returnedOn)
-            ? { grantedOn: permit.grantedOn, returnedOn: permit.returnedOn, today }
+          // 返納後に帳簿の訂正で状態が変わることがあるため、記録済みなら状態に関係なく取り消せるようにする
+          status === "expired" || permit.returnedOn
+            ? {
+                documentName: isUnlicensed ? "無許可譲受票" : "許可証",
+                grantedOn: permit.grantedOn,
+                returnedOn: permit.returnedOn,
+                today,
+              }
             : undefined
         }
       />
@@ -127,10 +142,9 @@ export function AcquisitionPermitList({
     ...items.filter((item) => item.status === "upcoming"),
   ];
   const endedItems = items.filter(isPermitEnded);
-  // 許可証は使い切り・期限満了の後に返納するため、未返納の許可は折りたたまずに出す
-  const awaitingReturnItems = endedItems.filter(
-    (item) => !isUnlicensedAcquisitionPermit(item.permit) && !item.permit.returnedOn,
-  );
+  // 期限切れで未返納の許可証・無許可譲受票は返し忘れを防ぐため折りたたまずに出す。
+  // 使い切った許可は利用者が必ず返納しているため、返納を追わない
+  const awaitingReturnItems = endedItems.filter((item) => isAwaitingReturn({ item }));
   const closedItems = endedItems.filter((item) => !awaitingReturnItems.includes(item));
 
   return (

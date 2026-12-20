@@ -9,8 +9,11 @@ import type { LedgerPurpose } from "./ledger-purpose";
 export const unlicensedAcquisitionRoundLimit = 300;
 export const unlicensedAcquisitionRifleRoundLimit = 50;
 
-/** 帳簿と許可の一覧で、無許可譲受の枠に付ける名称 */
-export const unlicensedAcquisitionPermitName = "無許可譲受";
+/**
+ * 帳簿と許可の一覧で無許可譲受の枠に付ける名称。猟友会支部（例外として警察）が交付する
+ * 猟銃用火薬類無許可譲受票という書面で、期間満了後に返納する
+ */
+export const unlicensedAcquisitionPermitName = "無許可譲受票";
 
 /** 無許可譲受は鳥獣の捕獲が目的のときだけ（火薬類取締法17条1項3号）。射撃用には使えない */
 export const unlicensedAcquisitionPurposes = [

@@ -198,35 +198,41 @@ describe("AcquisitionPermitList", () => {
     expect(findPermitRow({ name: "次の許可" })).toHaveTextContent("開始前");
   });
 
-  it("有効 → 開始前の順に並べ、返納していない終了した許可は折りたたまず返納待ちに出す", () => {
+  it("有効 → 開始前の順に並べ、返納していない期限切れの許可だけを折りたたまず返納待ちに出す", () => {
     renderList();
 
-    const awaitingReturn = screen.getByRole("region", { name: "返納待ち（2件）" });
-    const visibleRows = screen
+    const awaitingReturn = screen.getByRole("region", { name: "返納待ち（1件）" });
+    const currentRows = screen
       .getAllByRole("listitem")
-      .filter((row) => !awaitingReturn.contains(row));
-    expect(visibleRows.map((row) => row.textContent)).toEqual([
+      .filter((row) => !row.closest("details") && !awaitingReturn.contains(row));
+    expect(currentRows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("狩猟の許可"),
       expect.stringContaining("今年の許可"),
       expect.stringContaining("次の許可"),
     ]);
 
-    const usedUpRow = within(awaitingReturn)
-      .getByText(/繰越の許可/)
-      .closest("li");
     const expiredRow = within(awaitingReturn)
       .getByText(/昨年の許可/)
       .closest("li");
-    expect(usedUpRow).toHaveTextContent("使い切り");
     expect(expiredRow).toHaveTextContent("期限切れ");
-    expect(usedUpRow).toBeVisible();
     expect(expiredRow).toBeVisible();
-    expect(within(awaitingReturn).getAllByRole("button", { name: "返納を記録" })).toHaveLength(2);
-    expect(screen.queryByText(/終了した許可/)).not.toBeInTheDocument();
+    // 譲受許可の返納は「速やかに」で、決まった期限はない
+    expect(expiredRow).not.toHaveTextContent("返納期限");
+    expect(within(awaitingReturn).getAllByRole("button", { name: "返納を記録" })).toHaveLength(1);
     // 有効な許可には返納の操作を出さない
     expect(
       within(findPermitRow({ name: "今年の許可" })).queryByRole("button", { name: /返納/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("使い切った許可は返納待ちに出さず、折りたたんだ終了した許可に返納の操作なしで出す", () => {
+    renderList();
+
+    expect(screen.getByText("終了した許可（1件）")).toBeInTheDocument();
+    const usedUpRow = findPermitRow({ name: "繰越の許可" });
+    expect(usedUpRow).toHaveTextContent("使い切り");
+    expect(usedUpRow).not.toBeVisible();
+    expect(within(usedUpRow).queryByRole("button", { name: /返納/ })).not.toBeInTheDocument();
   });
 
   it("返納を記録すると、今日を既定の返納日として保存する", async () => {
@@ -314,10 +320,11 @@ describe("AcquisitionPermitList", () => {
     });
   });
 
-  it("無許可譲受の枠は終わっても返納待ちに出さず、返納の操作を出さない", () => {
+  it("期限切れの無許可譲受票は、期間満了から30日後の返納期限つきで返納待ちに出す", async () => {
+    const user = userEvent.setup();
     const quota = buildPermit({
       id: "quota",
-      name: "無許可譲受",
+      name: "無許可譲受票",
       grantedOn: "2025-10-15",
       expiresOn: "2026-04-15",
       quantity: 300,
@@ -333,10 +340,50 @@ describe("AcquisitionPermitList", () => {
       />,
     );
 
+    const awaitingReturn = screen.getByRole("region", { name: "返納待ち（1件）" });
+    const row = within(awaitingReturn)
+      .getByText(/無許可譲受票/)
+      .closest("li");
+    if (!row) {
+      throw new Error("無許可譲受票の行が見つかりません");
+    }
+    expect(row).toHaveTextContent("期限切れ・返納期限 2026/05/15");
+    await user.click(within(row).getByRole("button", { name: "返納を記録" }));
+    const dialog = screen.getByRole("dialog", { name: "無許可譲受票の返納日" });
+    await user.click(within(dialog).getByRole("button", { name: "記録する" }));
+
+    expect(updateAcquisitionPermitReturnAction).toHaveBeenCalledWith({
+      id: "quota",
+      returnedOn: today,
+    });
+  });
+
+  it("使い切った無許可譲受票は返納待ちに出さず、返納の操作を出さない", () => {
+    const quota = buildPermit({
+      id: "quota",
+      name: "無許可譲受票",
+      grantedOn: "2025-10-15",
+      expiresOn: "2026-04-15",
+      quantity: 300,
+      ledgerPurpose: "hunting",
+      kind: "unlicensed",
+    });
+    render(
+      <AcquisitionPermitList
+        permits={[quota]}
+        permitEvents={buildEventsFor({ permit: quota })}
+        ledgerEntries={[
+          { ...acquire({ id: "e1", occurredOn: "2025-11-01", quantity: 300 }), purpose: "hunting" },
+        ]}
+        today={today}
+      />,
+    );
+
     expect(screen.queryByRole("region", { name: /返納待ち/ })).not.toBeInTheDocument();
     expect(screen.getByText("終了した許可（1件）")).toBeInTheDocument();
-    const row = findPermitRow({ name: "無許可譲受" });
-    expect(row).toHaveTextContent("期限切れ");
+    const row = findPermitRow({ name: "無許可譲受票" });
+    expect(row).toHaveTextContent("使い切り");
+    expect(row).not.toHaveTextContent("返納期限");
     expect(within(row).queryByRole("button", { name: /返納/ })).not.toBeInTheDocument();
   });
 

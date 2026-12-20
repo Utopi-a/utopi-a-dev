@@ -2,7 +2,7 @@ import type { UnlicensedAcquisitionPurpose } from "@/features/ammo-ledger/schema
 import { computePeriodEndIsoDate } from "@/lib/date/compute-period-end-iso-date";
 
 /**
- * 無許可譲受の枠を登録するときの有効期間の初期値。
+ * 無許可譲受票を登録するときの有効期間の初期値。
  * 狩猟者登録は10月15日から翌年4月15日まで（鳥獣保護管理法55条2項）なので、今日を含む猟期の期間にする。
  * 北海道（9月15日から）や10月16日以後の登録、捕獲許可の期間は人によって違うため、画面で直してもらう。
  */

@@ -19,6 +19,8 @@ import { useRequestAmmoLedgerWorkspaceRevalidation } from "@/features/ammo-ledge
 
 type AcquisitionPermitReturnActionProps = {
   permitId: string;
+  /** 返納する書面の呼び名（許可証・無許可譲受票） */
+  documentName: string;
   grantedOn: string;
   returnedOn: string | null;
   today: string;
@@ -26,6 +28,7 @@ type AcquisitionPermitReturnActionProps = {
 
 export function AcquisitionPermitReturnAction({
   permitId,
+  documentName,
   grantedOn,
   returnedOn,
   today,
@@ -87,7 +90,7 @@ export function AcquisitionPermitReturnAction({
       <Dialog open={isOpen} onOpenChange={handleOpenChange}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>許可証の返納日</DialogTitle>
+            <DialogTitle>{documentName}の返納日</DialogTitle>
           </DialogHeader>
           <form
             className="space-y-4"

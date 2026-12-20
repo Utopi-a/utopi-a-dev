@@ -21,6 +21,7 @@ type LedgerTableShellProps = {
   from: string;
   to: string;
   permitBalances?: Map<string, number>;
+  lapsedByPermitId: ReadonlyMap<string | null, number>;
   homeStorageExceededEntryIds?: string[];
   highlightedEntryId?: string | null;
   lockState?: LedgerLockState;
@@ -37,6 +38,7 @@ export function LedgerTableShell({
   from,
   to,
   permitBalances,
+  lapsedByPermitId,
   homeStorageExceededEntryIds = [],
   highlightedEntryId,
   lockState,
@@ -51,10 +53,11 @@ export function LedgerTableShell({
         permits,
         purpose,
         today,
+        lapsedByPermitId,
         from,
         to,
       }),
-    [entries, permitEvents, permits, purpose, today, from, to],
+    [entries, permitEvents, permits, purpose, today, lapsedByPermitId, from, to],
   );
   const rowBalances = useMemo(
     () => buildLedgerRowBalances({ entries, from, to }),

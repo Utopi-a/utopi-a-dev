@@ -64,7 +64,7 @@ export function ActivePermitStatus({
             譲受許可
           </Link>
           {isUnlicensedAcquisitionPurpose(ledgerPurpose)
-            ? `か、${unlicensedAcquisitionBasisLabels[ledgerPurpose]}による無許可譲受の枠`
+            ? `か、${unlicensedAcquisitionBasisLabels[ledgerPurpose]}による無許可譲受票`
             : ""}
           を登録してください。
         </p>

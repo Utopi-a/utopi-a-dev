@@ -120,6 +120,20 @@
       "when": 1794665252021,
       "tag": "0016_acquisition_permit_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797602153343,
+      "tag": "0017_acquisition_permit_returned_on",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797729836961,
+      "tag": "0018_acquisition_permit_unlicensed_name",
+      "breakpoints": true
     }
   ]
 }

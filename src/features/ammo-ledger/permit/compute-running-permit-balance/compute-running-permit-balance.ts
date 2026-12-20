@@ -78,6 +78,7 @@ function sumRemaining({
 
 /**
  * 用途の許可残数を許可ごとに追う。失効はその許可の残りだけを消し、ほかの許可の残りは残す。
+ * lapsedByPermitId は失効で消した残り。0 なら有効期限までに使い切った許可。
  * 譲受記録は許可IDを持たないため、その時点で有効な許可のうち有効期限の早いものから順に差し引く。
  * 許可IDのない旧形式のイベントは1つの許可として扱い、旧形式の失効はその残りだけを消す。
  */
@@ -92,6 +93,7 @@ function runPermitLedger({
 }): {
   balanceById: Map<string, number>;
   remainingByPermitId: Map<string | null, number>;
+  lapsedByPermitId: Map<string | null, number>;
 } {
   // 差し引く順は、まだ適用しない未来の失効も含めた有効期限で決める。
   const expiresOnByPermitId = new Map<string, string>();
@@ -123,6 +125,7 @@ function runPermitLedger({
   // Map の挿入順は許可を開いた順になり、有効期限が同じ許可は先に開いた方から差し引く。
   const remainingByPermitId = new Map<string | null, number>();
   const balanceById = new Map<string, number>();
+  const lapsedByPermitId = new Map<string | null, number>();
 
   for (const step of steps) {
     if (step.kind === "open") {
@@ -132,6 +135,7 @@ function runPermitLedger({
     }
 
     if (step.kind === "expiry") {
+      lapsedByPermitId.set(step.event.permitId, remainingByPermitId.get(step.event.permitId) ?? 0);
       remainingByPermitId.delete(step.event.permitId);
       balanceById.set(step.event.id, sumRemaining({ remainingByPermitId }));
       continue;
@@ -152,7 +156,7 @@ function runPermitLedger({
     balanceById.set(step.entry.id, sumRemaining({ remainingByPermitId }));
   }
 
-  return { balanceById, remainingByPermitId };
+  return { balanceById, remainingByPermitId, lapsedByPermitId };
 }
 
 /**
@@ -167,17 +171,21 @@ export function computeRunningPermitBalance({
   permitEvents: PermitEventRow[];
   ledgerEntries: LedgerRow[];
   today: string;
-}): Map<string, number> {
-  return runPermitLedger({
+}): {
+  balanceById: Map<string, number>;
+  lapsedByPermitId: ReadonlyMap<string | null, number>;
+} {
+  const { balanceById, lapsedByPermitId } = runPermitLedger({
     permitEvents,
     ledgerEntries,
     isEventApplied: (event) =>
       isPermitEventOnOrBeforeToday({ occurredOn: event.occurredOn, today }),
-  }).balanceById;
+  });
+  return { balanceById, lapsedByPermitId };
 }
 
 /**
- * 今日時点で使える許可残数と、許可ごとの残り。有効期限の当日の失効はまだ適用せず、
+ * 今日時点で使える許可残数と、許可ごとの残り・失効した残り。有効期限の当日の失効はまだ適用せず、
  * 今日より後の日付の記録は差し引かない。
  */
 export function computeCurrentPermitState({
@@ -188,15 +196,23 @@ export function computeCurrentPermitState({
   permitEvents: PermitEventRow[];
   ledgerEntries: LedgerRow[];
   today: string;
-}): { balance: number; remainingByPermitId: ReadonlyMap<string | null, number> } {
-  const { remainingByPermitId } = runPermitLedger({
+}): {
+  balance: number;
+  remainingByPermitId: ReadonlyMap<string | null, number>;
+  lapsedByPermitId: ReadonlyMap<string | null, number>;
+} {
+  const { remainingByPermitId, lapsedByPermitId } = runPermitLedger({
     permitEvents,
     ledgerEntries: ledgerEntries.filter((entry) => entry.occurredOn <= today),
     isEventApplied: (event) =>
       event.eventKind === "expiry" ? event.occurredOn < today : event.occurredOn <= today,
   });
 
-  return { balance: sumRemaining({ remainingByPermitId }), remainingByPermitId };
+  return {
+    balance: sumRemaining({ remainingByPermitId }),
+    remainingByPermitId,
+    lapsedByPermitId,
+  };
 }
 
 export function filterByPurpose<T extends { purpose: LedgerPurpose | string }>({

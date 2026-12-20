@@ -47,28 +47,6 @@ type HomeStatusWorkspace = Pick<
   "entries" | "permits" | "permitEvents" | "inventoryItems" | "lockState"
 >;
 
-function computePurposePermitState({
-  workspace,
-  purpose,
-  today,
-}: {
-  workspace: HomeStatusWorkspace;
-  purpose: LedgerPurpose;
-  today: string;
-}) {
-  return computeCurrentPermitState({
-    permitEvents: filterByPurpose({ rows: workspace.permitEvents, purpose }).map((event) => ({
-      ...event,
-      eventKind: event.eventKind as PermitEventKind,
-    })),
-    ledgerEntries: filterByPurpose({ rows: workspace.entries, purpose }).map((entry) => ({
-      ...entry,
-      category: entry.category as LedgerCategory,
-    })),
-    today,
-  });
-}
-
 function buildPermitStatus({
   workspace,
   today,
@@ -82,9 +60,15 @@ function buildPermitStatus({
 
   for (const purpose of ledgerPurposes) {
     const purposePermits = workspace.permits.filter((permit) => permit.ledgerPurpose === purpose);
-    const { balance, remainingByPermitId } = computePurposePermitState({
-      workspace,
-      purpose,
+    const { balance, remainingByPermitId, lapsedByPermitId } = computeCurrentPermitState({
+      permitEvents: filterByPurpose({ rows: workspace.permitEvents, purpose }).map((event) => ({
+        ...event,
+        eventKind: event.eventKind as PermitEventKind,
+      })),
+      ledgerEntries: filterByPurpose({ rows: workspace.entries, purpose }).map((entry) => ({
+        ...entry,
+        category: entry.category as LedgerCategory,
+      })),
       today,
     });
     const usablePermits = listUsablePermits({
@@ -115,20 +99,14 @@ function buildPermitStatus({
         });
       }
       if (days >= 0 || days < -permitNoticeDays) continue;
-      // 失効した許可は今日の状態から消えるため、有効期限の当日時点の残りで使い切ったかを見る。
-      const remainingAtExpiry =
-        computePurposePermitState({
-          workspace,
-          purpose,
-          today: permit.expiresOn,
-        }).remainingByPermitId.get(permit.id) ?? 0;
-      if (remainingAtExpiry <= 0) continue;
+      const lapsed = lapsedByPermitId.get(permit.id) ?? 0;
+      if (lapsed <= 0) continue;
       rankedNotices.push({
         rank: permitNoticeDays - days,
         notice: {
           id: `permit-expired-${permit.id}`,
           tone: "warning",
-          message: `${subject}は${formatIsoDateForDisplay({ value: permit.expiresOn })}で有効期限が切れました。使わなかった残り${remainingAtExpiry}個。`,
+          message: `${subject}は${formatIsoDateForDisplay({ value: permit.expiresOn })}で有効期限が切れました。使わなかった残り${lapsed}個。`,
           href,
         },
       });

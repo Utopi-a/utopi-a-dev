@@ -36,7 +36,7 @@ describe("UnlicensedAcquisitionQuotaForm", () => {
     expect(screen.getByLabelText("狩猟者登録の有効期間（から）")).toHaveValue("2026/10/15");
     expect(screen.getByLabelText("（まで）")).toHaveValue("2027/04/15");
 
-    fireEvent.click(screen.getByRole("button", { name: "枠を登録" }));
+    fireEvent.click(screen.getByRole("button", { name: "無許可譲受票を登録" }));
 
     await waitFor(() =>
       expect(createUnlicensedAcquisitionQuotaAction).toHaveBeenCalledWith({
@@ -68,7 +68,7 @@ describe("UnlicensedAcquisitionQuotaForm", () => {
     });
     render(<UnlicensedAcquisitionQuotaForm />);
 
-    fireEvent.click(screen.getByRole("button", { name: "枠を登録" }));
+    fireEvent.click(screen.getByRole("button", { name: "無許可譲受票を登録" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("入力内容を確認してください");
     expect(navigateAfterMutation).not.toHaveBeenCalled();

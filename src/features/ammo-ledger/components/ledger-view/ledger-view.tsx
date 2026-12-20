@@ -180,7 +180,7 @@ function LedgerViewContent({
     [permitEventRows, ledgerEntryRows, today],
   );
 
-  const permitBalances = useMemo(
+  const { balanceById: permitBalances, lapsedByPermitId } = useMemo(
     () =>
       computeRunningPermitBalance({
         permitEvents: permitEventRows,
@@ -299,6 +299,7 @@ function LedgerViewContent({
         from={from}
         to={to}
         permitBalances={permitBalances}
+        lapsedByPermitId={lapsedByPermitId}
         homeStorageExceededEntryIds={homeStorage.exceededEntryIds}
         highlightedEntryId={highlightedEntryId}
         lockState={workspace.lockState}

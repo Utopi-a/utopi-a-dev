@@ -13,8 +13,12 @@ describe("resolvePermitStatus", () => {
     expect(resolvePermitStatus({ ...period, remaining: 0, today: "2026-10-13" })).toBe("used_up");
   });
 
-  it("有効期限の当日までは使え、翌日から期限切れ", () => {
+  it("有効期限の当日までは使え、翌日から残りを失効させた許可は期限切れ", () => {
     expect(resolvePermitStatus({ ...period, remaining: 100, today: "2027-02-28" })).toBe("active");
     expect(resolvePermitStatus({ ...period, remaining: 100, today: "2027-03-01" })).toBe("expired");
+  });
+
+  it("有効期限までに使い切った許可は、期限後も使い切り", () => {
+    expect(resolvePermitStatus({ ...period, remaining: 0, today: "2027-03-01" })).toBe("used_up");
   });
 });

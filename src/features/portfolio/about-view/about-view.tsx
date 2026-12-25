@@ -1,22 +1,10 @@
-import Image from "next/image";
 import { careerEntries, certifications, skillGroups } from "@/features/portfolio/about-content";
 import { EntryRow } from "@/features/portfolio/entry-row/entry-row";
-import { siteProfile } from "@/features/portfolio/site-config";
 
 export function AboutView() {
   return (
     <>
-      <header className="pf-wide pf-about-head">
-        <Image
-          src={siteProfile.avatarSrc}
-          alt=""
-          width={576}
-          height={576}
-          // 幅を書かないと 1x・2x しか候補が出ないので、表示幅を渡して 3x の画面にも高解像度を選ばせる
-          sizes="(min-width: 64rem) 15rem, 7rem"
-          priority
-          className="pf-avatar"
-        />
+      <header className="pf-page-head">
         <h1 className="site-title">プロフィール</h1>
       </header>
 
@@ -36,7 +24,7 @@ export function AboutView() {
       <section className="pf-section">
         <h2 className="site-heading">資格</h2>
         <div className="pf-section-body">
-          <ul className="pf-certifications">
+          <ul className="pf-tags">
             {certifications.map((name) => (
               <li key={name}>{name}</li>
             ))}

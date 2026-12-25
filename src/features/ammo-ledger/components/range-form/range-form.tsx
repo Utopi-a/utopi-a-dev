@@ -9,6 +9,7 @@ import { useInvalidateMasterPickerData } from "@/features/ammo-ledger/catalog/us
 import { showAmmoLedgerToast } from "@/features/ammo-ledger/feedback/show-ammo-ledger-toast/show-ammo-ledger-toast";
 import { createRangeAction } from "@/features/ammo-ledger/master/create-range/create-range-action";
 import { updateRangeAction } from "@/features/ammo-ledger/master/update-range/update-range-action";
+import { useRequestAmmoLedgerWorkspaceRevalidation } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 
 type RangeFormProps = {
   recordId?: string;
@@ -22,6 +23,7 @@ type RangeFormProps = {
 export function RangeForm({ recordId, initialValues }: RangeFormProps = {}) {
   const router = useRouter();
   const invalidatePickerData = useInvalidateMasterPickerData();
+  const requestWorkspaceRevalidation = useRequestAmmoLedgerWorkspaceRevalidation();
   const isEdit = Boolean(recordId);
   const [name, setName] = useState(initialValues?.name ?? "");
   const [address, setAddress] = useState(initialValues?.address ?? "");
@@ -60,6 +62,7 @@ export function RangeForm({ recordId, initialValues }: RangeFormProps = {}) {
         subject: "射撃場",
       });
       invalidatePickerData();
+      requestWorkspaceRevalidation();
 
       if (isEdit) {
         router.push("/lab/ammo-ledger/settings/ranges");

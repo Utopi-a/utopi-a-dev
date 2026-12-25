@@ -21,15 +21,18 @@ export type QuickConsume = {
   gunName: string;
   purpose: LedgerPurpose;
   purposeStock: number;
-  /** 帳簿の摘要に載る、前回の場所 */
-  location: string;
-  consumedAtRange: boolean;
+  /** 今の登録内容の射撃場。保存すると帳簿の摘要にこの名称と住所が載る */
+  rangeName: string;
+  rangeAddress: string;
   presets: QuickConsumePreset[];
 };
 
 /**
- * 前回の消費と同じ銃・弾・用途・場所で、今日の消費を箱単位で記録する候補を返す。
- * 法定の記録になるため、前回の銃・弾・場所のどれかが今も使えると確かめられなければ null を返し、別の候補で補わない。
+ * 前回の射撃場での消費と同じ銃・弾・用途・射撃場で、今日の消費を箱単位で記録する候補を返す。
+ * 法定の記録になるため、銃・弾・射撃場のどれかが今は登録されていなければ null を返し、別の候補で補わない。
+ *
+ * 射撃場は、前回の帳簿行に残る場所の文字ではなく登録内容から引く。保存時も登録内容を載せるため、改名後に
+ * 前回の文字を見せると確認と記録が食い違う。削除済みの射撃場の文字は、狩猟・駆除の場所と区別できない。
  */
 export function resolveQuickConsume({
   workspace,
@@ -47,13 +50,8 @@ export function resolveQuickConsume({
     (item) => item.ammoType.id === previous?.ammoTypeId,
   )?.ammoType;
   const gun = workspace.guns.find((item) => item.id === previous?.gunId);
-  if (!previous?.location || !purpose || !isAmmoTypeFromPrevious || !ammoType || !gun) {
-    return null;
-  }
-
-  const { location, rangeId } = previous;
-  // 射撃用は登録済みの射撃場でしか消費を記録できない。
-  if (purpose === "shooting" && !rangeId) {
+  const range = workspace.ranges.find((item) => item.id === previous?.rangeId);
+  if (!purpose || !isAmmoTypeFromPrevious || !ammoType || !gun || !range) {
     return null;
   }
 
@@ -64,7 +62,7 @@ export function resolveQuickConsume({
       purpose,
       ammoTypeId: ammoType.id,
       gunId: gun.id,
-      ...(rangeId ? { rangeId } : { location }),
+      rangeId: range.id,
       outerBoxCount: 0,
       boxCount,
       looseRounds: 0,
@@ -85,8 +83,8 @@ export function resolveQuickConsume({
     gunName: gun.name,
     purpose,
     purposeStock,
-    location,
-    consumedAtRange: rangeId !== null,
+    rangeName: range.name,
+    rangeAddress: range.address,
     presets: previews.map(({ preset }) => preset),
   };
 }

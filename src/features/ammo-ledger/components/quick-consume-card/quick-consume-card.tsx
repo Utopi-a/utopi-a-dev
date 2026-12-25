@@ -8,6 +8,7 @@ import { PurposeStockAfterEntry } from "@/features/ammo-ledger/components/ledger
 import { formatStockQuantity } from "@/features/ammo-ledger/ledger/format-ledger-quantity/format-ledger-quantity";
 import { ledgerPurposeLabels } from "@/features/ammo-ledger/schema/ledger-purpose";
 import { checkDailyConsumptionLimit } from "@/features/ammo-ledger/transactions/check-daily-consumption-limit/check-daily-consumption-limit";
+import { formatRangeLocation } from "@/features/ammo-ledger/transactions/normalize-transaction/normalize-transaction";
 import {
   type QuickConsume,
   type QuickConsumePreset,
@@ -19,7 +20,7 @@ import { cn } from "@/lib/cn";
 import { formatIsoDateForDisplay } from "@/lib/date/format-iso-date-for-display";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
-/** 前回と同じ銃・弾・場所での消費を、ホームから箱数を選んで記録する。前回の条件が使えなければ何も出さない。 */
+/** 前回の射撃場での消費と同じ銃・弾・射撃場での消費を、ホームから箱数を選んで記録する。前回の条件が使えなければ何も出さない。 */
 export function QuickConsumeCard({ workspace }: { workspace: AmmoLedgerWorkspace }) {
   const today = getTokyoIsoDate();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 開いたまま日付が変わったら、今日の日付で候補を作り直す
@@ -40,7 +41,7 @@ function QuickConsumeContent({
   quickConsume: QuickConsume;
 }) {
   const [selectedBoxCount, setSelectedBoxCount] = useState<number | null>(null);
-  const { presets, purpose, purposeStock, location } = quickConsume;
+  const { presets, purpose, purposeStock, rangeName, rangeAddress } = quickConsume;
   const selected = presets.find(
     (preset) => preset.boxCount === selectedBoxCount && preset.error === null,
   );
@@ -63,7 +64,9 @@ function QuickConsumeContent({
             </p>
           </div>
           <p className="text-sm text-muted-foreground">{quickConsume.gunName}</p>
-          <p className="text-sm text-muted-foreground">{location}</p>
+          <p className="text-sm text-muted-foreground">
+            {formatRangeLocation({ rangeName, rangeAddress })}
+          </p>
         </div>
         <div className="grid grid-cols-3 gap-2">
           {presets.map((preset) => (
@@ -121,17 +124,17 @@ function QuickConsumeConfirm({
   const { submit } = useLedgerTransactionSubmit<ConsumeFormValues>({ formKey: "consume" });
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { purpose, purposeStock, location, consumedAtRange } = quickConsume;
+  const { purpose, purposeStock, rangeName, rangeAddress } = quickConsume;
   const { payload, rounds } = preset;
   const dailyUsage = useMemo(
     () =>
       checkDailyConsumptionLimit({
         entries: workspace.entries,
         occurredOn: payload.occurredOn,
-        consumedAtRange,
+        consumedAtRange: true,
         rounds,
       }),
-    [workspace, payload, consumedAtRange, rounds],
+    [workspace, payload, rounds],
   );
 
   async function handleConfirm() {
@@ -141,7 +144,7 @@ function QuickConsumeConfirm({
       const { inputKind: _, ...restoreValues } = payload;
       const result = await submit({
         payload,
-        display: { rangeName: consumedAtRange ? location : undefined },
+        display: { rangeName, rangeAddress },
         subject: "消費記録",
         restoreValues,
         restoreHref: "/lab/ammo-ledger/consume/new",
@@ -163,7 +166,7 @@ function QuickConsumeConfirm({
         今日（{formatIsoDateForDisplay({ value: payload.occurredOn })}）の消費
       </p>
       <PurposeStockAfterEntry purpose={purpose} purposeStock={purposeStock} rounds={rounds} />
-      <DailyConsumptionLimitNotice usage={dailyUsage} consumedAtRange={consumedAtRange} />
+      <DailyConsumptionLimitNotice usage={dailyUsage} consumedAtRange />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}

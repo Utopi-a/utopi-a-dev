@@ -252,6 +252,37 @@ test("ホームから2回のタップで前回と同じ条件の消費を記録�
   ]);
 });
 
+test("射撃場の住所を変えた直後でも、ホームで確認した場所がそのまま帳簿に残る", async ({
+  page,
+  ledger,
+}) => {
+  await openHomeAndPreload({ page });
+  const card = page.getByRole("region", { name: "前回の条件ですぐ消費" });
+  await expect(card).toContainText("E2E架空射撃場 東京都架空町1-2-3");
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await page.getByRole("link", { name: /^射撃場/ }).click();
+  await page.getByRole("link", { name: "編集", exact: true }).click();
+  // 一覧の追加フォームにも同じ名前の欄があるため、編集画面に変わってから入力する。
+  await expect(page).toHaveURL(/\/settings\/ranges\/[^/]+\/edit$/);
+  await expect(page.getByRole("button", { name: "変更を保存", exact: true })).toBeVisible();
+  await page.getByLabel("所在地", { exact: true }).fill("東京都架空町9-9-9");
+  await page.getByRole("button", { name: "変更を保存", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/ranges$/);
+
+  const [range] = await ledger.sql`select address from ammo_range where user_id = ${ledger.userId}`;
+  expect(range.address).toBe("東京都架空町9-9-9");
+  await page.getByRole("button", { name: "ホーム", exact: true }).click();
+  await expect(card).toContainText("E2E架空射撃場 東京都架空町9-9-9");
+  await card.getByRole("button", { name: "1箱（25発）", exact: true }).click();
+  await card.getByRole("button", { name: "1箱（25発）を消費として保存", exact: true }).click();
+  await expect(page.getByText("消費記録を保存しました", { exact: true })).toBeVisible();
+  const saved = await ledger.sql`
+    select location from ammo_ledger_entry
+    where user_id = ${ledger.userId} and category = 'consume' and quantity = 25
+  `;
+  expect(saved).toEqual([{ location: "E2E架空射撃場 東京都架空町9-9-9" }]);
+});
+
 test("ホームからの記録が保存できなければ、消費の入力画面に戻って同じ記録を保存し直せる", async ({
   page,
   ledger,

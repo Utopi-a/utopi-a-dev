@@ -35,6 +35,18 @@ export const testGun = {
   updatedAt: createdAt,
 };
 
+export const testRange = {
+  id: "range-1",
+  userId: "user-1",
+  catalogId: null,
+  name: "テスト射撃場",
+  address: "千葉県テスト市1-1",
+  defaultPurpose: null,
+  memo: null,
+  createdAt,
+  updatedAt: createdAt,
+};
+
 /** テスト用の帳簿行。指定しない項目は射撃用・テスト弾の値にする */
 export function buildTestEntry(
   entry: Pick<LedgerEntryRow, "id" | "category" | "occurredOn" | "quantity"> &
@@ -79,6 +91,7 @@ export function buildTestWorkspace({
     lockState: { isLocked: false, lockedThrough: null },
     inventoryItems: computeInventoryItems({ entries, ammoTypes: [testAmmoType] }),
     guns: [testGun],
+    ranges: [],
     ...overrides,
   };
 }

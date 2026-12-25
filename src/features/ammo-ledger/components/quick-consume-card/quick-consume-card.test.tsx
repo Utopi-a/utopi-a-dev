@@ -14,7 +14,9 @@ import {
   buildTestWorkspace,
   testAmmoType,
   testGun,
+  testRange,
 } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
+import { useAmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -28,7 +30,7 @@ vi.mock("@/features/ammo-ledger/transactions/update-transaction/update-transacti
   updateTransactionAction: vi.fn(),
 }));
 
-const rangeLocation = "架空射撃場 千葉県架空市1-1";
+const rangeLocation = `${testRange.name} ${testRange.address}`;
 
 const previousConsume = {
   id: "previous-consume",
@@ -38,7 +40,7 @@ const previousConsume = {
   gunId: testGun.id,
   location: rangeLocation,
   recordedAtRange: true,
-  rangeId: "range-1",
+  rangeId: testRange.id,
 };
 
 function workspaceWith({
@@ -61,8 +63,19 @@ function workspaceWith({
       }),
       buildTestEntry({ ...previousConsume, ...consume }),
     ],
+    ranges: [testRange],
     ...overrides,
   });
+}
+
+/** 保存待ちの記録を含む、画面に出す帳簿の場所 */
+function LedgerLocations() {
+  const { workspace } = useAmmoLedgerWorkspace();
+  return workspace?.entries.map((entry) => (
+    <p key={entry.id} data-testid={`location-${entry.id}`}>
+      {entry.location}
+    </p>
+  ));
 }
 
 function renderHome({ workspace }: { workspace: AmmoLedgerWorkspace }) {
@@ -71,6 +84,7 @@ function renderHome({ workspace }: { workspace: AmmoLedgerWorkspace }) {
       <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "架空 太郎", workspace }}>
         <PendingLedgerChangeAlerts />
         <AmmoLedgerHomeView />
+        <LedgerLocations />
       </AmmoLedgerSwrProvider>
     </AmmoLedgerOptimisticNavProvider>,
   );
@@ -136,7 +150,7 @@ describe("ホームの「前回の条件ですぐ消費」", () => {
       purpose: "shooting",
       ammoTypeId: testAmmoType.id,
       gunId: testGun.id,
-      rangeId: "range-1",
+      rangeId: testRange.id,
       outerBoxCount: 0,
       boxCount: 2,
       looseRounds: 0,
@@ -157,24 +171,45 @@ describe("ホームの「前回の条件ですぐ消費」", () => {
     expect(createTransactionAction).not.toHaveBeenCalled();
   });
 
-  it("狩猟場所を手入力した前回の消費は、同じ場所の文字で記録する", async () => {
-    renderHome({
-      workspace: workspaceWith({
-        consume: {
-          purpose: "hunting",
-          location: "架空村 メッシュ1234",
-          recordedAtRange: false,
-          rangeId: null,
-        },
-      }),
-    });
+  it("前回の消費のあとで射撃場の名称と住所を変えたら、変更後の表記で確認し、帳簿にも同じ表記を先行表示する", async () => {
+    const renamed = { ...testRange, name: "改名後の射撃場", address: "千葉県テスト市9-9" };
+    renderHome({ workspace: workspaceWith({ ranges: [renamed] }) });
 
+    expect(getCard()).toHaveTextContent("改名後の射撃場 千葉県テスト市9-9");
+    expect(getCard()).not.toHaveTextContent(rangeLocation);
     fireEvent.click(preset("1箱（25発）"));
     await act(async () => fireEvent.click(preset("1箱（25発）を消費として保存")));
 
+    const saved = vi.mocked(createTransactionAction).mock.calls[0][0] as {
+      rangeId: string;
+      ledgerEntryId: string;
+    };
+    expect(saved.rangeId).toBe(testRange.id);
+    expect(screen.getByTestId(`location-${saved.ledgerEntryId}`)).toHaveTextContent(
+      "改名後の射撃場 千葉県テスト市9-9",
+    );
+  });
+
+  it.each([
+    "hunting",
+    "pest_control",
+  ] as const)("射撃場で %s 用の弾を消費した前回と同じ射撃場で記録でき、1日の上限は射撃場の400個で確かめる", async (purpose) => {
+    renderHome({
+      workspace: workspaceWith({
+        stock: 700,
+        consume: { purpose, occurredOn: "2026-10-14", quantity: 325 },
+      }),
+    });
+
+    fireEvent.click(preset("2箱（50発）"));
+    expect(getCard()).not.toHaveTextContent("個までです");
+    fireEvent.click(preset("4箱（100発）"));
+    expect(getCard()).toHaveTextContent("射撃場での射的練習で1日400個までです");
+    await act(async () => fireEvent.click(preset("4箱（100発）を消費として保存")));
+
     const payload = vi.mocked(createTransactionAction).mock.calls[0][0];
-    expect(payload).toMatchObject({ purpose: "hunting", location: "架空村 メッシュ1234" });
-    expect(payload).not.toHaveProperty("rangeId");
+    expect(payload).toMatchObject({ purpose, rangeId: testRange.id });
+    expect(payload).not.toHaveProperty("location");
   });
 
   it("用途の残数を超える箱数は選べない", () => {
@@ -215,6 +250,26 @@ describe("ホームの「前回の条件ですぐ消費」", () => {
     ["前回の銃を削除した", { consume: { gunId: "deleted-gun" } }],
     ["前回の弾を削除した", { consume: { ammoTypeId: null } }],
     ["前回の射撃場を削除した", { consume: { rangeId: null, recordedAtRange: false } }],
+    [
+      "狩猟用の弾を消費した前回の射撃場を削除した",
+      { consume: { purpose: "hunting", rangeId: null, recordedAtRange: false } },
+    ],
+    [
+      "駆除用の弾を消費した前回の射撃場を削除した",
+      { consume: { purpose: "pest_control", rangeId: null, recordedAtRange: false } },
+    ],
+    ["前回の射撃場が今の登録にない", { ranges: [] }],
+    [
+      "前回の場所が手入力の狩猟場所",
+      {
+        consume: {
+          purpose: "hunting",
+          location: "架空村 メッシュ1234",
+          rangeId: null,
+          recordedAtRange: false,
+        },
+      },
+    ],
   ])("%sときは出さない", (_, options) => {
     renderHome({ workspace: workspaceWith(options) });
 

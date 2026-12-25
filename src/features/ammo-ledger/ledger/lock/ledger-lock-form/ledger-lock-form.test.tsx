@@ -33,6 +33,7 @@ function renderForm({ lockState }: { lockState: LedgerLockState }) {
       profile: null,
       inventoryItems: [],
       guns: [],
+      ranges: [],
       lockState,
     },
   };

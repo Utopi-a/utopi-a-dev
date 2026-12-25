@@ -25,6 +25,7 @@ function buildWorkspace({ bookStock = 0 }: { bookStock?: number } = {}): AmmoLed
     profile: null,
     lockState: { isLocked: false, lockedThrough: null },
     inventoryItems: [{ ammoType, bookStock }],
+    ranges: [],
     guns: [
       {
         id: "gun-1",

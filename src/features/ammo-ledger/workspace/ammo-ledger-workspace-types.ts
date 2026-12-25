@@ -4,6 +4,7 @@ import type {
   ammoLedgerEntry,
   ammoLedgerProfile,
   ammoPermitEvent,
+  ammoRange,
   ammoType,
 } from "@/db/schema/ammo-ledger";
 import type { LedgerLockState } from "@/features/ammo-ledger/ledger/lock/lock-state-types";
@@ -27,5 +28,6 @@ export type AmmoLedgerWorkspace = {
   profile: typeof ammoLedgerProfile.$inferSelect | null;
   inventoryItems: AmmoLedgerInventoryItem[];
   guns: (typeof ammoGun.$inferSelect)[];
+  ranges: (typeof ammoRange.$inferSelect)[];
   lockState: LedgerLockState;
 };

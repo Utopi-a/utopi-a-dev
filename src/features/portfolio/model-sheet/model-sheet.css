@@ -1,0 +1,31 @@
+.models {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--site-step--1);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.models th,
+.models td {
+  padding: 0.625rem 0.5rem 0.625rem 0;
+  border-block-end: 1px solid var(--border);
+  text-align: start;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.models thead th {
+  color: var(--muted-foreground);
+}
+
+.models tbody th {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.models th:last-child,
+.models td:last-child {
+  padding-inline-end: 0;
+  text-align: end;
+}

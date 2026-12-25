@@ -1,6 +1,8 @@
 import { LabStudioPanel } from "@/features/auth/lab-studio-panel/lab-studio-panel";
 import { EntryRow } from "@/features/portfolio/entry-row/entry-row";
-import { labEntries } from "@/features/portfolio/lab-content";
+import { ExpressionSheet } from "@/features/portfolio/expression-sheet/expression-sheet";
+import { labEntries, localLlmLabEntry, utopiaLabEntry } from "@/features/portfolio/lab-content";
+import { ModelSheet } from "@/features/portfolio/model-sheet/model-sheet";
 
 const statusLabel = {
   active: "稼働中",
@@ -9,7 +11,7 @@ const statusLabel = {
 
 export function LabView() {
   return (
-    <>
+    <div className="pf-wide pf-lab">
       <header className="pf-page-head">
         <h1 className="site-title">実験</h1>
         <p className="site-lead">
@@ -28,9 +30,11 @@ export function LabView() {
               meta={statusLabel[entry.status]}
               href={entry.href}
             />
+            {entry === utopiaLabEntry ? <ExpressionSheet /> : null}
+            {entry === localLlmLabEntry ? <ModelSheet /> : null}
           </li>
         ))}
       </ul>
-    </>
+    </div>
   );
 }

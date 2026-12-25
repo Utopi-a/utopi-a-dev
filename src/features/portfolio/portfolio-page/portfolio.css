@@ -17,6 +17,37 @@
   gap: 1rem;
 }
 
+/* プロフィール: 絵を左の列に置き、ページ見出しは内容と同じ縦の線に乗せる */
+.pf-about-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.pf-avatar {
+  inline-size: 7rem;
+  block-size: 7rem;
+}
+
+@media (min-width: 64rem) {
+  .pf-about-head {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: end;
+  }
+
+  .pf-avatar {
+    grid-column: 1 / span 3;
+    inline-size: 100%;
+    max-inline-size: 15rem;
+    block-size: auto;
+  }
+
+  .pf-about-head > .site-title {
+    grid-column: 4 / -1;
+  }
+}
+
 .pf-section,
 .pf-section-body {
   display: flex;
@@ -35,45 +66,6 @@
   row-gap: 1.5rem;
 }
 
-/* ホーム: 名前・絵・SNS を一つの構図にまとめる */
-.pf-hero {
-  display: flex;
-  flex-direction: column;
-  row-gap: 1.5rem;
-}
-
-.pf-avatar {
-  inline-size: 7rem;
-  block-size: 7rem;
-  border-radius: 0.5rem;
-  outline: 1px solid var(--border);
-  outline-offset: -1px;
-}
-
-.pf-hero-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-@media (min-width: 64rem) {
-  .pf-hero {
-    display: grid;
-    grid-template-columns: subgrid;
-    align-items: end;
-  }
-
-  .pf-avatar {
-    grid-column: 1 / span 3;
-    inline-size: 12rem;
-    block-size: 12rem;
-  }
-
-  .pf-hero-text {
-    grid-column: 4 / -1;
-  }
-}
-
 @media (min-width: 64rem) {
   .pf-page {
     display: grid;
@@ -83,13 +75,13 @@
     padding-block: 6rem 8rem;
   }
 
-  /* ページ見出しも内容と同じ 4 列目から始め、左の列は節見出しと絵だけに使う */
+  /* ページ見出しも内容と同じ 4 列目から始め、左の列は節見出しだけに使う */
   .pf-page > * {
     grid-column: 4 / -1;
   }
 
-  .pf-page > .pf-hero,
-  .pf-page > .pf-section {
+  .pf-page > .pf-section,
+  .pf-page > .pf-wide {
     grid-column: 1 / -1;
   }
 
@@ -106,6 +98,7 @@
 
   /* 見出しの格子の領域は内容と同じ高さになるので、節の終わりまで見出しが付いてくる */
   .pf-section > .site-heading {
+    font-size: var(--site-step-2);
     grid-column: 1 / span 3;
     position: sticky;
     top: calc(var(--site-header-height) + 1.5rem);
@@ -114,7 +107,7 @@
 
   /* 内容が一覧で始まるときは、見出しを罫線の下の 1 項目目と同じ高さに下げる */
   .pf-section:has(> .pf-section-body > .pf-list:first-child) > .site-heading {
-    padding-block-start: calc(1.5rem + 1px);
+    padding-block-start: 1.25rem;
   }
 
   .pf-section-body {
@@ -124,44 +117,6 @@
 
   .pf-section-body > * {
     grid-column: 1 / -1;
-  }
-}
-
-/*
- * 見出し書体に palt がないので、かなだけの大きな名前は字間で詰める。
- * 代わりの内蔵明朝にも palt をかけないので、差し替えの前後で名前の幅は変わらない
- */
-.pf-name {
-  margin: 0;
-  font-family: var(--site-serif);
-  font-size: var(--site-step-name);
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.04em;
-}
-
-/* 押すたびに表記が巡る */
-.pf-name-button {
-  all: unset;
-  cursor: pointer;
-  border-radius: 0.25rem;
-  view-transition-name: pf-name;
-}
-
-.pf-name-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 4px;
-}
-
-::view-transition-group(pf-name) {
-  animation-duration: 0.3s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none;
   }
 }
 
@@ -228,10 +183,19 @@
     grid-column: 1 / -1;
   }
 
-  /* 状態は名前に付く札なので、行末へ離さず、見出しと同じ左の線の近くに置く */
+  /* 状態は名前に付く札なので、行末へ離さず、名前のすぐ下に置く。説明は右の列に立てる */
   .pf-list-status .pf-entry {
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 1rem;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: 2rem;
+    row-gap: 0.25rem;
+  }
+
+  .pf-list-status .pf-entry-meta {
+    grid-column: 1;
+  }
+
+  .pf-list-status .pf-entry-description {
+    grid-area: 1 / 2 / span 2;
   }
 }
 
@@ -300,4 +264,93 @@ a.pf-entry:focus-visible {
   .pf-skill-tags {
     grid-column: 4 / -1;
   }
+}
+
+/* 制作物と実験の題。一覧の項目名より大きく組み、紹介のまとまりの頭だと分かるようにする */
+.pf-work-title {
+  font-family: var(--site-serif);
+  font-size: var(--site-step-3);
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+
+.pf-work-description {
+  max-inline-size: 40em;
+  color: var(--site-text-body);
+}
+
+.pf-work {
+  display: grid;
+  gap: 0.75rem 2rem;
+  padding-block: 1rem;
+}
+
+@media (min-width: 48rem) {
+  .pf-work {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: baseline;
+    padding-block: 2rem;
+  }
+}
+
+.pf-title-link,
+.pf-text-link {
+  border-radius: 0.125rem;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, var(--primary) 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+  transition:
+    color 150ms var(--site-ease),
+    text-decoration-color 150ms var(--site-ease);
+}
+
+.pf-title-link:hover,
+.pf-text-link:hover {
+  color: var(--primary);
+  text-decoration-color: currentcolor;
+}
+
+.pf-title-link:focus-visible,
+.pf-text-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-title-link,
+  .pf-text-link {
+    transition: none;
+  }
+}
+
+/*
+ * 資格: 枠や札にせず、大きな明朝で続けて組む。
+ * ほかの見出しに出ない漢字が多く、Web フォントだと約 160KB 増えるので、内蔵の明朝を使う
+ */
+.pf-certifications {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--site-serif-local);
+  font-size: var(--site-step-3);
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+/* 一覧の行に実物の見本を添えるとき、次の行の罫線との間を空ける */
+.pf-list > li > .expressions,
+.pf-list > li > .models {
+  margin-block-end: 2rem;
+}
+
+.pf-lab {
+  display: flex;
+  flex-direction: column;
+  gap: 4rem;
 }

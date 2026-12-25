@@ -1,29 +1,31 @@
 /**
  * 藤 — サイト既定のライト / ダークテーマ
- * ほぼ無彩色の地と本文に、アバターの髪色から取った藤色を 1 色だけ差す
+ * 藤をわずかに含む冷たい白と墨を地と本文にし、アバターの髪色から取った藤を差す
  */
 
 :root {
   color-scheme: light;
-  --background: oklch(0.993 0.002 300);
-  --foreground: oklch(0.23 0.014 296);
+  --background: oklch(0.986 0.005 298);
+  --foreground: oklch(0.2 0.018 296);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.23 0.014 296);
+  --card-foreground: oklch(0.2 0.018 296);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.23 0.014 296);
-  --primary: oklch(0.5 0.13 302);
+  --popover-foreground: oklch(0.2 0.018 296);
+  --primary: oklch(0.48 0.145 302);
   --primary-foreground: oklch(0.99 0.004 302);
-  --secondary: oklch(0.962 0.006 300);
+  --secondary: oklch(0.955 0.014 300);
   --secondary-foreground: oklch(0.3 0.015 296);
-  --muted: oklch(0.962 0.006 300);
-  --muted-foreground: oklch(0.52 0.014 296);
-  --accent: oklch(0.955 0.018 302);
+  --muted: oklch(0.955 0.014 300);
+  --muted-foreground: oklch(0.47 0.02 296);
+  --accent: oklch(0.935 0.026 302);
   --accent-foreground: oklch(0.3 0.03 300);
   --destructive: oklch(0.55 0.2 25);
-  --border: oklch(0.915 0.006 300);
-  --input: oklch(0.89 0.008 300);
+  --border: oklch(0.885 0.01 298);
+  --input: oklch(0.86 0.012 298);
   --ring: oklch(0.6 0.12 302);
-  --chart-1: oklch(0.5 0.13 302);
+  /* ゆーとぴあちゃんの背景。ライトは髪の藤、ダークはアバターの背景の紫紺 */
+  --stage: oklch(0.835 0.058 299);
+  --chart-1: oklch(0.48 0.145 302);
   --chart-2: oklch(0.68 0.09 302);
   --chart-3: oklch(0.6 0.08 350);
   --chart-4: oklch(0.4 0.02 296);
@@ -32,25 +34,26 @@
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.19 0.009 296);
-  --foreground: oklch(0.93 0.006 300);
-  --card: oklch(0.22 0.01 296);
-  --card-foreground: oklch(0.93 0.006 300);
-  --popover: oklch(0.22 0.01 296);
-  --popover-foreground: oklch(0.93 0.006 300);
-  --primary: oklch(0.78 0.095 304);
+  --background: oklch(0.165 0.012 296);
+  --foreground: oklch(0.935 0.007 300);
+  --card: oklch(0.215 0.016 298);
+  --card-foreground: oklch(0.935 0.007 300);
+  --popover: oklch(0.215 0.016 298);
+  --popover-foreground: oklch(0.935 0.007 300);
+  --primary: oklch(0.79 0.1 304);
   --primary-foreground: oklch(0.2 0.03 302);
-  --secondary: oklch(0.255 0.01 296);
+  --secondary: oklch(0.215 0.016 298);
   --secondary-foreground: oklch(0.9 0.006 300);
-  --muted: oklch(0.245 0.01 296);
+  --muted: oklch(0.215 0.016 298);
   --muted-foreground: oklch(0.7 0.012 296);
-  --accent: oklch(0.265 0.02 302);
-  --accent-foreground: oklch(0.93 0.006 300);
+  --accent: oklch(0.275 0.03 302);
+  --accent-foreground: oklch(0.935 0.007 300);
   --destructive: oklch(0.65 0.18 25);
-  --border: oklch(0.3 0.01 296);
-  --input: oklch(0.34 0.012 296);
+  --border: oklch(0.315 0.016 298);
+  --input: oklch(0.35 0.018 298);
   --ring: oklch(0.7 0.1 304);
-  --chart-1: oklch(0.78 0.095 304);
+  --stage: oklch(0.315 0.05 312);
+  --chart-1: oklch(0.79 0.1 304);
   --chart-2: oklch(0.58 0.07 302);
   --chart-3: oklch(0.66 0.08 350);
   --chart-4: oklch(0.75 0.015 296);

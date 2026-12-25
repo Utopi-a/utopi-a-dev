@@ -23,16 +23,16 @@ export type AmmoTypeDefaultsEntry = Pick<
  * 新しい記録の弾と用途の初期値。同じ区分の直前の記録と同じ弾・用途を使い、
  * 前回がない・弾が削除済みの場合は、登録が1件だけの弾を選ぶ（用途はその弾の既定用途）。
  */
-export function resolveAmmoTypeDefaults({
+export function resolveAmmoTypeDefaults<T extends AmmoTypeDefaultsEntry>({
   entries,
   category,
   ammoTypes,
 }: {
-  entries: AmmoTypeDefaultsEntry[];
+  entries: T[];
   category: LedgerCategory;
   ammoTypes: { id: string; defaultPurpose: string | null }[];
 }): {
-  previous?: AmmoTypeDefaultsEntry;
+  previous?: T;
   ammoTypeId?: string;
   purpose?: LedgerPurpose;
   isAmmoTypeFromPrevious: boolean;

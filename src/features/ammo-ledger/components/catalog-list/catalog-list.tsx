@@ -19,11 +19,12 @@ import { CatalogFavoriteButton } from "@/features/ammo-ledger/components/catalog
 import { CatalogScrollPane } from "@/features/ammo-ledger/components/catalog-scroll-pane/catalog-scroll-pane";
 import { PrefectureSectionHeading } from "@/features/ammo-ledger/components/prefecture-section-heading/prefecture-section-heading";
 import { showAmmoLedgerToast } from "@/features/ammo-ledger/feedback/show-ammo-ledger-toast/show-ammo-ledger-toast";
+import { useRequestAmmoLedgerWorkspaceRevalidation } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 import { cn } from "@/lib/cn";
 
 type CatalogListProps = {
   catalogKind: CatalogKind;
-  catalogByPrefecture: CatalogPrefectureGroup[];
+  catalogByPrefecture: readonly CatalogPrefectureGroup[];
   favoriteCatalogIds: string[];
   registeredCatalogIds: string[];
   includesRangeCatalog?: boolean;
@@ -99,6 +100,7 @@ export function CatalogList({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const invalidatePickerData = useInvalidateMasterPickerData();
+  const requestWorkspaceRevalidation = useRequestAmmoLedgerWorkspaceRevalidation();
   const [isPending, startTransition] = useTransition();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -159,6 +161,7 @@ export function CatalogList({
       }
 
       invalidatePickerData();
+      requestWorkspaceRevalidation();
       showAmmoLedgerToast({
         action: "created",
         subject: resolveMyListSubject({ entry, catalogKind, includesRangeCatalog }),
@@ -193,6 +196,7 @@ export function CatalogList({
       }
 
       invalidatePickerData();
+      requestWorkspaceRevalidation();
       showAmmoLedgerToast({
         action: "deleted",
         subject: resolveMyListSubject({ entry, catalogKind, includesRangeCatalog }),
@@ -255,7 +259,7 @@ export function CatalogList({
     );
   }
 
-  function renderPrefectureEntries({ entries }: { entries: CatalogEntry[] }) {
+  function renderPrefectureEntries({ entries }: { entries: readonly CatalogEntry[] }) {
     if (!includesRangeCatalog) {
       return (
         <ul className="divide-y divide-border/40">

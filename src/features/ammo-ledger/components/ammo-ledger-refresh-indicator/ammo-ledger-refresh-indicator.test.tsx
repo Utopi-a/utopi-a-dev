@@ -20,6 +20,7 @@ const payload: AmmoLedgerWorkspacePayload = {
     profile: null,
     inventoryItems: [],
     guns: [],
+    ranges: [],
     lockState: { isLocked: false, lockedThrough: null },
   },
 };

@@ -1,15 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useAmmoLedgerClientNav } from "@/features/ammo-ledger/navigation/use-ammo-ledger-client-nav/use-ammo-ledger-client-nav";
+import { useOpenAmmoLedgerHref } from "@/features/ammo-ledger/navigation/use-open-ammo-ledger-href/use-open-ammo-ledger-href";
 import { useRequestAmmoLedgerWorkspaceRevalidation } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 
 export function useAmmoLedgerMutationNavigation() {
-  const router = useRouter();
-  const { navigate } = useAmmoLedgerClientNav();
+  const openHref = useOpenAmmoLedgerHref();
   const requestRevalidation = useRequestAmmoLedgerWorkspaceRevalidation();
   return ({ href }: { href: string }) => {
-    if (!navigate({ href })) router.push(href);
+    openHref({ href });
     requestRevalidation();
   };
 }

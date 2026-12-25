@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unauthenticatedMutationResult } from "@/features/ammo-ledger/auth/unauthenticated-mutation-result/unauthenticated-mutation-result";
+import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { PendingLedgerChangeAlerts } from "@/features/ammo-ledger/components/pending-ledger-change-alerts/pending-ledger-change-alerts";
 import { AmmoLedgerSwrProvider } from "@/features/ammo-ledger/workspace/ammo-ledger-swr-provider/ammo-ledger-swr-provider";
 import {
@@ -13,6 +14,7 @@ const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
+  usePathname: () => window.location.pathname,
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
@@ -41,11 +43,13 @@ function SaveButton({ action }: { action: () => Promise<PendingLedgerActionResul
 
 function renderLedger({ action }: { action: () => Promise<PendingLedgerActionResult> }) {
   return render(
-    <AmmoLedgerSwrProvider>
-      <Toaster />
-      <PendingLedgerChangeAlerts />
-      <SaveButton action={action} />
-    </AmmoLedgerSwrProvider>,
+    <AmmoLedgerOptimisticNavProvider>
+      <AmmoLedgerSwrProvider>
+        <Toaster />
+        <PendingLedgerChangeAlerts />
+        <SaveButton action={action} />
+      </AmmoLedgerSwrProvider>
+    </AmmoLedgerOptimisticNavProvider>,
   );
 }
 

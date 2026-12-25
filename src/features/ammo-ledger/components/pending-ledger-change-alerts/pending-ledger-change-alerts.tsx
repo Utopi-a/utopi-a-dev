@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { AmmoLedgerShellLink } from "@/features/ammo-ledger/components/ammo-ledger-shell-link/ammo-ledger-shell-link";
 import {
   buildLoginHrefForCurrentPage,
   buildRestoreHref,
@@ -69,7 +69,7 @@ export function PendingLedgerChangeAlerts() {
               </a>
             ) : null}
             {change.restore ? (
-              <Link
+              <AmmoLedgerShellLink
                 href={buildRestoreHref({ href: change.restore.href, changeId: change.id })}
                 className={cn(
                   buttonVariants({
@@ -80,7 +80,7 @@ export function PendingLedgerChangeAlerts() {
                 )}
               >
                 入力に戻る
-              </Link>
+              </AmmoLedgerShellLink>
             ) : null}
             <Button
               type="button"

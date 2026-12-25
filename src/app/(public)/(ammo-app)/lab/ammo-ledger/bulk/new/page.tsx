@@ -1,7 +1,7 @@
-import { BulkNewView } from "@/features/ammo-ledger/components/bulk-new-view/bulk-new-view";
+import { ammoLedgerShellPageTitles } from "@/features/ammo-ledger/navigation/ammo-ledger-document-title/ammo-ledger-document-title";
 
-export const metadata = { title: "まとめて追加" };
+export const metadata = { title: ammoLedgerShellPageTitles["bulk-new"] };
 
 export default function BulkNewPage() {
-  return <BulkNewView />;
+  return null;
 }

@@ -1,11 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { AmmoLedgerSwrProvider } from "@/features/ammo-ledger/workspace/ammo-ledger-swr-provider/ammo-ledger-swr-provider";
 import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 import { buildTestWorkspace } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
 import { InflowNewView } from "./inflow-new-view";
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/lab/ammo-ledger/inflow/new",
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -59,9 +61,11 @@ const permit = {
 
 function renderInflow({ workspace }: { workspace: AmmoLedgerWorkspace }) {
   return render(
-    <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "架空 太郎", workspace }}>
-      <InflowNewView />
-    </AmmoLedgerSwrProvider>,
+    <AmmoLedgerOptimisticNavProvider>
+      <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "架空 太郎", workspace }}>
+        <InflowNewView />
+      </AmmoLedgerSwrProvider>
+    </AmmoLedgerOptimisticNavProvider>,
   );
 }
 

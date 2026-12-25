@@ -196,6 +196,9 @@ export function BulkEntryRowCard({
         onOuterBoxCountChange={(value) => updateRow({ patch: { outerBoxCount: value } })}
         onBoxCountChange={(value) => updateRow({ patch: { boxCount: value } })}
         onLooseRoundsChange={(value) => updateRow({ patch: { looseRounds: value } })}
+        onReset={() =>
+          updateRow({ patch: { outerBoxCount: "0", boxCount: "0", looseRounds: "0" } })
+        }
         looseLabel={row.inputKind === "consume" ? "バラ（±）" : "バラ"}
       />
 

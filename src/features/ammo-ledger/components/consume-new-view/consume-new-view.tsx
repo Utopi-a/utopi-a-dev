@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AmmoLedgerPanel } from "@/features/ammo-ledger/components/ammo-ledger-panel/ammo-ledger-panel";
+import { AmmoLedgerShellLink } from "@/features/ammo-ledger/components/ammo-ledger-shell-link/ammo-ledger-shell-link";
 import { ConsumeForm } from "@/features/ammo-ledger/components/consume-form/consume-form";
 import {
   type MissingMaster,
@@ -68,9 +68,9 @@ export function ConsumeNewView() {
         ) : null}
         <p className="text-sm text-muted-foreground">
           複数の記録を一度に入力する場合は
-          <Link href="/lab/ammo-ledger/bulk/new" className="underline">
+          <AmmoLedgerShellLink href="/lab/ammo-ledger/bulk/new" className="underline">
             まとめて追加
-          </Link>
+          </AmmoLedgerShellLink>
           をご利用ください。
         </p>
       </div>

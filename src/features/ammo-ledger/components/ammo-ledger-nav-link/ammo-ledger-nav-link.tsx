@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import type { MouseEvent, ReactNode } from "react";
-import { useAmmoLedgerClientNav } from "@/features/ammo-ledger/navigation/use-ammo-ledger-client-nav/use-ammo-ledger-client-nav";
+import { useOpenAmmoLedgerHref } from "@/features/ammo-ledger/navigation/use-open-ammo-ledger-href/use-open-ammo-ledger-href";
 import { isClientShellNavPath } from "@/features/ammo-ledger/workspace/resolve-shell-route/resolve-shell-route";
 
 type AmmoLedgerNavLinkProps = {
@@ -18,8 +17,7 @@ function isPlainLeftClick({ event }: { event: MouseEvent }): boolean {
 }
 
 export function AmmoLedgerNavLink({ href, className, children }: AmmoLedgerNavLinkProps) {
-  const router = useRouter();
-  const { navigate: navigateClientShell } = useAmmoLedgerClientNav();
+  const openHref = useOpenAmmoLedgerHref();
   const isShellPath = isClientShellNavPath({ path: href });
 
   return (
@@ -30,7 +28,7 @@ export function AmmoLedgerNavLink({ href, className, children }: AmmoLedgerNavLi
       onClick={(event) => {
         if (!isPlainLeftClick({ event })) return;
         event.preventDefault();
-        if (!navigateClientShell({ href })) router.push(href);
+        openHref({ href });
       }}
       className={className}
     >

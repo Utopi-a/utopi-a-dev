@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { AmmoLedgerSwrProvider } from "@/features/ammo-ledger/workspace/ammo-ledger-swr-provider/ammo-ledger-swr-provider";
 import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 import {
@@ -82,9 +83,11 @@ function renderLedgerView({
 }) {
   window.history.replaceState(null, "", `/lab/ammo-ledger/ledger${search}`);
   return render(
-    <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "テスト利用者", workspace }}>
-      <LedgerView />
-    </AmmoLedgerSwrProvider>,
+    <AmmoLedgerOptimisticNavProvider>
+      <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "テスト利用者", workspace }}>
+        <LedgerView />
+      </AmmoLedgerSwrProvider>
+    </AmmoLedgerOptimisticNavProvider>,
   );
 }
 
@@ -244,5 +247,195 @@ describe("LedgerView", () => {
 
     expect(screen.getByText("狩猟の法定記録")).toBeInTheDocument();
     expect(shownEntryIds()).toEqual(["hunting-2026"]);
+  });
+});
+
+describe("LedgerView の絞り込み", () => {
+  const year = "2026";
+  const slug = {
+    ammoTypeId: "ammo-2",
+    ammoTypeName: "架空スラッグ",
+    ammoCartridgeType: "shotgun_slug",
+    ammoGaugeNumber: null,
+  };
+  const filterEntries = [
+    buildTestEntry({
+      id: "opening",
+      category: "carryover",
+      occurredOn: `${year}-01-01`,
+      quantity: 100,
+    }),
+    buildTestEntry({
+      id: "buy-slug",
+      category: "acquire",
+      occurredOn: `${year}-02-01`,
+      quantity: 50,
+      counterpartyName: "カクウ銃砲店",
+      ...slug,
+    }),
+    buildTestEntry({
+      id: "shoot-1",
+      category: "consume",
+      occurredOn: `${year}-03-01`,
+      quantity: 25,
+      dayOrder: 0,
+      location: "架空射撃場 千葉県",
+      gunName: "架空上下二連",
+    }),
+    buildTestEntry({
+      id: "shoot-slug",
+      category: "consume",
+      occurredOn: `${year}-03-01`,
+      quantity: 10,
+      dayOrder: 1,
+      location: "別の射撃場 栃木県",
+      ...slug,
+    }),
+    buildTestEntry({
+      id: "shoot-2",
+      category: "consume",
+      occurredOn: `${year}-03-01`,
+      quantity: 5,
+      dayOrder: 2,
+      location: "架空射撃場 千葉県",
+    }),
+    buildTestEntry({
+      id: "discard",
+      category: "dispose",
+      occurredOn: `${year}-04-01`,
+      quantity: 3,
+      ledgerNote: "湿気のため",
+    }),
+  ];
+  const permit = {
+    id: "permit-1",
+    userId: "user-1",
+    kind: "permit",
+    ledgerPurpose: "shooting",
+    name: "12番",
+    permitPurpose: "標的射撃",
+    grantedOn: `${year}-01-10`,
+    expiresOn: `${year}-12-01`,
+    quantity: 500,
+    memo: null,
+    returnedOn: null,
+    createdAt: new Date("2026-01-10T00:00:00Z"),
+    updatedAt: new Date("2026-01-10T00:00:00Z"),
+  };
+  const workspace = buildTestWorkspace({
+    entries: filterEntries,
+    permits: [permit],
+    permitEvents: [
+      {
+        id: "grant",
+        userId: "user-1",
+        permitId: permit.id,
+        purpose: "shooting",
+        eventKind: "grant",
+        occurredOn: permit.grantedOn,
+        quantity: permit.quantity,
+        memo: null,
+        createdAt: permit.createdAt,
+        updatedAt: permit.updatedAt,
+      },
+    ],
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-13T03:00:00Z"));
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** 行 ID ごとの「種類別残・総残数・許可残数」 */
+  function balancesById() {
+    return Object.fromEntries(
+      [...screen.getByRole("table").querySelectorAll("tr[data-ledger-entry-id]")].map((row) => [
+        row.getAttribute("data-ledger-entry-id"),
+        [...row.querySelectorAll("td")].slice(4, 7).map((cell) => cell.textContent),
+      ]),
+    );
+  }
+
+  const chip = (name: string) => screen.getByRole("button", { name });
+  const search = (value: string) =>
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+
+  it("行を絞っても、残っている行の種類別残・総残数・許可残数は絞る前と同じ", () => {
+    renderLedgerView({ search: "?purpose=shooting", workspace });
+    const unfiltered = balancesById();
+    expect(unfiltered["shoot-2"]).toEqual(["70個", "110個", "—"]);
+    expect(unfiltered["buy-slug"]).toEqual(["50個", "150個", "450個"]);
+
+    for (const [filter, ids] of [
+      [() => fireEvent.click(chip("消費")), ["shoot-1", "shoot-slug", "shoot-2"]],
+      [() => fireEvent.click(chip("譲受")), ["buy-slug"]],
+      [() => fireEvent.click(chip("その他")), ["opening", "discard"]],
+    ] as const) {
+      filter();
+      expect(shownEntryIds()).toEqual(ids);
+      expect(balancesById()).toEqual(Object.fromEntries(ids.map((id) => [id, unfiltered[id]])));
+    }
+  });
+
+  it.each([
+    ["弾種", "すらっぐ", ["buy-slug", "shoot-slug"]],
+    ["場所", "千葉", ["shoot-1", "shoot-2"]],
+    ["相手方", "かくう銃砲", ["buy-slug"]],
+    ["銃", "上下二連", ["shoot-1"]],
+    ["摘要", "湿気", ["discard"]],
+  ])("%s の文字で絞り込める", (_, query, ids) => {
+    renderLedgerView({ search: "?purpose=shooting", workspace });
+
+    search(query);
+
+    expect(shownEntryIds()).toEqual(ids);
+  });
+
+  it("区分と文字を合わせて絞り、件数と受入・払出の合計を出し、解除で全行に戻す", () => {
+    renderLedgerView({ search: "?purpose=shooting", workspace });
+    expect(screen.queryByRole("button", { name: "絞り込みを解除" })).toBeNull();
+
+    search("スラッグ");
+    expect(screen.getByRole("status")).toHaveTextContent("2件受入 +50個払出 −10個");
+    fireEvent.click(chip("消費"));
+    expect(screen.getByRole("status")).toHaveTextContent("1件払出 −10個");
+
+    fireEvent.click(screen.getByRole("button", { name: "絞り込みを解除" }));
+    expect(shownEntryIds()).toHaveLength(filterEntries.length);
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(chip("すべて")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("一致する行がなければ、記録がない年と区別して知らせる", () => {
+    renderLedgerView({ search: "?purpose=shooting", workspace });
+
+    search("存在しない場所");
+
+    expect(screen.getByText("条件に合う記録はありません。")).toBeInTheDocument();
+    expect(screen.queryByText(/の記録はまだありません/)).toBeNull();
+  });
+
+  it("記録のない年・用途では絞り込みを出さない", () => {
+    renderLedgerView({ search: "?purpose=hunting", workspace });
+
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.getByText("狩猟用の記録はまだありません。")).toBeInTheDocument();
+  });
+
+  it("絞り込みで隠れた同じ日の行も含めて、並び替えられるかを決める", () => {
+    renderLedgerView({ search: "?purpose=shooting", workspace });
+
+    search("スラッグ");
+    fireEvent.click(within(screen.getByRole("table")).getByText("2026/03/01"));
+
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: /上へ/ })).toBeEnabled();
+    expect(within(sheet).getByRole("button", { name: /下へ/ })).toBeEnabled();
   });
 });

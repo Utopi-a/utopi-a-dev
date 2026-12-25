@@ -37,6 +37,24 @@ describe("loadInitialAmmoLedgerWorkspace", () => {
   });
 });
 
+describe("記録の入力画面の初期データ", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    "consume",
+    "inflow",
+    "bulk",
+  ])("%s を直接開いたときは、サーバーで帳簿を読まずに画面側の取得に任せる", async (form) => {
+    await expect(
+      loadInitialAmmoLedgerWorkspace({ pathname: `/lab/ammo-ledger/${form}/new` }),
+    ).resolves.toBeUndefined();
+    expect(requireAmmoUser).not.toHaveBeenCalled();
+    expect(loadAmmoLedgerWorkspacePayload).not.toHaveBeenCalled();
+  });
+});
+
 describe("resolveShellRoute", () => {
   it("shell ルートを判定する", () => {
     expect(resolveShellRoute({ path: "/lab/ammo-ledger" })).toBe("home");
@@ -45,9 +63,20 @@ describe("resolveShellRoute", () => {
     expect(resolveShellRoute({ path: "/lab/ammo-ledger/settings" })).toBe("settings-hub");
   });
 
-  it("フォームページは shell ルートではない", () => {
-    expect(resolveShellRoute({ path: "/lab/ammo-ledger/consume/new" })).toBeNull();
-    expect(resolveShellRoute({ path: "/lab/ammo-ledger/bulk/new" })).toBeNull();
+  it("新しい記録の入力画面は、下書き・復元・タブの指定が付いていても shell ルートにする", () => {
+    expect(resolveShellRoute({ path: "/lab/ammo-ledger/consume/new?restore=change-1" })).toBe(
+      "consume-new",
+    );
+    expect(resolveShellRoute({ path: "/lab/ammo-ledger/inflow/new?tab=dispose&draft=1" })).toBe(
+      "inflow-new",
+    );
+    expect(resolveShellRoute({ path: "/lab/ammo-ledger/bulk/new" })).toBe("bulk-new");
+  });
+
+  it("サーバーでデータを読む編集画面・設定の各画面は shell ルートではない", () => {
+    expect(resolveShellRoute({ path: "/lab/ammo-ledger/entries/entry-1/edit" })).toBeNull();
+    expect(resolveShellRoute({ path: "/lab/ammo-ledger/settings/guns" })).toBeNull();
+    expect(resolveShellRoute({ path: "/lab/ammo-ledger/ledger/print" })).toBeNull();
   });
 });
 

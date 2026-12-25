@@ -9,6 +9,7 @@ import {
   useMasterPickerData,
 } from "@/features/ammo-ledger/catalog/use-master-picker-data/use-master-picker-data";
 import { AmmoTypeSelect } from "@/features/ammo-ledger/components/ammo-type-select/ammo-type-select";
+import { DailyConsumptionLimitNotice } from "@/features/ammo-ledger/components/daily-consumption-limit-notice/daily-consumption-limit-notice";
 import { FieldSelect } from "@/features/ammo-ledger/components/field-select";
 import { LedgerEntryDateField } from "@/features/ammo-ledger/components/ledger-entry-date-field/ledger-entry-date-field";
 import {
@@ -35,7 +36,7 @@ type ConsumeFormProps = {
   initialValues?: ConsumeFormValues;
 };
 
-type ConsumeFormValues = {
+export type ConsumeFormValues = {
   occurredOn?: string;
   purpose?: LedgerPurpose;
   ammoTypeId?: string;
@@ -186,15 +187,19 @@ export function ConsumeForm({
     ledgerEntryId,
   });
   const { workspace } = useAmmoLedgerWorkspace();
-  const dailyConsumptionUsage = workspace
-    ? checkDailyConsumptionLimit({
-        entries: workspace.entries,
-        occurredOn,
-        consumedAtRange: usesRange,
-        rounds: computedRounds,
-        excludedEntryId: ledgerEntryId,
-      })
-    : null;
+  const dailyConsumptionUsage = useMemo(
+    () =>
+      workspace
+        ? checkDailyConsumptionLimit({
+            entries: workspace.entries,
+            occurredOn,
+            consumedAtRange: usesRange,
+            rounds: computedRounds,
+            excludedEntryId: ledgerEntryId,
+          })
+        : null,
+    [workspace, occurredOn, usesRange, computedRounds, ledgerEntryId],
+  );
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -310,11 +315,8 @@ export function ConsumeForm({
             rounds={computedRounds}
           />
         ) : null}
-        {dailyConsumptionUsage &&
-        dailyConsumptionUsage.roundsAfterEntry > dailyConsumptionUsage.limit ? (
-          <p className="mt-1 text-xs font-medium tabular-nums text-amber-700 dark:text-amber-300">
-            {`消費許可なしで消費できるのは、${usesRange ? "射撃場での射的練習" : "狩猟・駆除"}で1日${dailyConsumptionUsage.limit}個までです（この日 ${dailyConsumptionUsage.consumedRounds}個 → 記録後 ${dailyConsumptionUsage.roundsAfterEntry}個）`}
-          </p>
+        {dailyConsumptionUsage ? (
+          <DailyConsumptionLimitNotice usage={dailyConsumptionUsage} consumedAtRange={usesRange} />
         ) : null}
       </div>
 

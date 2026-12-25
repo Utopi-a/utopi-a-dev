@@ -10,8 +10,15 @@ import {
 import { AmmoLedgerHomeView } from "./ammo-ledger-home-view";
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/lab/ammo-ledger",
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/features/ammo-ledger/transactions/create-transaction/create-transaction-action", () => ({
+  createTransactionAction: vi.fn(),
+}));
+vi.mock("@/features/ammo-ledger/transactions/update-transaction/update-transaction-action", () => ({
+  updateTransactionAction: vi.fn(),
 }));
 
 const profile = {

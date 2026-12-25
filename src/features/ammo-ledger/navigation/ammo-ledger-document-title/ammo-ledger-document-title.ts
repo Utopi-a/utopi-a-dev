@@ -9,6 +9,9 @@ export const ammoLedgerShellPageTitles: Record<AmmoLedgerShellRoute, string | un
   ledger: "帳簿",
   inventory: "残弾確認",
   "settings-hub": "設定",
+  "consume-new": "消費の記録",
+  "inflow-new": "入庫・出庫の記録",
+  "bulk-new": "まとめて追加",
 };
 
 export function formatAmmoLedgerDocumentTitle({ title }: { title?: string }): string {

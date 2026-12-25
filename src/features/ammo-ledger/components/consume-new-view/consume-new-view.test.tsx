@@ -1,11 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { AmmoLedgerSwrProvider } from "@/features/ammo-ledger/workspace/ammo-ledger-swr-provider/ammo-ledger-swr-provider";
 import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
 import { buildTestWorkspace } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
 import { ConsumeNewView } from "./consume-new-view";
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/lab/ammo-ledger/consume/new",
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -27,9 +29,11 @@ vi.mock("@/features/ammo-ledger/components/consume-form/consume-form", () => ({
 
 function renderConsume({ workspace }: { workspace: AmmoLedgerWorkspace }) {
   return render(
-    <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "架空 太郎", workspace }}>
-      <ConsumeNewView />
-    </AmmoLedgerSwrProvider>,
+    <AmmoLedgerOptimisticNavProvider>
+      <AmmoLedgerSwrProvider initialWorkspace={{ ownerName: "架空 太郎", workspace }}>
+        <ConsumeNewView />
+      </AmmoLedgerSwrProvider>
+    </AmmoLedgerOptimisticNavProvider>,
   );
 }
 

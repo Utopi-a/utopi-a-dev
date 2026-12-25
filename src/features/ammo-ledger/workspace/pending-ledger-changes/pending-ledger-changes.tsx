@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   createContext,
   type ReactNode,
@@ -14,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { useSWRConfig } from "swr";
 import { buildLoginHref } from "@/features/ammo-ledger/auth/build-login-href/build-login-href";
+import { useOpenAmmoLedgerHref } from "@/features/ammo-ledger/navigation/use-open-ammo-ledger-href/use-open-ammo-ledger-href";
 import type { AmmoLedgerWorkspacePayload } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-payload/ammo-ledger-workspace-payload";
 import { ammoLedgerWorkspaceQueryKey } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-query-key/ammo-ledger-workspace-query-key";
 import type { AmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/ammo-ledger-workspace-types";
@@ -179,7 +179,7 @@ const unconfirmedSaveMessage =
 export function useRunPendingLedgerChange() {
   const { begin, confirm, fail, remove, countSaving, enqueue } = usePendingLedgerChanges();
   const { mutate } = useSWRConfig();
-  const router = useRouter();
+  const openHref = useOpenAmmoLedgerHref();
 
   return useCallback(
     ({
@@ -248,7 +248,7 @@ export function useRunPendingLedgerChange() {
                 onClick: () => window.open(buildLoginHrefForCurrentPage(), "_blank", "noopener"),
               }
             : restoreHref
-              ? { label: "入力に戻る", onClick: () => router.push(restoreHref) }
+              ? { label: "入力に戻る", onClick: () => openHref({ href: restoreHref }) }
               : undefined,
         });
       }
@@ -308,7 +308,7 @@ export function useRunPendingLedgerChange() {
         revalidateWhenIdle();
       })();
     },
-    [begin, confirm, countSaving, enqueue, fail, mutate, remove, router],
+    [begin, confirm, countSaving, enqueue, fail, mutate, openHref, remove],
   );
 }
 

@@ -39,6 +39,19 @@ type NormalizeTransactionInput = {
   counterpartyAddress?: string;
 };
 
+/** 射撃場で消費したときに、帳簿の摘要へ載せる場所の表記 */
+export function formatRangeLocation({
+  rangeName,
+  rangeAddress,
+}: {
+  rangeName?: string;
+  rangeAddress?: string;
+}): string | null {
+  return rangeName && rangeAddress
+    ? `${rangeName} ${rangeAddress}`
+    : (rangeName ?? rangeAddress ?? null);
+}
+
 export function normalizeTransaction(
   input: NormalizeTransactionInput,
 ): NormalizedLedgerEntry | null {
@@ -60,9 +73,7 @@ export function normalizeTransaction(
 
   const location =
     input.location ??
-    (input.rangeName && input.rangeAddress
-      ? `${input.rangeName} ${input.rangeAddress}`
-      : (input.rangeName ?? input.rangeAddress ?? null));
+    formatRangeLocation({ rangeName: input.rangeName, rangeAddress: input.rangeAddress });
 
   return {
     category,

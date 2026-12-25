@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { ActivePermitStatus } from "@/features/ammo-ledger/components/active-permit-status/active-permit-status";
+import { AmmoLedgerShellLink } from "@/features/ammo-ledger/components/ammo-ledger-shell-link/ammo-ledger-shell-link";
 import { HomeStorageWarning } from "@/features/ammo-ledger/components/home-storage-warning/home-storage-warning";
 import { LedgerLockedThroughLink } from "@/features/ammo-ledger/components/ledger-locked-through-link/ledger-locked-through-link";
 import { LedgerTableShell } from "@/features/ammo-ledger/components/ledger-table/ledger-table-shell";
@@ -190,16 +191,7 @@ function LedgerViewContent({
     [permitEventRows, ledgerEntryRows, today],
   );
 
-  const homeStorage = useMemo(
-    () =>
-      evaluateHomeStorageLimit({
-        entries: entries.map((entry) => ({
-          ...entry,
-          category: entry.category as LedgerCategory,
-        })),
-      }),
-    [entries],
-  );
+  const homeStorage = useMemo(() => evaluateHomeStorageLimit({ entries }), [entries]);
 
   function handlePurposeChange({ nextPurpose }: { nextPurpose: LedgerPurpose }) {
     replaceLedgerQuery({ purpose: nextPurpose, year });
@@ -318,12 +310,18 @@ function LedgerViewContent({
               >
                 {year}年の年初繰越を登録する
               </Link>
-              <Link href="/lab/ammo-ledger/consume/new" className={ledgerEmptyStateLinkClass}>
+              <AmmoLedgerShellLink
+                href="/lab/ammo-ledger/consume/new"
+                className={ledgerEmptyStateLinkClass}
+              >
                 消費を記録する
-              </Link>
-              <Link href="/lab/ammo-ledger/inflow/new" className={ledgerEmptyStateLinkClass}>
+              </AmmoLedgerShellLink>
+              <AmmoLedgerShellLink
+                href="/lab/ammo-ledger/inflow/new"
+                className={ledgerEmptyStateLinkClass}
+              >
                 譲り受けを記録する
-              </Link>
+              </AmmoLedgerShellLink>
             </div>
           </div>
         }

@@ -1,7 +1,12 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { testGun } from "@/features/ammo-ledger/workspace/build-test-workspace/build-test-workspace";
 import GunsSettingsPage from "./page";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/lab/ammo-ledger/settings/guns",
+}));
 
 const { listGunsMock } = vi.hoisted(() => ({ listGunsMock: vi.fn() }));
 
@@ -19,7 +24,11 @@ vi.mock("@/features/ammo-ledger/components/gun-row-actions/gun-row-actions", () 
 }));
 
 async function renderPage({ returnTo }: { returnTo?: string }) {
-  render(await GunsSettingsPage({ searchParams: Promise.resolve({ returnTo }) }));
+  render(
+    <AmmoLedgerOptimisticNavProvider>
+      {await GunsSettingsPage({ searchParams: Promise.resolve({ returnTo }) })}
+    </AmmoLedgerOptimisticNavProvider>,
+  );
 }
 
 describe("銃の設定ページの戻りリンク", () => {

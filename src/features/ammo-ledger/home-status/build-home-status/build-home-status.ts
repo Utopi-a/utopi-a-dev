@@ -126,12 +126,7 @@ export function buildHomeStatus({
   workspace: HomeStatusWorkspace;
   today: string;
 }): HomeStatus {
-  const { currentStock } = evaluateHomeStorageLimit({
-    entries: workspace.entries.map((entry) => ({
-      ...entry,
-      category: entry.category as LedgerCategory,
-    })),
-  });
+  const { currentStock } = evaluateHomeStorageLimit({ entries: workspace.entries });
   const { permitSummaries, permitNotices } = buildPermitStatus({ workspace, today });
   const notices = [...permitNotices];
 

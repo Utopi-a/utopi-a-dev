@@ -24,16 +24,7 @@ type InventoryViewContentProps = {
 function InventoryViewContent({ workspace }: InventoryViewContentProps) {
   const { entries, inventoryItems } = workspace;
 
-  const homeStorage = useMemo(
-    () =>
-      evaluateHomeStorageLimit({
-        entries: entries.map((entry) => ({
-          ...entry,
-          category: entry.category as LedgerCategory,
-        })),
-      }),
-    [entries],
-  );
+  const homeStorage = useMemo(() => evaluateHomeStorageLimit({ entries }), [entries]);
 
   const items = useMemo(
     () =>

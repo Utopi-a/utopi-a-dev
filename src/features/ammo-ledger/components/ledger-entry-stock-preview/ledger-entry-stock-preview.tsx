@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo } from "react";
 import { buildOpeningBalanceHref } from "@/features/ammo-ledger/opening-balance/build-opening-balance-href/build-opening-balance-href";
 import {
   type LedgerPurpose,
@@ -14,8 +15,13 @@ import {
 } from "@/features/ammo-ledger/transactions/preview-ledger-entry/preview-ledger-entry";
 import { useAmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 import { cn } from "@/lib/cn";
+import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
-/** 入力中の記録を帳簿のデータで確かめる。帳簿の読み込み前と弾の未選択時は null */
+/**
+ * 入力中の記録を帳簿のデータで確かめる。帳簿の読み込み前と弾の未選択時は null。
+ * 確認には全履歴の並べ替えと再計算が要るため、在庫・ロック・許可の判定に使う項目が変わったときだけ行い、
+ * メモや場所の入力では計算し直さない。
+ */
 export function useLedgerEntryPreview({
   payload,
   ledgerEntryId,
@@ -24,9 +30,28 @@ export function useLedgerEntryPreview({
   ledgerEntryId?: string;
 }): LedgerEntryPreview | null {
   const { workspace } = useAmmoLedgerWorkspace();
-  return workspace && payload
-    ? previewLedgerEntry({ workspace, payload, ledgerEntryId, now: new Date() })
-    : null;
+  // 日付をまたいで開いたままでも、未来日の判定を今日の日付でやり直す。
+  const today = getTokyoIsoDate();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: payload は毎回新しく作られるため、判定に使う項目だけを見る
+  return useMemo(
+    () =>
+      workspace && payload
+        ? previewLedgerEntry({ workspace, payload, ledgerEntryId, now: new Date() })
+        : null,
+    [
+      workspace,
+      ledgerEntryId,
+      today,
+      payload?.inputKind,
+      payload?.occurredOn,
+      payload?.purpose,
+      payload?.ammoTypeId,
+      payload?.outerBoxCount,
+      payload?.boxCount,
+      payload?.looseRounds,
+    ],
+  );
 }
 
 /** 記録する用途の残数と、記録した後の残数 */

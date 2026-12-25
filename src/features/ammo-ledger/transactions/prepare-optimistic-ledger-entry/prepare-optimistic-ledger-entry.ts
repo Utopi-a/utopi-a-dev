@@ -146,6 +146,7 @@ export function prepareOptimisticLedgerEntry({
     userId: currentEntry?.userId ?? "",
     transactionId: currentEntry?.transactionId ?? null,
     recordedAtRange: Boolean(payload.rangeId),
+    rangeId: payload.rangeId ?? null,
     category: normalized.category,
     purpose: payload.purpose,
     occurredOn: normalized.occurredOn,

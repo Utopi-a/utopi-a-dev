@@ -44,6 +44,7 @@ export function buildTestEntry(
     userId: "user-1",
     transactionId: `transaction-${entry.id}`,
     recordedAtRange: false,
+    rangeId: null,
     purpose: "shooting",
     ammoTypeId: testAmmoType.id,
     ammoTypeName: testAmmoType.name,

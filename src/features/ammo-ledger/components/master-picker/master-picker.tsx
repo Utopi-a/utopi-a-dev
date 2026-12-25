@@ -1,7 +1,16 @@
 "use client";
 
 import { ChevronLeftIcon, ChevronRightIcon, ListIcon } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -22,13 +31,20 @@ import type {
 import type { CatalogKind } from "@/features/ammo-ledger/catalog/schema/catalog-kind";
 import { scrollToPrefectureSection } from "@/features/ammo-ledger/catalog/scroll-to-prefecture-section/scroll-to-prefecture-section";
 import {
+  buildPickerSearchIndex,
+  type PickerSearchResult,
+  searchPickerEntries,
+} from "@/features/ammo-ledger/catalog/search-picker-entries/search-picker-entries";
+import {
   useInvalidateMasterPickerData,
   useMasterPickerData,
 } from "@/features/ammo-ledger/catalog/use-master-picker-data/use-master-picker-data";
 import { CatalogFavoriteButton } from "@/features/ammo-ledger/components/catalog-favorite-button/catalog-favorite-button";
 import { CatalogScrollPane } from "@/features/ammo-ledger/components/catalog-scroll-pane/catalog-scroll-pane";
+import { PickerSearchResults } from "@/features/ammo-ledger/components/master-picker/picker-search-results";
 import { PickerEntryRow } from "@/features/ammo-ledger/components/picker-entry-row/picker-entry-row";
 import { PrefectureSectionHeading } from "@/features/ammo-ledger/components/prefecture-section-heading/prefecture-section-heading";
+import { SearchField } from "@/features/ammo-ledger/components/search-field/search-field";
 import { WorkspaceViewLoader } from "@/features/ammo-ledger/components/workspace-view-loader/workspace-view-loader";
 import { showAmmoLedgerToast } from "@/features/ammo-ledger/feedback/show-ammo-ledger-toast/show-ammo-ledger-toast";
 import type { InputKind } from "@/features/ammo-ledger/schema/input-kind";
@@ -51,6 +67,16 @@ type MasterPickerProps = {
 
 type PickerView = "quick" | "catalog";
 
+const prefectureHeadingHeight = 53;
+const pickerRowHeight = 61;
+
+/** 画面外の都道府県は描画を省く。そのあいだの高さを件数から見積もり、スクロール位置のずれを抑える。 */
+function estimatePrefectureSectionStyle({ entryCount }: { entryCount: number }): CSSProperties {
+  return {
+    "--prefecture-section-height": `${prefectureHeadingHeight + entryCount * pickerRowHeight}px`,
+  } as CSSProperties;
+}
+
 export function MasterPicker({
   id,
   label,
@@ -67,6 +93,7 @@ export function MasterPicker({
 }: MasterPickerProps) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<PickerView>("quick");
+  const [query, setQuery] = useState("");
   const {
     pickerData: loadedPickerData,
     isLoading: isPickerDataLoading,
@@ -87,6 +114,7 @@ export function MasterPicker({
   const [isPending, startTransition] = useTransition();
   const invalidatePickerData = useInvalidateMasterPickerData();
   const catalogScrollRef = useRef<HTMLDivElement>(null);
+  const searchScrollRef = useRef<HTMLDivElement>(null);
   const validityInputRef = useRef<HTMLInputElement>(null);
   const selectionTextId = useId();
 
@@ -119,6 +147,16 @@ export function MasterPicker({
     return byId;
   }, [pickerData, resolvedMasters]);
 
+  const isSearching = query.trim() !== "";
+  const searchIndex = useMemo(
+    () => (isSearching && pickerData ? buildPickerSearchIndex({ pickerData }) : null),
+    [isSearching, pickerData],
+  );
+  const searchResults = useMemo(
+    () => (searchIndex ? searchPickerEntries({ index: searchIndex, query }) : null),
+    [searchIndex, query],
+  );
+
   const selectedLabel = useMemo(() => {
     if (manualOption && value === manualOption.value) {
       return manualOption.label;
@@ -131,7 +169,22 @@ export function MasterPicker({
   function closePicker() {
     setOpen(false);
     setView("quick");
+    setQuery("");
     setError(null);
+  }
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setQuery("");
+    }
+  }
+
+  function handleQueryChange({ value: nextQuery }: { value: string }) {
+    setQuery(nextQuery);
+    if (searchScrollRef.current) {
+      searchScrollRef.current.scrollTop = 0;
+    }
   }
 
   function handleSelectMaster({ master }: { master: PickerMasterEntry }) {
@@ -247,7 +300,13 @@ export function MasterPicker({
     scrollToPrefectureSection({ container: catalogScrollRef.current, prefecture });
   }
 
-  function renderCatalogEntry({ entry }: { entry: CatalogEntry }) {
+  function renderCatalogEntry({
+    entry,
+    subtitle = entry.location,
+  }: {
+    entry: CatalogEntry;
+    subtitle?: string;
+  }) {
     const isRegistered = registeredCatalogIds.includes(entry.catalogId);
     const entryCatalogKind = resolveCatalogSource({ entry });
 
@@ -255,7 +314,7 @@ export function MasterPicker({
       <PickerEntryRow
         key={entry.catalogId}
         name={entry.name}
-        subtitle={entry.location}
+        subtitle={subtitle}
         leading={
           <CatalogFavoriteButton
             catalogKind={entryCatalogKind}
@@ -296,6 +355,34 @@ export function MasterPicker({
     );
   }
 
+  function renderRegisteredRangeEntry({ master }: { master: PickerMasterEntry }) {
+    return (
+      <PickerEntryRow
+        key={master.id}
+        name={master.name}
+        subtitle={master.address}
+        onSelect={() => handleSelectRegisteredRange({ master })}
+        disabled={isPending}
+      />
+    );
+  }
+
+  function renderSearchResult(result: PickerSearchResult): ReactNode {
+    switch (result.kind) {
+      case "master":
+        return renderMasterEntry({ master: result.master });
+      case "registered_range":
+        return renderRegisteredRangeEntry({ master: result.master });
+      case "catalog":
+        // 都道府県の見出しがないため、都道府県から始まる住所を出す。
+        return renderCatalogEntry({ entry: result.entry, subtitle: result.entry.address });
+    }
+  }
+
+  const manualEntry = manualOption ? (
+    <PickerEntryRow name={manualOption.label} onSelect={handleManualSelect} />
+  ) : null;
+
   const favoriteEntries = pickerData?.favorites ?? [];
 
   const nationalListLabel = pickerData?.includesRangeCatalog
@@ -304,7 +391,7 @@ export function MasterPicker({
 
   const nationalListDescription = "都道府県順・お気に入り登録";
 
-  function renderPrefectureCatalogEntries({ entries }: { entries: CatalogEntry[] }) {
+  function renderPrefectureCatalogEntries({ entries }: { entries: readonly CatalogEntry[] }) {
     if (!pickerData?.includesRangeCatalog) {
       return entries.map((entry) => renderCatalogEntry({ entry }));
     }
@@ -379,14 +466,21 @@ export function MasterPicker({
         </p>
       ) : null}
 
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetContent
           side="bottom"
           className="flex h-[88vh] max-h-[88vh] flex-col gap-0 p-0 sm:max-w-none"
+          // 開いた直後に検索欄へフォーカスすると、スマホではキーボードが一覧を隠してしまう。
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            if (event.currentTarget instanceof HTMLElement) {
+              event.currentTarget.focus();
+            }
+          }}
         >
           <SheetHeader className="shrink-0 border-b border-border/50 px-4 py-4 text-left">
             <div className="flex items-center gap-2">
-              {view === "catalog" ? (
+              {view === "catalog" && !isSearching ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -398,13 +492,29 @@ export function MasterPicker({
                 </Button>
               ) : null}
               <div className="min-w-0 flex-1">
-                <SheetTitle>{view === "quick" ? sheetTitle : "全国一覧"}</SheetTitle>
+                <SheetTitle>{view === "quick" || isSearching ? sheetTitle : "全国一覧"}</SheetTitle>
                 <SheetDescription className="sr-only">{sheetTitle}</SheetDescription>
               </div>
             </div>
           </SheetHeader>
 
-          {view === "quick" ? (
+          <div className="shrink-0 border-b border-border/50 px-4 py-2">
+            <SearchField
+              label="名前・都道府県・市区町村で検索"
+              value={query}
+              onChange={handleQueryChange}
+            />
+          </div>
+
+          {searchResults ? (
+            <PickerSearchResults
+              scrollRef={searchScrollRef}
+              query={query}
+              results={searchResults}
+              renderResult={renderSearchResult}
+              manualEntry={manualEntry}
+            />
+          ) : view === "quick" ? (
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
               {!pickerData && isPickerDataLoading ? (
                 <WorkspaceViewLoader error={pickerError} onRetry={retryPicker} />
@@ -449,15 +559,9 @@ export function MasterPicker({
                       <h3 className="sticky top-0 z-10 bg-background py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
                         登録済みの射撃場
                       </h3>
-                      {pickerData.registeredRangeMasters?.map((master) => (
-                        <PickerEntryRow
-                          key={master.id}
-                          name={master.name}
-                          subtitle={master.address}
-                          onSelect={() => handleSelectRegisteredRange({ master })}
-                          disabled={isPending}
-                        />
-                      ))}
+                      {pickerData.registeredRangeMasters?.map((master) =>
+                        renderRegisteredRangeEntry({ master }),
+                      )}
                     </section>
                   ) : null}
 
@@ -480,11 +584,7 @@ export function MasterPicker({
                     </button>
                   </section>
 
-                  {manualOption ? (
-                    <section>
-                      <PickerEntryRow name={manualOption.label} onSelect={handleManualSelect} />
-                    </section>
-                  ) : null}
+                  {manualEntry ? <section>{manualEntry}</section> : null}
                 </>
               )}
             </div>
@@ -501,7 +601,8 @@ export function MasterPicker({
                   <section
                     key={group.prefecture}
                     data-prefecture={group.prefecture}
-                    className="mb-4"
+                    className="catalog-prefecture-section mb-4"
+                    style={estimatePrefectureSectionStyle({ entryCount: group.entries.length })}
                   >
                     <PrefectureSectionHeading
                       prefecture={group.prefecture}

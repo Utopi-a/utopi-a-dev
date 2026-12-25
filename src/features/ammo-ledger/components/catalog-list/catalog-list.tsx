@@ -23,7 +23,7 @@ import { cn } from "@/lib/cn";
 
 type CatalogListProps = {
   catalogKind: CatalogKind;
-  catalogByPrefecture: CatalogPrefectureGroup[];
+  catalogByPrefecture: readonly CatalogPrefectureGroup[];
   favoriteCatalogIds: string[];
   registeredCatalogIds: string[];
   includesRangeCatalog?: boolean;
@@ -255,7 +255,7 @@ export function CatalogList({
     );
   }
 
-  function renderPrefectureEntries({ entries }: { entries: CatalogEntry[] }) {
+  function renderPrefectureEntries({ entries }: { entries: readonly CatalogEntry[] }) {
     if (!includesRangeCatalog) {
       return (
         <ul className="divide-y divide-border/40">

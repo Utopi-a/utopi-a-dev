@@ -40,12 +40,12 @@ describe("AmmoLedgerNavLink", () => {
   });
 
   it("通常のクリックではアプリ内で遷移する", () => {
-    const link = renderLink({ href: "/lab/ammo-ledger/consume/new" });
+    const link = renderLink({ href: "/lab/ammo-ledger/settings/permits" });
 
     fireEvent.click(link);
 
     expect(defaultPreventedByLink).toEqual([true]);
-    expect(pushMock).toHaveBeenCalledWith("/lab/ammo-ledger/consume/new");
+    expect(pushMock).toHaveBeenCalledWith("/lab/ammo-ledger/settings/permits");
   });
 
   it.each([
@@ -62,15 +62,20 @@ describe("AmmoLedgerNavLink", () => {
     expect(pushMock).not.toHaveBeenCalled();
   });
 
-  it("帳簿・残弾などクライアントで描画する画面へは履歴だけを書き換えて遷移する", () => {
+  it.each([
+    "/lab/ammo-ledger/inventory",
+    "/lab/ammo-ledger/consume/new",
+    "/lab/ammo-ledger/inflow/new?tab=dispose",
+    "/lab/ammo-ledger/bulk/new",
+  ])("クライアントで描画する %s へは履歴だけを書き換えて遷移する", (href) => {
     const pushState = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
     vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-    const link = renderLink({ href: "/lab/ammo-ledger/inventory" });
+    const link = renderLink({ href });
 
     fireEvent.click(link);
 
     expect(defaultPreventedByLink).toEqual([true]);
-    expect(pushState).toHaveBeenCalledWith(null, "", "/lab/ammo-ledger/inventory");
+    expect(pushState).toHaveBeenCalledWith(null, "", href);
     expect(pushMock).not.toHaveBeenCalled();
   });
 });

@@ -20,7 +20,7 @@ function renderAt({ pathname }: { pathname: string }) {
 
 describe("AmmoLedgerShellDocumentTitle", () => {
   beforeEach(() => {
-    document.title = "消費の記録 | 実包管理帳簿";
+    document.title = "銃の編集 | 実包管理帳簿";
   });
 
   it("pushState で切り替える画面の title を、表示中の画面に合わせる", () => {
@@ -30,6 +30,15 @@ describe("AmmoLedgerShellDocumentTitle", () => {
     rerender(renderAt({ pathname: "/lab/ammo-ledger/inventory" }));
     expect(document.title).toBe("残弾確認 | 実包管理帳簿");
 
+    rerender(renderAt({ pathname: "/lab/ammo-ledger/consume/new" }));
+    expect(document.title).toBe("消費の記録 | 実包管理帳簿");
+
+    rerender(renderAt({ pathname: "/lab/ammo-ledger/inflow/new" }));
+    expect(document.title).toBe("入庫・出庫の記録 | 実包管理帳簿");
+
+    rerender(renderAt({ pathname: "/lab/ammo-ledger/bulk/new" }));
+    expect(document.title).toBe("まとめて追加 | 実包管理帳簿");
+
     rerender(renderAt({ pathname: "/lab/ammo-ledger" }));
     expect(document.title).toBe("実包管理帳簿");
   });
@@ -38,8 +47,8 @@ describe("AmmoLedgerShellDocumentTitle", () => {
     const { rerender } = render(renderAt({ pathname: "/lab/ammo-ledger/settings" }));
     expect(document.title).toBe("設定 | 実包管理帳簿");
 
-    rerender(renderAt({ pathname: "/lab/ammo-ledger/consume/new" }));
-    expect(document.title).toBe("消費の記録 | 実包管理帳簿");
+    rerender(renderAt({ pathname: "/lab/ammo-ledger/settings/guns/gun-1/edit" }));
+    expect(document.title).toBe("銃の編集 | 実包管理帳簿");
   });
 
   it("Next.js が遷移先の title を書き込んでいれば上書きしない", () => {

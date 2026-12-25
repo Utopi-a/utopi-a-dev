@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react";
 import { Toaster, toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AmmoLedgerOptimisticNavProvider } from "@/features/ammo-ledger/components/ammo-ledger-optimistic-nav/ammo-ledger-optimistic-nav";
 import { MasterListItem } from "@/features/ammo-ledger/components/master-list-item/master-list-item";
 import { MasterRowActions } from "@/features/ammo-ledger/components/master-row-actions/master-row-actions";
 import { PendingLedgerChangeAlerts } from "@/features/ammo-ledger/components/pending-ledger-change-alerts/pending-ledger-change-alerts";
@@ -22,6 +23,7 @@ const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
+  usePathname: () => "/lab/ammo-ledger/ledger",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/features/ammo-ledger/transactions/void-ledger-entry/void-ledger-entry-action", () => ({
@@ -68,11 +70,13 @@ function WorkspaceStatus() {
 
 function renderWithWorkspace(children: ReactNode) {
   return render(
-    <AmmoLedgerSwrProvider initialWorkspace={workspacePayload}>
-      <Toaster />
-      <WorkspaceStatus />
-      {children}
-    </AmmoLedgerSwrProvider>,
+    <AmmoLedgerOptimisticNavProvider>
+      <AmmoLedgerSwrProvider initialWorkspace={workspacePayload}>
+        <Toaster />
+        <WorkspaceStatus />
+        {children}
+      </AmmoLedgerSwrProvider>
+    </AmmoLedgerOptimisticNavProvider>,
   );
 }
 

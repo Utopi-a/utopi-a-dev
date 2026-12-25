@@ -1,29 +1,16 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
 import { AmmoLedgerActionTile } from "@/features/ammo-ledger/components/ammo-ledger-action-tile/ammo-ledger-action-tile";
 import { AmmoLedgerHomeStatus } from "@/features/ammo-ledger/components/ammo-ledger-home-status/ammo-ledger-home-status";
 import { AmmoLedgerPwaInstallBanner } from "@/features/ammo-ledger/components/ammo-ledger-pwa-install/ammo-ledger-pwa-install-banner";
 import { AmmoLedgerSetupGuide } from "@/features/ammo-ledger/components/ammo-ledger-setup-guide/ammo-ledger-setup-guide";
+import { QuickConsumeCard } from "@/features/ammo-ledger/components/quick-consume-card/quick-consume-card";
 import { useAmmoLedgerWorkspace } from "@/features/ammo-ledger/workspace/use-ammo-ledger-workspace/use-ammo-ledger-workspace";
 
-const formEntryPaths = [
-  "/lab/ammo-ledger/consume/new",
-  "/lab/ammo-ledger/inflow/new",
-  "/lab/ammo-ledger/bulk/new",
-] as const;
-
 export function AmmoLedgerHomeView() {
-  const router = useRouter();
   // 読み込み中・失敗時も記録の入力タイルはそのまま使えるようにする。
   const { workspace, error, retry } = useAmmoLedgerWorkspace();
 
-  useEffect(() => {
-    for (const href of formEntryPaths) {
-      router.prefetch(href);
-    }
-  }, [router]);
   return (
     <div className="space-y-6">
       <div className="space-y-2">
@@ -34,6 +21,7 @@ export function AmmoLedgerHomeView() {
       </div>
 
       {workspace ? <AmmoLedgerSetupGuide workspace={workspace} /> : null}
+      {workspace ? <QuickConsumeCard workspace={workspace} /> : null}
 
       <section className="space-y-3">
         <h2 className="px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">

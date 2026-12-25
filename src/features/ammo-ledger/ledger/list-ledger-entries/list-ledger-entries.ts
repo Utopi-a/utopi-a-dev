@@ -3,11 +3,12 @@ import { db } from "@/db";
 import { ammoLedgerEntry, ammoTransaction } from "@/db/schema/ammo-ledger";
 import type { LedgerPurpose } from "@/features/ammo-ledger/schema/ledger-purpose";
 
-/** 帳簿行に、射撃場を選んで記録したかを添えて読む列。ammoTransaction を left join して使う */
+/** 帳簿行に、選んで記録した射撃場を添えて読む列。ammoTransaction を left join して使う */
 export const ledgerEntryRowSelection = {
   ...getTableColumns(ammoLedgerEntry),
   // 帳簿の場所は記録時の射撃場名と住所の写しで、射撃場の改名後は登録名と一致しなくなるため、取引の range_id で判定する。
   recordedAtRange: isNotNull(ammoTransaction.rangeId).mapWith(Boolean),
+  rangeId: ammoTransaction.rangeId,
 };
 
 export async function listLedgerEntries({

@@ -21,14 +21,14 @@ export type PickerMasterEntry = {
 
 export type CatalogPrefectureGroup = {
   prefecture: string;
-  entries: CatalogEntry[];
+  entries: readonly CatalogEntry[];
 };
 
 export type MasterPickerData = {
   favorites: CatalogEntry[];
   recent: PickerMasterEntry[];
   registered: PickerMasterEntry[];
-  catalogByPrefecture: CatalogPrefectureGroup[];
+  catalogByPrefecture: readonly CatalogPrefectureGroup[];
   favoriteCatalogIds: string[];
   registeredCatalogIds: string[];
   counterpartyIdByCatalogId?: Record<string, string>;

@@ -160,7 +160,7 @@ export async function createTransactionAction(input: unknown) {
 
     return {
       ok: true as const,
-      entry: { ...entry, recordedAtRange: rangeRow !== undefined },
+      entry: { ...entry, recordedAtRange: rangeRow !== undefined, rangeId: rangeRow?.id ?? null },
       alreadySaved: false,
     };
   });

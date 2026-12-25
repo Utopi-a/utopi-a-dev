@@ -4,20 +4,25 @@ import {
   sortStockEntries,
 } from "@/features/ammo-ledger/ledger/compute-stock/compute-stock";
 import { homeStorageRoundLimit } from "@/features/ammo-ledger/schema/home-storage-limit";
+import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
 
-type HomeStockEntry = StockTimelineEntry & { id: string };
+// 帳簿行の category は DB の text 列のまま受け取り、呼び出しごとに全履歴を複製させない。
+type HomeStockEntry = Omit<StockTimelineEntry, "category"> & { category: string; id: string };
 
 export function computeRunningHomeStock({
   entries,
 }: {
-  entries: HomeStockEntry[];
+  entries: readonly HomeStockEntry[];
 }): Map<string, number> {
   const stockByEntryId = new Map<string, number>();
   const stockByPurpose = new Map<string, number>();
   let total = 0;
 
   for (const entry of sortStockEntries({ entries })) {
-    total += applyStockEntry({ stock: stockByPurpose, entry });
+    total += applyStockEntry({
+      stock: stockByPurpose,
+      entry: entry as typeof entry & { category: LedgerCategory },
+    });
     stockByEntryId.set(entry.id, total);
   }
 
@@ -28,7 +33,7 @@ export function evaluateHomeStorageLimit({
   entries,
   limit = homeStorageRoundLimit,
 }: {
-  entries: HomeStockEntry[];
+  entries: readonly HomeStockEntry[];
   limit?: number;
 }) {
   const runningStock = computeRunningHomeStock({ entries });

@@ -1,14 +1,11 @@
 import { listCatalogFavoriteIds } from "@/features/ammo-ledger/catalog/list-catalog-favorites/list-catalog-favorites";
 import { listRecentCounterparties } from "@/features/ammo-ledger/catalog/list-recent-counterparties/list-recent-counterparties";
+import { loadCounterpartyCatalogByPrefecture } from "@/features/ammo-ledger/catalog/load-counterparty-catalog/load-counterparty-catalog";
 import {
   getGunShopCatalogEntry,
   loadGunShopCatalogByPrefecture,
 } from "@/features/ammo-ledger/catalog/load-gun-shop-catalog/load-gun-shop-catalog";
-import {
-  getRangeCatalogEntry,
-  loadRangeCatalogByPrefecture,
-} from "@/features/ammo-ledger/catalog/load-range-catalog/load-range-catalog";
-import { mergeCatalogPrefectureGroups } from "@/features/ammo-ledger/catalog/merge-catalog-prefecture-groups/merge-catalog-prefecture-groups";
+import { getRangeCatalogEntry } from "@/features/ammo-ledger/catalog/load-range-catalog/load-range-catalog";
 import type {
   CatalogEntry,
   MasterPickerData,
@@ -92,10 +89,7 @@ export async function buildCounterpartyPickerData({
   }
 
   const catalogByPrefecture = includeRangeCatalog
-    ? mergeCatalogPrefectureGroups({
-        gunShopGroups: loadGunShopCatalogByPrefecture(),
-        rangeGroups: loadRangeCatalogByPrefecture(),
-      })
+    ? loadCounterpartyCatalogByPrefecture()
     : loadGunShopCatalogByPrefecture();
 
   return {

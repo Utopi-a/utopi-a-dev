@@ -35,7 +35,7 @@ export function buildStockKey({ entry }: { entry: StockEntry }): string {
 export function sortStockEntries<T extends LedgerEntrySortKey & { id?: string }>({
   entries,
 }: {
-  entries: T[];
+  entries: readonly T[];
 }): T[] {
   return [...entries].sort(
     (a, b) => compareLedgerEntries({ a, b }) || (a.id ?? "").localeCompare(b.id ?? ""),

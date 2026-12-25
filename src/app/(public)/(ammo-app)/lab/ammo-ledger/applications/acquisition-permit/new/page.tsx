@@ -6,7 +6,6 @@ import { listAmmoTypes } from "@/features/ammo-ledger/master/list-ammo-types/lis
 import { listGuns } from "@/features/ammo-ledger/master/list-guns/list-guns";
 import { getLedgerProfile } from "@/features/ammo-ledger/profile/get-ledger-profile/get-ledger-profile";
 import { resolveOwnerName } from "@/features/ammo-ledger/profile/resolve-owner-name/resolve-owner-name";
-import type { LedgerCategory } from "@/features/ammo-ledger/schema/ledger-category";
 import { computeInventoryItems } from "@/features/ammo-ledger/workspace/compute-inventory-items/compute-inventory-items";
 
 export const metadata = { title: "譲受許可申請書" };
@@ -26,9 +25,7 @@ export default async function AcquisitionPermitApplicationNewPage() {
     accountName: user.name,
   });
 
-  const { currentStock: totalHomeStock } = evaluateHomeStorageLimit({
-    entries: entries.map((entry) => ({ ...entry, category: entry.category as LedgerCategory })),
-  });
+  const { currentStock: totalHomeStock } = evaluateHomeStorageLimit({ entries });
   const ammoTypeStocks = computeInventoryItems({ entries, ammoTypes }).map(
     ({ ammoType, bookStock }) => ({
       cartridgeType: ammoType.cartridgeType,

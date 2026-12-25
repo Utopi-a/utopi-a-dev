@@ -10,7 +10,7 @@ import {
 import { resolveShellRoute } from "@/features/ammo-ledger/workspace/resolve-shell-route/resolve-shell-route";
 
 /**
- * ホーム・帳簿・残弾・設定は history.pushState で画面を切り替えるため、Next.js の metadata が
+ * ホーム・帳簿・残弾・設定・記録の入力は history.pushState で画面を切り替えるため、Next.js の metadata が
  * 適用されない。document.title を画面に合わせ、ルートの読み上げが遷移先を伝えられるようにする。
  */
 export function AmmoLedgerShellDocumentTitle() {

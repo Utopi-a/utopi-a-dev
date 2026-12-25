@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LedgerEntryActionsSheet } from "@/features/ammo-ledger/components/ledger-table/ledger-entry-actions-sheet";
 import { LedgerEntryCard } from "@/features/ammo-ledger/components/ledger-table/ledger-entry-card";
 import {
@@ -34,6 +34,8 @@ import { resolveScrollBehavior } from "@/lib/resolve-scroll-behavior";
 
 type LedgerTableProps = {
   rows: LedgerDisplayRow[];
+  /** 絞り込む前の全行。並び替えられるかは、隠れている隣の行も含めて決める */
+  allRows?: LedgerDisplayRow[];
   rowBalances?: Map<string, LedgerRowBalance>;
   purpose: LedgerPurpose;
   permitBalances?: Map<string, number>;
@@ -69,6 +71,7 @@ const ledgerTableHeaders = [
 ] as const;
 
 const noSavingEntryIds: ReadonlySet<string> = new Set();
+const noExceededEntryIds: string[] = [];
 
 const rowFocusClass =
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
@@ -77,12 +80,13 @@ function EmptyCell({ className }: { className: string }) {
   return <td className={cn("px-3 py-3 align-top text-muted-foreground", className)}>—</td>;
 }
 
-export function LedgerTable({
+export const LedgerTable = memo(function LedgerTable({
   rows,
+  allRows = rows,
   rowBalances,
   purpose,
   permitBalances,
-  homeStorageExceededEntryIds = [],
+  homeStorageExceededEntryIds = noExceededEntryIds,
   highlightedEntryId,
   lockState,
   savingEntryIds = noSavingEntryIds,
@@ -96,7 +100,8 @@ export function LedgerTable({
     () => new Set(homeStorageExceededEntryIds),
     [homeStorageExceededEntryIds],
   );
-  const highlightedEntryExists = rows.some(
+  // 絞り込みを解除するたびに強調した行へ画面が動かないよう、全行で判定する。
+  const highlightedEntryExists = allRows.some(
     (row) => row.kind === "entry" && row.entry.id === highlightedEntryId,
   );
 
@@ -375,7 +380,7 @@ export function LedgerTable({
 
       <LedgerEntryActionsSheet
         row={selectedRow}
-        rows={rows}
+        rows={allRows}
         purpose={purpose}
         permitBalance={selectedPermitBalance}
         lockState={lockState}
@@ -384,4 +389,4 @@ export function LedgerTable({
       />
     </>
   );
-}
+});

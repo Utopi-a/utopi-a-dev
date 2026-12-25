@@ -178,7 +178,10 @@ export async function updateTransactionAction({
       .where(and(eq(ammoLedgerEntry.id, ledgerEntryId), eq(ammoLedgerEntry.userId, user.id)))
       .returning();
 
-    return { ok: true as const, entry: { ...entry, recordedAtRange: rangeRow !== undefined } };
+    return {
+      ok: true as const,
+      entry: { ...entry, recordedAtRange: rangeRow !== undefined, rangeId: rangeRow?.id ?? null },
+    };
   });
 
   if (!transactionResult.ok) {

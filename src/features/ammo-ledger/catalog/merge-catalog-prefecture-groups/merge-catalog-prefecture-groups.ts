@@ -9,7 +9,7 @@ function tagCatalogSource({
   entries,
   catalogSource,
 }: {
-  entries: CatalogEntry[];
+  entries: readonly CatalogEntry[];
   catalogSource: CatalogSource;
 }): CatalogEntry[] {
   return entries.map((entry) => ({ ...entry, catalogSource }));
@@ -19,8 +19,8 @@ export function mergeCatalogPrefectureGroups({
   gunShopGroups,
   rangeGroups,
 }: {
-  gunShopGroups: CatalogPrefectureGroup[];
-  rangeGroups: CatalogPrefectureGroup[];
+  gunShopGroups: readonly CatalogPrefectureGroup[];
+  rangeGroups: readonly CatalogPrefectureGroup[];
 }): CatalogPrefectureGroup[] {
   const groups = new Map<string, { gunShops: CatalogEntry[]; ranges: CatalogEntry[] }>();
 

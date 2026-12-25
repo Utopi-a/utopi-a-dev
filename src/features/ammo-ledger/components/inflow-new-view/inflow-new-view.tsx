@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AcquireForm } from "@/features/ammo-ledger/components/acquire-form/acquire-form";
 import { AmmoLedgerPanel } from "@/features/ammo-ledger/components/ammo-ledger-panel/ammo-ledger-panel";
+import { AmmoLedgerShellLink } from "@/features/ammo-ledger/components/ammo-ledger-shell-link/ammo-ledger-shell-link";
 import { DisposeForm } from "@/features/ammo-ledger/components/dispose-form/dispose-form";
 import {
   InflowRecordTabs,
@@ -88,9 +88,9 @@ export function InflowNewView() {
         </p>
         <p className="text-sm text-muted-foreground">
           複数の記録を一度に入力する場合は
-          <Link href="/lab/ammo-ledger/bulk/new" className="underline">
+          <AmmoLedgerShellLink href="/lab/ammo-ledger/bulk/new" className="underline">
             まとめて追加
-          </Link>
+          </AmmoLedgerShellLink>
           をご利用ください。
         </p>
       </div>

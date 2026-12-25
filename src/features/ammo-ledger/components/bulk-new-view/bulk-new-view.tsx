@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { AmmoLedgerPanel } from "@/features/ammo-ledger/components/ammo-ledger-panel/ammo-ledger-panel";
+import { AmmoLedgerShellLink } from "@/features/ammo-ledger/components/ammo-ledger-shell-link/ammo-ledger-shell-link";
 import { BulkEntryForm } from "@/features/ammo-ledger/components/bulk-entry-form/bulk-entry-form";
 import {
   type MissingMaster,
@@ -39,13 +39,13 @@ export function BulkNewView() {
         </p>
         <p className="text-sm text-muted-foreground">
           1件だけ記録する場合は
-          <Link href="/lab/ammo-ledger/consume/new" className="underline">
+          <AmmoLedgerShellLink href="/lab/ammo-ledger/consume/new" className="underline">
             消費した
-          </Link>
+          </AmmoLedgerShellLink>
           や
-          <Link href="/lab/ammo-ledger/inflow/new" className="underline">
+          <AmmoLedgerShellLink href="/lab/ammo-ledger/inflow/new" className="underline">
             譲り受けた
-          </Link>
+          </AmmoLedgerShellLink>
           から入力してください。
         </p>
       </div>

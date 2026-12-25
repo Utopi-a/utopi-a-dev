@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { formatStockQuantity } from "@/features/ammo-ledger/ledger/format-ledger-quantity/format-ledger-quantity";
-import { useAmmoLedgerClientNav } from "@/features/ammo-ledger/navigation/use-ammo-ledger-client-nav/use-ammo-ledger-client-nav";
+import { useOpenAmmoLedgerHref } from "@/features/ammo-ledger/navigation/use-open-ammo-ledger-href/use-open-ammo-ledger-href";
 import { buildLedgerEntryRedirectPath } from "@/features/ammo-ledger/transactions/build-ledger-entry-redirect-path/build-ledger-entry-redirect-path";
 import { createTransactionAction } from "@/features/ammo-ledger/transactions/create-transaction/create-transaction-action";
 import {
@@ -51,9 +51,8 @@ export function useLedgerTransactionSubmit<TValues>({
   formKey: string;
   ledgerEntryId?: string;
 }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { navigate } = useAmmoLedgerClientNav();
+  const openHref = useOpenAmmoLedgerHref();
   const { workspace } = useAmmoLedgerWorkspace();
   const { changes, remove } = usePendingLedgerChanges();
   const runPendingChange = useRunPendingLedgerChange();
@@ -99,22 +98,19 @@ export function useLedgerTransactionSubmit<TValues>({
     };
   }
 
-  function navigateToLedger({ href }: { href: string }) {
-    if (!navigate({ href })) {
-      router.push(href);
-    }
-  }
-
   async function submit({
     payload,
     display,
     subject,
     restoreValues,
+    restoreHref,
   }: {
     payload: LedgerTransactionPayload;
     display?: LedgerTransactionDisplay;
     subject: string;
     restoreValues: TValues;
+    /** 保存できなかった入力に戻る画面。省略時は今の画面 */
+    restoreHref?: string;
   }): Promise<{ ok: true } | { ok: false; error: string }> {
     const successMessage = `${subject}を${ledgerEntryId ? "更新" : "保存"}しました`;
     // 入力に戻って保存し直すときは同じ記録 ID を使い、前回が保存済みでも二重登録しない。
@@ -128,7 +124,7 @@ export function useLedgerTransactionSubmit<TValues>({
       }
       toast.success(result.message ?? successMessage);
       requestRevalidation();
-      navigateToLedger({
+      openHref({
         href: buildLedgerEntryRedirectPath({
           purpose: payload.purpose,
           ledgerEntryId: result.changes.upserted[0]?.id ?? ledgerEntryId ?? newEntryId,
@@ -161,7 +157,7 @@ export function useLedgerTransactionSubmit<TValues>({
       summary: `${subject}（${formatIsoDateForDisplay({ value: entry.occurredOn })} ${entry.ammoTypeName} ${formatStockQuantity({ quantity: entry.quantity })}）`,
       restore: {
         formKey,
-        href: currentHrefWithoutRestore(),
+        href: restoreHref ?? currentHrefWithoutRestore(),
         values: restoreValues,
         entryId: ledgerEntryId ? undefined : entry.id,
       },
@@ -178,7 +174,7 @@ export function useLedgerTransactionSubmit<TValues>({
       },
     });
 
-    navigateToLedger({
+    openHref({
       href: buildLedgerEntryRedirectPath({ purpose: payload.purpose, ledgerEntryId: entry.id }),
     });
     return { ok: true };

@@ -1,0 +1,41 @@
+.expressions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background-color: var(--stage);
+}
+
+.expressions li {
+  display: flex;
+  flex-direction: column;
+  padding-block-start: 1rem;
+  overflow: hidden;
+}
+
+/* 肩まで写した絵を枠より大きく置き、顔を主にする */
+.expressions img {
+  inline-size: 116%;
+  max-inline-size: none;
+  block-size: auto;
+  margin-inline: -8%;
+}
+
+.expressions span {
+  position: relative;
+  padding-block: 0.375rem;
+  background-color: var(--secondary);
+  font-size: var(--site-step--1);
+  text-align: center;
+}
+
+@media (min-width: 48rem) {
+  .expressions {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .expressions li {
+    padding-block-start: 2rem;
+  }
+}

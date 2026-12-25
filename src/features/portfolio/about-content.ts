@@ -37,6 +37,11 @@ export const careerEntries: CareerEntry[] = [
   },
 ];
 
+/** ホームの 1 画面目に出す所属。在籍中の課程と勤務先だけにする */
+export const currentAffiliations = careerEntries.filter(({ id }) =>
+  ["tsukuba-grad", "lifeprompt"].includes(id),
+);
+
 export const certifications: string[] = [
   "応用情報技術者",
   "バイオインフォマティクス技術者認定",

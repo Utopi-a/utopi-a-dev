@@ -1,29 +1,54 @@
 "use client";
 
 import { useState } from "react";
+import { flushSync } from "react-dom";
+import { cn } from "@/lib/cn";
 
-type NameVariantsProps = {
-  variants: readonly string[];
-};
+const notations = [
+  { id: "hiragana", text: "ゆーとぴあ", initial: "ゆ", label: "ひらがなで表示" },
+  { id: "katakana", text: "ユートピア", initial: "ユ", label: "カタカナで表示" },
+  { id: "latin", text: "utopi-a", initial: "u", label: "英字で表示" },
+] as const;
 
-/** 名前を押すたびに表記を巡らせる。見出しの読み上げは現在の表記になる */
-export function NameVariants({ variants }: NameVariantsProps) {
+/** 縦組みの名前。名前を押すか下の 3 つの字を押すと表記が替わる。読み上げの名前は表記によらず一定にする */
+export function NameVariants({ className }: { className?: string }) {
   const [index, setIndex] = useState(0);
 
-  const showNext = () => {
-    const next = () => setIndex((current) => (current + 1) % variants.length);
+  const show = (nextIndex: number) => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!document.startViewTransition || reduceMotion) {
-      next();
+      setIndex(nextIndex);
       return;
     }
     // 画面が非表示などで演出だけが中断されても、表記の切り替えは完了している
-    document.startViewTransition(next).ready.catch(() => {});
+    document.startViewTransition(() => flushSync(() => setIndex(nextIndex))).ready.catch(() => {});
   };
 
   return (
-    <button type="button" className="pf-name-button" onClick={showNext}>
-      {variants[index]}
-    </button>
+    <div className={cn("name-block", className)}>
+      <h1 className="name-title">
+        <button
+          type="button"
+          className="name-button"
+          aria-label={notations[0].text}
+          onClick={() => show((index + 1) % notations.length)}
+        >
+          {notations[index].text}
+        </button>
+      </h1>
+      <div className="name-switch">
+        {notations.map(({ id, initial, label }, notationIndex) => (
+          <button
+            key={id}
+            type="button"
+            aria-label={label}
+            aria-pressed={notationIndex === index}
+            onClick={() => show(notationIndex)}
+          >
+            {initial}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

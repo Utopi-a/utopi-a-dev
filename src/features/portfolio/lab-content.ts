@@ -6,15 +6,25 @@ export type LabEntry = {
   href?: string;
 };
 
+export const utopiaLabEntry = {
+  id: "utopia-live2d",
+  title: "ゆーとぴあちゃん",
+  description:
+    "Live2D モデルにした看板キャラクター。視線・まばたき・髪の揺れ・表情、マイクでの口パク。",
+  status: "active",
+  href: "/lab/utopia",
+} satisfies LabEntry;
+
+export const localLlmLabEntry = {
+  id: "local-llm",
+  title: "ローカル LLM チャット",
+  description: "WebGPU + Transformers.js で複数モデルをブラウザ内推論。ログイン不要。",
+  status: "active",
+  href: "/lab/local-llm",
+} satisfies LabEntry;
+
 export const labEntries: LabEntry[] = [
-  {
-    id: "utopia-live2d",
-    title: "ゆーとぴあちゃん",
-    description:
-      "Live2D モデルにした看板キャラクター。視線・まばたき・髪の揺れ・表情、マイクでの口パク。",
-    status: "active",
-    href: "/lab/utopia",
-  },
+  utopiaLabEntry,
   {
     id: "auth-studio",
     title: "認証 Studio",
@@ -28,13 +38,7 @@ export const labEntries: LabEntry[] = [
     status: "active",
     href: "/lab/ammo-ledger",
   },
-  {
-    id: "local-llm",
-    title: "ローカル LLM チャット",
-    description: "WebGPU + Transformers.js で複数モデルをブラウザ内推論。ログイン不要。",
-    status: "active",
-    href: "/lab/local-llm",
-  },
+  localLlmLabEntry,
   {
     id: "blog-engine",
     title: "ブログ基盤",

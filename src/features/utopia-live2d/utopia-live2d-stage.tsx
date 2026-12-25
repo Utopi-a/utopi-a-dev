@@ -73,24 +73,11 @@ export function UtopiaLive2DStage({
         resizeTo: target,
         preference: "webgl",
       });
+      const model = await Live2DModel.from(MODEL_URL, { autoFocus: false, autoHitTest: false });
       if (disposed) {
         app.destroy(true, { children: true });
         return;
       }
-      // モデルの読み込みが失敗しても、画面を離れるときに描画ループとリサイズの監視を止める
-      cleanup = () => app.destroy(true, { children: true });
-      // モデルは作った時点で Pixi の共有タイマーに自分を登録するので、読み込みが失敗・中断すると登録だけが残る。
-      // 読み込めたあとで登録する
-      const model = await Live2DModel.from(MODEL_URL, {
-        autoFocus: false,
-        autoHitTest: false,
-        autoUpdate: false,
-      });
-      // 読み込み中に離れた場合は、上の cleanup で破棄済み
-      if (disposed) {
-        return;
-      }
-      model.automator.autoUpdate = true;
       target.append(app.canvas);
       app.canvas.setAttribute("role", "img");
       app.canvas.setAttribute("aria-label", "ゆーとぴあちゃん");

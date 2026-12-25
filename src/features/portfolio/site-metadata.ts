@@ -11,9 +11,9 @@ export const siteMetadataConfig = {
   description: "ゆーとぴあのポートフォリオ — プロフィール、制作物、ブログ、実験的なミニアプリ",
   locale: "ja_JP",
   lang: "ja",
-  themeColorLight: "#FBFAFD",
-  themeColorDark: "#0F0D13",
-  backgroundColor: "#FBFAFD",
+  themeColorLight: "#FDFCFE",
+  themeColorDark: "#141317",
+  backgroundColor: "#FDFCFE",
   icons: {
     favicon: "/favicon.png",
     apple: "/icons/site-icon-180.png",

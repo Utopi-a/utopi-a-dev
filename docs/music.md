@@ -11,7 +11,7 @@ Android の [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) な�
 | `DATABASE_URL` | PostgreSQL |
 | `MUSIC_TOKEN` | 送信元を確かめる秘密の値。空ならすべての受信を 503 で拒否する。`openssl rand -hex 32` などで作る（空白は使えない） |
 | `MUSIC_PUBLIC` | `true` のときだけ公開する。それ以外では `/music` と `GET /api/music` が 404 になり、ホームにも出ない |
-| `MUSIC_YOUTUBE_COVERS` | 任意。曲ごとに使う YouTube のサムネイル。書き方は「曲の画像」を参照 |
+| `MUSIC_YOUTUBE_COVERS` | 任意。曲ごとに YouTube のサムネイルとリンク先を指定する。書き方は「曲の画像」を参照 |
 | `MUSIC_ARTWORK_LOOKUP` | `MUSIC_PUBLIC` と両方が `true` のときだけ、受信した曲の画像を外部で検索する |
 | `YOUTUBE_API_KEY` | 任意。YouTube Data API v3 の検索に使うサーバー専用キー |
 
@@ -232,6 +232,15 @@ Deezer でアルバム画像を探し、見つからない場合はニコニコ�
 ```
 
 UUID でない `release_mbid` は捨て、再生記録は保存します。送られてきた画像の URL は使いません。
+
+## 曲名のリンク先
+
+ホームと `/music` で曲名を押すと、新しいタブで動画か検索結果が開きます。ホームのジャケットと「再生中」などのラベルからは `/music` に移動できます。
+
+- サイト側で選んだ画像が YouTube かニコニコ動画のサムネイルなら、その動画を開きます。再生中に端末のジャケットを表示していても、リンク先は変わりません。
+- 動画を特定できない場合は、表示中の曲名とアーティスト名で YouTube Music を検索します。カバー曲なら歌った人の名前を使います。楽曲別の順位では、期間内で最後に聴いた音源が対象です。
+
+動画を特定できた曲にだけ、公開 API は `video` を返します。`provider` は `youtube` または `niconico`、`id` は動画 ID です。リンクを作るための追加の検索は行いません。
 
 ## 公開する範囲
 

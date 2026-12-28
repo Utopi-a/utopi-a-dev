@@ -1,6 +1,7 @@
 package dev.utopia.nowplaying;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Build;
@@ -8,6 +9,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.Switch;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
@@ -18,6 +20,8 @@ public final class MainActivity extends Activity {
     private EditText tokenInput;
     private Button enable;
     private Button disable;
+    private Switch history;
+    private TextView historyStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -30,6 +34,8 @@ public final class MainActivity extends Activity {
         tokenInput = findViewById(R.id.token);
         enable = findViewById(R.id.enable);
         disable = findViewById(R.id.disable);
+        history = findViewById(R.id.history);
+        historyStatus = findViewById(R.id.history_status);
 
         enable.setOnClickListener(view -> turnOn());
         disable.setOnClickListener(
@@ -37,6 +43,7 @@ public final class MainActivity extends Activity {
                     monitor.turnOff();
                     render();
                 });
+        history.setOnClickListener(view -> confirmHistoryChange());
         findViewById(R.id.access).setOnClickListener(view -> openAccessSettings());
     }
 
@@ -71,6 +78,30 @@ public final class MainActivity extends Activity {
         render();
     }
 
+    private void confirmHistoryChange() {
+        boolean enabling = !settings.historyEnabled();
+        // 確認を取り消したときに表示だけが切り替わったままにならないよう、いったん戻す。
+        history.setChecked(!enabling);
+        String message =
+                enabling
+                        ? getString(R.string.history_enable_message)
+                        : getString(R.string.history_disable_message, monitor.pendingListens());
+        new AlertDialog.Builder(this)
+                .setTitle(
+                        enabling ? R.string.history_enable_title : R.string.history_disable_title)
+                .setMessage(message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(
+                        enabling
+                                ? R.string.history_enable_confirm
+                                : R.string.history_disable_confirm,
+                        (dialog, which) -> {
+                            monitor.setHistoryEnabled(enabling);
+                            render();
+                        })
+                .show();
+    }
+
     private void openAccessSettings() {
         Intent intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -86,6 +117,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         status.setText(statusText());
+        renderHistory();
         boolean on = settings.mode() == Settings.Mode.ON;
         if (on) tokenInput.setText("");
         tokenInput.setVisibility(on ? View.GONE : View.VISIBLE);
@@ -102,6 +134,25 @@ public final class MainActivity extends Activity {
                                 ? R.string.token_invalid
                                 : R.string.token_unreachable));
         tokenInput.requestFocus();
+    }
+
+    private void renderHistory() {
+        boolean enabled = settings.historyEnabled();
+        history.setChecked(enabled);
+        int pending = monitor.pendingListens();
+        String text = "";
+        if (enabled && monitor.historyProblem() == ListenHistory.Problem.STORAGE) {
+            text = getString(R.string.history_storage_failed);
+        } else if (enabled && pending > 0) {
+            int format = R.string.history_pending;
+            if (settings.mode() != Settings.Mode.ON) format = R.string.history_paused;
+            else if (monitor.historyProblem() == ListenHistory.Problem.UPLOAD) {
+                format = R.string.history_upload_failed;
+            }
+            text = getString(format, pending);
+        }
+        historyStatus.setText(text);
+        historyStatus.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private int statusText() {

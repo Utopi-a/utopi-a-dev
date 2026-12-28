@@ -9,6 +9,7 @@ final class Settings {
 
     private static final String TOKEN = "token";
     private static final String MODE = "mode";
+    private static final String HISTORY = "history";
 
     private final SharedPreferences preferences;
 
@@ -22,6 +23,14 @@ final class Settings {
 
     Mode mode() {
         return Mode.valueOf(preferences.getString(MODE, Mode.OFF.name()));
+    }
+
+    boolean historyEnabled() {
+        return preferences.getBoolean(HISTORY, false);
+    }
+
+    void setHistoryEnabled(boolean enabled) {
+        preferences.edit().putBoolean(HISTORY, enabled).apply();
     }
 
     void turnOn(String token) {

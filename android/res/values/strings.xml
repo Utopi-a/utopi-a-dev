@@ -9,6 +9,18 @@
     <string name="access_reason">再生状態を受け取るために Android が求める許可です。通知の内容は読み取りません。</string>
     <string name="disable">共有を止める</string>
 
+    <string name="history">再生履歴も送る</string>
+    <string name="history_enable_title">先に Pano の同期を止めてください</string>
+    <string name="history_enable_message">Pano Scrobbler で、このサイトへの ListenBrainz の同期をオフにしてください。オンのままだと、同じ再生が二重に記録されます。\n\n共有中に聴いた曲の曲名・アーティスト名・長さ・再生アプリ・聴き始めた時刻を送ります。通信できないときは端末に保存し、後で送ります。</string>
+    <string name="history_enable_confirm">同期を止めたので送る</string>
+    <string name="history_disable_title">再生履歴の送信を止めますか</string>
+    <string name="history_disable_message">未送信の履歴（%1$d 件）を端末から消します。消した履歴は元に戻せません。</string>
+    <string name="history_disable_confirm">未送信分を消して止める</string>
+    <string name="history_pending">未送信の履歴 %1$d 件</string>
+    <string name="history_paused">未送信の履歴 %1$d 件。共有を始めると送ります</string>
+    <string name="history_upload_failed">履歴を送信できませんでした。再試行します（未送信 %1$d 件）</string>
+    <string name="history_storage_failed">履歴を端末に保存できませんでした。空き容量を確かめてください</string>
+
     <string name="status_off">共有していません</string>
     <string name="status_rejected">トークンが無効になったため、共有を止めました</string>
     <string name="status_needs_access">通知へのアクセスを許可すると共有が始まります</string>

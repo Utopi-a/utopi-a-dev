@@ -115,6 +115,7 @@
 }
 
 .music-artist,
+.music-cover,
 .music-meta,
 .music-note,
 .music-subheading {
@@ -127,7 +128,22 @@
   font-variant-numeric: tabular-nums;
 }
 
-.music-subheading {
+.music-cover {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.music-counts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* 切り替えボタンと文字だけの見出しで高さが違っても、左右の一覧の 1 行目をそろえる */
+.music-ranking-head {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.25rem;
   margin-block-end: 0.5rem;
 }
 
@@ -142,13 +158,13 @@
   }
 }
 
-.music-periods {
+.music-choices {
   display: flex;
   gap: 0.5rem;
   margin-inline-start: -0.75rem;
 }
 
-.music-period {
+.music-choice {
   min-block-size: 2.25rem;
   padding-inline: 0.75rem;
   border-radius: 0.25rem;
@@ -158,17 +174,17 @@
   transition: color 150ms var(--site-ease);
 }
 
-.music-period:hover,
-.music-period[aria-pressed="true"] {
+.music-choice:hover,
+.music-choice[aria-pressed="true"] {
   color: var(--primary);
 }
 
-.music-period[aria-pressed="true"] {
+.music-choice[aria-pressed="true"] {
   text-decoration: underline;
   text-underline-offset: 0.5em;
 }
 
-.music-period:focus-visible,
+.music-choice:focus-visible,
 .music-home-link:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -207,7 +223,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .music-period,
+  .music-choice,
   .music-home-link {
     transition: none;
   }

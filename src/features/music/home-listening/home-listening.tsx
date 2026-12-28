@@ -18,6 +18,7 @@ export function HomeListening() {
           <span className="music-home-track">
             {track.title} / {track.artist}
           </span>
+          {track.cover !== undefined ? <span className="music-cover">カバー</span> : null}
         </Link>
       ) : null}
     </div>

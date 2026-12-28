@@ -13,12 +13,24 @@ import {
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 import "@/features/music/music.css";
 
+const songRankings = [
+  { id: "topTracks", label: "音源別" },
+  { id: "topWorks", label: "楽曲別" },
+] as const;
+
+type SongRanking = (typeof songRankings)[number]["id"];
+
+type SongRow = Track & { count: number; recordingCount?: number };
+
 export function MusicView() {
   const [period, setPeriod] = useState<ListeningPeriod>("7d");
+  const [songRanking, setSongRanking] = useState<SongRanking>("topTracks");
   const { nowPlaying, recent, isPrivate, hasError: hasNowError } = useListeningNow();
   const { ranking, hasError: hasRankingError } = useListeningRanking({ period });
 
   if (isPrivate || ranking === null) return null;
+
+  const songs: SongRow[] = ranking?.[songRanking] ?? [];
 
   return (
     <>
@@ -38,13 +50,13 @@ export function MusicView() {
       <section className="pf-section">
         <h2 className="site-heading">よく聴く音楽</h2>
         <div className="pf-section-body">
-          <fieldset className="music-periods">
+          <fieldset className="music-choices">
             <legend className="sr-only">集計する期間</legend>
             {listeningPeriods.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
-                className="music-period"
+                className="music-choice"
                 aria-pressed={id === period}
                 onClick={() => setPeriod(id)}
               >
@@ -59,18 +71,34 @@ export function MusicView() {
           ) : (
             <div className="music-rankings">
               <div>
-                <h3 className="music-subheading">曲</h3>
+                <fieldset className="music-choices music-ranking-head">
+                  <legend className="sr-only">曲の集計単位</legend>
+                  {songRankings.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="music-choice"
+                      aria-pressed={id === songRanking}
+                      onClick={() => setSongRanking(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </fieldset>
                 <ol className="pf-list">
-                  {ranking.topTracks.map((track) => (
+                  {songs.map(({ count, recordingCount = 1, ...track }) => (
                     <li key={`${track.artist}\n${track.title}`} className="music-row">
                       <TrackName track={track} />
-                      <span className="music-meta">{track.count}回</span>
+                      <div className="music-meta music-counts">
+                        <span>{count}回</span>
+                        {recordingCount > 1 ? <span>{recordingCount}音源</span> : null}
+                      </div>
                     </li>
                   ))}
                 </ol>
               </div>
               <div>
-                <h3 className="music-subheading">アーティスト</h3>
+                <h3 className="music-subheading music-ranking-head">アーティスト</h3>
                 <ol className="pf-list">
                   {ranking.topArtists.map(({ artist, count }) => (
                     <li key={artist} className="music-row">
@@ -120,9 +148,30 @@ function TrackName({ track }: { track: Track }) {
     <div className="music-track">
       <TrackArtwork track={track} />
       <div className="music-track-text">
-        <span className="music-title">{track.title}</span>
+        <span>
+          <span className="music-title">{track.title}</span>
+          {track.cover !== undefined ? (
+            <>
+              {" "}
+              <span className="music-cover">カバー</span>
+            </>
+          ) : null}
+        </span>
         <span className="music-artist">{track.artist}</span>
+        {track.cover ? (
+          <span className="music-artist">
+            原曲{" "}
+            {isSameTitle(track.title, track.cover.originalTitle)
+              ? track.cover.originalArtist
+              : `${track.cover.originalTitle} / ${track.cover.originalArtist}`}
+          </span>
+        ) : null}
       </div>
     </div>
   );
+}
+
+function isSameTitle(a: string, b: string) {
+  const [left, right] = [a, b].map((title) => title.normalize("NFKC").trim().toLowerCase());
+  return left === right;
 }

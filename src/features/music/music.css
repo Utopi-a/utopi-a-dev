@@ -242,25 +242,54 @@
 }
 
 .music-choice:focus-visible,
-.music-home-link:focus-visible {
+.music-home-link:focus-visible,
+.music-track-link:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
+.music-track-link {
+  /* 行の高さを変えずに、指で押せる範囲を上下に広げる */
+  padding-block: 0.25rem;
+  border-radius: 0.25rem;
+  transition: color 150ms var(--site-ease);
+}
+
+.music-track-link:hover {
+  color: var(--primary);
+}
+
+.music-track-link-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  inline-size: 0.875em;
+  block-size: 0.875em;
+  margin-inline-start: 0.3em;
+  vertical-align: -0.05em;
+  color: var(--muted-foreground);
+}
+
+.music-track-link:hover .music-track-link-icon {
+  color: inherit;
+}
+
 /* 取得を待つ間もジャケットの高さを取り、曲が出たときに名前や SNS が動かないようにする */
 .music-home {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   min-block-size: 2.5rem;
   font-size: var(--site-step--1);
+  color: var(--site-text-body);
 }
 
 .music-home-link {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0.75rem;
-  inline-size: fit-content;
-  max-inline-size: 100%;
   border-radius: 0.25rem;
-  color: var(--site-text-body);
+  color: var(--muted-foreground);
   transition: color 150ms var(--site-ease);
 }
 
@@ -268,9 +297,22 @@
   color: var(--primary);
 }
 
+/* 隣の曲名とは行き先が違うので、文字だけでもリンクと分かるようにする */
 .music-home-label {
-  flex-shrink: 0;
-  color: var(--muted-foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 0.35em;
+}
+
+.music-home-link:hover .music-home-label {
+  text-decoration-color: currentColor;
+}
+
+.music-home .music-track-link {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  min-block-size: 2.5rem;
 }
 
 .music-home-track {
@@ -282,7 +324,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .music-choice,
-  .music-home-link {
+  .music-home-link,
+  .music-track-link {
     transition: none;
   }
 }

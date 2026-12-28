@@ -12,6 +12,12 @@ const track = { title: "夜の歌", artist: "Example" };
 const covered = { ...track, artworkUrl: "/covers/night.jpg" };
 const nextCovered = { title: "朝の歌", artist: "Example", artworkUrl: "/covers/morning.jpg" };
 
+const findMusicPageLink = () => screen.queryByRole("link", { name: /音楽ページへ/ });
+const getSongLink = (name: string | RegExp) => screen.getByRole("link", { name });
+
+const searchUrl = (query: string) =>
+  `https://music.youtube.com/search?q=${encodeURIComponent(query).replaceAll("%20", "+")}`;
+
 let respond: (url: string) => Response;
 
 function summary(overrides: Partial<ListeningNow & ListeningRanking> = {}): Response {
@@ -74,7 +80,8 @@ it("再生位置が届かない曲は開始しか分からないので、ホー�
       <MusicView />
     </>,
   );
-  expect(screen.getByRole("link")).toHaveTextContent("直近の再生夜の歌 / Example");
+  expect(findMusicPageLink()).toHaveTextContent(/^直近の再生$/);
+  expect(screen.getByText("夜の歌 / Example")).toBeInTheDocument();
   const section = screen.getByRole("heading", { name: "直近の再生" }).closest("section");
   expect(section).toHaveTextContent("夜の歌Example");
   expect(container).not.toHaveTextContent("再生中");
@@ -85,7 +92,8 @@ const playback = { positionMs: 60_000, durationMs: 200_000, speed: 1 };
 it("再生位置まで届く曲は、ホームでも音楽ページでも再生中と示し、位置は音楽ページだけに出す", async () => {
   respond = () => summary({ nowPlaying: { ...track, playback, expiresInMs: 75_000 } });
   const home = await renderFresh(<HomeListening />);
-  expect(screen.getByRole("link")).toHaveTextContent(/^再生中夜の歌 \/ Example$/);
+  expect(home.container).toHaveTextContent(/^再生中夜の歌 \/ Example$/);
+  expect(findMusicPageLink()).toHaveTextContent(/^再生中$/);
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   home.unmount();
 
@@ -221,7 +229,8 @@ it("ホームのジャケットが読み込めなくても曲とリンクは残�
   const { container } = await renderFresh(<HomeListening />);
   fireEvent.error(container.querySelector("img") as HTMLImageElement);
   expect(container.querySelector("img")).toBeNull();
-  expect(screen.getByRole("link", { name: /夜の歌 \/ Example/ })).toHaveAttribute("href", "/music");
+  expect(findMusicPageLink()).toHaveAttribute("href", "/music");
+  expect(getSongLink(/^夜の歌 \/ Example /)).toHaveAttribute("href", searchUrl("夜の歌 Example"));
 
   respond = () => summary({ nowPlaying: { ...nextCovered, expiresInMs: 180_000 } });
   await act(() => vi.advanceTimersByTimeAsync(6_000));
@@ -323,7 +332,8 @@ it("公開停止を検知したら開いているホームと音楽ページか�
       <MusicView />
     </>,
   );
-  expect(screen.getByRole("link")).toHaveAttribute("href", "/music");
+  expect(findMusicPageLink()).toHaveAttribute("href", "/music");
+  expect(screen.getAllByRole("link", { name: /^夜の歌 \/ Example / })).toHaveLength(3);
   expect(screen.getByText("3回")).toBeInTheDocument();
   expect(screen.getByText("朝の歌")).toBeInTheDocument();
 
@@ -404,8 +414,8 @@ it("カバーは歌った人と原曲を分けて示し、原曲が不明なら�
 it("ホームではカバーとだけ示し、通常の曲には付けない", async () => {
   const cover = { originalTitle: "夜の歌", originalArtist: "Original" };
   respond = () => summary({ nowPlaying: { ...track, cover, expiresInMs: 180_000 } });
-  await renderFresh(<HomeListening />);
-  expect(screen.getByRole("link")).toHaveTextContent("夜の歌 / Exampleカバー");
+  const { container } = await renderFresh(<HomeListening />);
+  expect(container).toHaveTextContent(/^直近の再生夜の歌 \/ Exampleカバー$/);
   expect(screen.queryByText(/Original/)).not.toBeInTheDocument();
 
   respond = () => summary({ nowPlaying: { ...track, cover: null, expiresInMs: 180_000 } });
@@ -415,6 +425,72 @@ it("ホームではカバーとだけ示し、通常の曲には付けない", a
   respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
   await act(() => vi.advanceTimersByTimeAsync(6_000));
   expect(screen.queryByText("カバー")).not.toBeInTheDocument();
+});
+
+const youtubeTrack = { ...track, video: { provider: "youtube", id: "dQw4w9WgXcQ" } } as const;
+const niconicoTrack = {
+  title: "朝の歌",
+  artist: "Example",
+  video: { provider: "niconico", id: "sm9" },
+} as const;
+
+it("ホームの曲名は曲に合う外部ページを新しいタブで開き、曲が変われば行き先も変わる", async () => {
+  respond = () => summary({ nowPlaying: { ...youtubeTrack, expiresInMs: 180_000 } });
+  await renderFresh(<HomeListening />);
+  const youtube = getSongLink("夜の歌 / Example を YouTube で聴く（新しいタブで開く）");
+  expect(youtube).toHaveAttribute("href", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  expect(youtube).toHaveAttribute("target", "_blank");
+  expect(youtube).toHaveAttribute("rel", "noopener noreferrer");
+  expect(findMusicPageLink()).toHaveAttribute("href", "/music");
+
+  respond = () => summary({ nowPlaying: { ...niconicoTrack, expiresInMs: 180_000 } });
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(getSongLink("朝の歌 / Example を ニコニコ動画で聴く（新しいタブで開く）")).toHaveAttribute(
+    "href",
+    "https://www.nicovideo.jp/watch/sm9",
+  );
+
+  respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(
+    getSongLink("夜の歌 / Example を YouTube Music で検索（新しいタブで開く）"),
+  ).toHaveAttribute(
+    "href",
+    "https://music.youtube.com/search?q=%E5%A4%9C%E3%81%AE%E6%AD%8C+Example",
+  );
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+});
+
+it("検索では記号を含む曲名も途切れず、カバーは原曲ではなく歌った人で探す", async () => {
+  const cover = { originalTitle: "原曲名", originalArtist: "Original" };
+  const listen = { title: "夜&朝 #1 100%+? =歌", artist: "歌い手/Singer", cover };
+  respond = () => summary({ recent: [{ ...listen, listenedOn: "2026-12-28" }] });
+  await renderFresh(<MusicView />);
+
+  const url = new URL(getSongLink(/YouTube Music で検索/).getAttribute("href") ?? "");
+  expect(url.origin + url.pathname).toBe("https://music.youtube.com/search");
+  expect([...url.searchParams]).toEqual([["q", "夜&朝 #1 100%+? =歌 歌い手/Singer"]]);
+  expect(url.hash).toBe("");
+});
+
+it("音楽ページでは再生中・最近・両方の順位の曲名だけを外部リンクにする", async () => {
+  respond = () =>
+    summary({
+      nowPlaying: { ...youtubeTrack, playback, expiresInMs: 75_000 },
+      recent: [{ ...niconicoTrack, listenedOn: "2026-12-28" }],
+      topTracks: [{ ...track, count: 3 }],
+      topWorks: [{ ...niconicoTrack, count: 5, recordingCount: 2 }],
+      topArtists: [{ artist: "Example", count: 9 }],
+    });
+  await renderFresh(<MusicView />);
+  const listHrefs = () =>
+    screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+  const current = ["夜の歌", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
+  const niconico = ["朝の歌", "https://www.nicovideo.jp/watch/sm9"];
+
+  expect(listHrefs()).toEqual([current, ["夜の歌", searchUrl("夜の歌 Example")], niconico]);
+  fireEvent.click(screen.getByRole("button", { name: "楽曲別" }));
+  expect(listHrefs()).toEqual([current, niconico, niconico]);
 });
 
 type Listen = ListeningNow["recent"][number];

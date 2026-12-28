@@ -9,6 +9,8 @@ import type {
 import { MusicView } from "@/features/music/music-view/music-view";
 
 const track = { title: "夜の歌", artist: "Example" };
+const covered = { ...track, artworkUrl: "/covers/night.jpg" };
+const nextCovered = { title: "朝の歌", artist: "Example", artworkUrl: "/covers/morning.jpg" };
 
 let respond: (url: string) => Response;
 
@@ -91,4 +93,39 @@ it("同じ日に 2 回聴いた同じ曲を、両方とも並べる", async () =
   expect(screen.getAllByText("2026/12/28")).toHaveLength(2);
   expect(consoleError).not.toHaveBeenCalled();
   consoleError.mockRestore();
+});
+
+it("ホームのジャケットが読み込めなくても曲とリンクは残り、次の曲のジャケットに変わる", async () => {
+  respond = () => summary({ nowPlaying: { ...covered, expiresInMs: 180_000 } });
+  const { container } = await renderFresh(<HomeListening />);
+  fireEvent.error(container.querySelector("img") as HTMLImageElement);
+  expect(container.querySelector("img")).toBeNull();
+  expect(screen.getByRole("link", { name: /夜の歌 \/ Example/ })).toHaveAttribute("href", "/music");
+
+  respond = () => summary({ nowPlaying: { ...nextCovered, expiresInMs: 180_000 } });
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(container.querySelector("img")).toHaveAttribute("src", "/covers/morning.jpg");
+});
+
+it("再生中がなければ、最近聴いた曲のジャケットをホームに出す", async () => {
+  respond = () => summary({ recent: [{ ...covered, listenedOn: "2026-12-28" }] });
+  const { container } = await renderFresh(<HomeListening />);
+  expect(screen.getByText("最近聴いた曲")).toBeInTheDocument();
+  expect(container.querySelector("img")).toHaveAttribute("src", "/covers/night.jpg");
+});
+
+it("音楽ページでは、曲の行だけにジャケットを付ける", async () => {
+  respond = () =>
+    summary({
+      nowPlaying: { ...covered, expiresInMs: 180_000 },
+      recent: [{ ...nextCovered, listenedOn: "2026-12-28" }],
+      topTracks: [{ ...covered, count: 3 }],
+      topArtists: [{ artist: "Example", count: 4 }],
+    });
+  const { container } = await renderFresh(<MusicView />);
+
+  const covers = [...container.querySelectorAll("img")].map((image) => image.getAttribute("src"));
+  expect(covers).toEqual(["/covers/night.jpg", "/covers/night.jpg", "/covers/morning.jpg"]);
+  const artistRow = screen.getByText("4回").closest("li");
+  expect(artistRow?.querySelector("img, svg")).toBeNull();
 });

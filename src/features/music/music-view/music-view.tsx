@@ -9,6 +9,7 @@ import {
   useListeningNow,
   useListeningRanking,
 } from "@/features/music/listening-summary/use-listening-summary";
+import { type ArtworkTrack, TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 import "@/features/music/music.css";
 
 export function MusicView() {
@@ -25,7 +26,7 @@ export function MusicView() {
       {nowPlaying ? (
         <section className="pf-section">
           <h2 className="site-heading">再生中</h2>
-          <div className="pf-section-body">
+          <div className="pf-section-body music-now">
             <TrackName track={nowPlaying} />
           </div>
         </section>
@@ -91,7 +92,7 @@ export function MusicView() {
           ) : (
             <ul className="pf-list music-recent">
               {recent.map((listen, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行は状態を持たない
+                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行の状態は TrackArtwork が曲ごとに作り直す
                 <li key={index} className="music-row">
                   <TrackName track={listen} />
                   <time dateTime={listen.listenedOn} className="music-meta">
@@ -111,11 +112,14 @@ function PendingNote({ hasError }: { hasError: boolean }) {
   return <p className="music-note">{hasError ? "いまは表示できません" : "読み込み中"}</p>;
 }
 
-function TrackName({ track }: { track: { title: string; artist: string } }) {
+function TrackName({ track }: { track: ArtworkTrack }) {
   return (
     <div className="music-track">
-      <span className="music-title">{track.title}</span>
-      <span className="music-artist">{track.artist}</span>
+      <TrackArtwork track={track} />
+      <div className="music-track-text">
+        <span className="music-title">{track.title}</span>
+        <span className="music-artist">{track.artist}</span>
+      </div>
     </div>
   );
 }

@@ -8,8 +8,14 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 1.5rem;
+  gap: 1rem;
   padding-block: 0.75rem;
+}
+
+@media (min-width: 40rem) {
+  .music-row {
+    gap: 1.5rem;
+  }
 }
 
 /* 行の余白が EntryRow の半分なので、見出しを 1 行目にそろえる量も合わせる */
@@ -19,10 +25,89 @@
   }
 }
 
+/* 文字だけをベースライン揃えにし、行末の回数や日付を画像ではなく曲名の 1 行目にそろえる */
 .music-track {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.music-track-text {
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
+}
+
+.music-artwork {
+  --music-artwork-size: 2.75rem;
+
+  position: relative;
+  flex-shrink: 0;
+  align-self: flex-start;
+  inline-size: var(--music-artwork-size);
+  block-size: var(--music-artwork-size);
+  overflow: hidden;
+  border-radius: 0.25rem;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  background-color: oklch(0.88 0.045 var(--music-artwork-hue));
+}
+
+/* 曲名とアーティスト名の 2 行に対して上下中央。長い曲名が折り返しても 1 行目の横に残す */
+.music-row .music-artwork {
+  margin-block-start: 0.3125rem;
+}
+
+.music-now .music-artwork {
+  --music-artwork-size: 4rem;
+}
+
+.music-home-link .music-artwork {
+  --music-artwork-size: 1.5rem;
+
+  align-self: center;
+}
+
+.music-artwork-record,
+.music-artwork-cover {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.music-artwork-cover {
+  object-fit: cover;
+}
+
+.music-artwork-disc {
+  fill: oklch(0.32 0.03 var(--music-artwork-hue));
+}
+
+.music-artwork-groove {
+  fill: none;
+  stroke: oklch(0.45 0.03 var(--music-artwork-hue));
+}
+
+.music-artwork-label {
+  fill: oklch(0.72 0.1 var(--music-artwork-hue));
+}
+
+.dark .music-artwork {
+  background-color: oklch(0.36 0.04 var(--music-artwork-hue));
+}
+
+.dark .music-artwork-disc {
+  fill: oklch(0.18 0.015 var(--music-artwork-hue));
+}
+
+.dark .music-artwork-groove {
+  stroke: oklch(0.3 0.02 var(--music-artwork-hue));
+}
+
+.dark .music-artwork-label {
+  fill: oklch(0.62 0.09 var(--music-artwork-hue));
 }
 
 .music-title {

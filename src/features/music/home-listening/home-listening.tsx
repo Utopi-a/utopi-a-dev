@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useListeningNow } from "@/features/music/listening-summary/use-listening-summary";
+import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 import "@/features/music/music.css";
 
 export function HomeListening() {
@@ -13,6 +14,7 @@ export function HomeListening() {
       {track ? (
         <Link href="/music" prefetch={false} className="music-home-link">
           <span className="music-home-label">{nowPlaying ? "再生中" : "最近聴いた曲"}</span>
+          <TrackArtwork track={track} />
           <span className="music-home-track">
             {track.title} / {track.artist}
           </span>

@@ -28,7 +28,8 @@ function keepPhoneArtwork({ nowPlaying, now }: { nowPlaying: NowPlaying; now: Da
  * 同時に届いても順序が崩れないよう、判定は upsert の条件に含める。
  *
  * phoneArtwork は端末が送った画像。"keep" は保存済みの画像を引き継ぎ、省略すると消す。
- * artworkTrackKey を渡すと、その曲に期限内の画像の検索結果があるかを、往復を増やさず同じ文で調べて返す。
+ * 端末の画像が保存後の行に残ったかと、artworkTrackKey の曲に期限内の画像の検索結果があるかを、
+ * 往復を増やさず同じ文で調べて返す。
  */
 export async function saveNowPlaying({
   nowPlaying,
@@ -58,17 +59,18 @@ export async function saveNowPlaying({
         ? undefined
         : or(isNull(musicNowPlaying.playbackSpeed), lte(musicNowPlaying.expiresAt, now)),
     });
-  if (!artworkTrackKey) {
-    await save;
-    return false;
-  }
-
-  const unexpiredArtwork = db
-    .select({ trackKey: musicArtwork.trackKey })
-    .from(musicArtwork)
-    .where(and(eq(musicArtwork.trackKey, artworkTrackKey), gt(musicArtwork.expiresAt, now)));
+  // 画像の保存先が使えないときのため、曲の指定が無ければ musicArtwork を参照しない
+  const isArtworkCached = artworkTrackKey
+    ? exists(
+        db
+          .select({ trackKey: musicArtwork.trackKey })
+          .from(musicArtwork)
+          .where(and(eq(musicArtwork.trackKey, artworkTrackKey), gt(musicArtwork.expiresAt, now))),
+      )
+    : sql`false`;
   const [saved] = await save.returning({
-    isArtworkCached: sql<boolean>`${exists(unexpiredArtwork)}`,
+    hasPhoneArtwork: sql<boolean>`${isNotNull(musicNowPlaying.artworkId)}`,
+    isArtworkCached: sql<boolean>`${isArtworkCached}`,
   });
-  return saved?.isArtworkCached ?? false;
+  return saved ?? { hasPhoneArtwork: false, isArtworkCached: false };
 }

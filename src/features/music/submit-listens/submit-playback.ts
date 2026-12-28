@@ -23,10 +23,24 @@ const playbackSubmission = z.object({
   artworkJpeg: z.string().nullish().catch(null),
 });
 
-function playbackResponse({ code, error = null }: { code: number; error?: string | null }) {
+function playbackResponse({
+  code,
+  error = null,
+  isArtworkMissing = false,
+}: {
+  code: number;
+  error?: string | null;
+  isArtworkMissing?: boolean;
+}) {
   return Response.json(
     { status: error === null ? "ok" : "error", code, error },
-    { status: code, headers: { "Cache-Control": "no-store" } },
+    {
+      status: code,
+      headers: {
+        "Cache-Control": "no-store",
+        ...(isArtworkMissing && { "X-Music-Artwork": "missing" }),
+      },
+    },
   );
 }
 
@@ -63,9 +77,9 @@ export async function submitPlayback({ request }: { request: Request }) {
     isArtworkLookupEnabled() && !createArtworkUrlFinder()(nowPlaying)
       ? buildListenKeys(nowPlaying).trackKey
       : undefined;
-  let isArtworkCached: boolean;
+  let saved: Awaited<ReturnType<typeof saveNowPlaying>>;
   try {
-    isArtworkCached = await saveNowPlaying({
+    saved = await saveNowPlaying({
       nowPlaying,
       now,
       phoneArtwork,
@@ -80,6 +94,10 @@ export async function submitPlayback({ request }: { request: Request }) {
     console.error("[music] failed to save playback");
     return playbackResponse({ code: 503, error: "Storage unavailable" });
   }
-  if (artworkTrackKey && !isArtworkCached) scheduleArtworkRefresh({ tracks: [nowPlaying] });
-  return playbackResponse({ code: 200 });
+  if (artworkTrackKey && !saved.isArtworkCached) scheduleArtworkRefresh({ tracks: [nowPlaying] });
+  return playbackResponse({
+    code: 200,
+    // 再生状態は保存できているので 200 のまま、画像の送り直しが要ることだけを端末に伝える
+    isArtworkMissing: typeof artworkJpeg === "string" && !saved.hasPhoneArtwork,
+  });
 }

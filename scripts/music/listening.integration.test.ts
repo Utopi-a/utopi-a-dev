@@ -171,6 +171,7 @@ async function sendPlayback({
   return {
     status: response.status,
     cacheControl: response.headers.get("cache-control"),
+    artwork: response.headers.get("x-music-artwork"),
     body: await response.json(),
   };
 }
@@ -385,6 +386,7 @@ describe("端末からの再生状態", () => {
   const SAVED = {
     status: 200,
     cacheControl: "no-store",
+    artwork: null,
     body: { status: "ok", code: 200, error: null },
   };
   const play = (input: Partial<Record<keyof typeof PLAYBACK, unknown>> = {}) =>
@@ -552,12 +554,15 @@ describe("端末が送った画像", () => {
   };
 
   const play = async (input: Record<string, unknown> = {}) => {
-    const result = await sendPlayback({ body: JSON.stringify({ ...PLAYBACK, ...input }) });
+    const { artwork, ...result } = await sendPlayback({
+      body: JSON.stringify({ ...PLAYBACK, ...input }),
+    });
     expect(result).toEqual({
       status: 200,
       cacheControl: "no-store",
       body: { status: "ok", code: 200, error: null },
     });
+    return artwork;
   };
   const playPano = (title: string) =>
     submit({ type: "playing_now", payload: [listen({ title })] });
@@ -630,11 +635,11 @@ describe("端末が送った画像", () => {
   });
 
   it("keep なら、位置と期限を更新しても同じ画像を出し続ける", async () => {
-    await play({ artworkJpeg: await createJpeg() });
+    expect(await play({ artworkJpeg: await createJpeg() })).toBeNull();
     const url = await requireUrl();
     for (const positionMs of [40_000, 150_000]) {
       vi.setSystemTime(Date.now() + 74_999);
-      await play({ positionMs, artworkJpeg: "keep" });
+      expect(await play({ positionMs, artworkJpeg: "keep" })).toBeNull();
       expect((await readMusic("?view=now")).body.nowPlaying).toMatchObject({
         artworkUrl: url,
         expiresInMs: 75_000,
@@ -662,12 +667,20 @@ describe("端末が送った画像", () => {
   ])("%s keep では引き継がず、元の曲に戻っても復活させない", async (_name, input) => {
     await play({ artworkJpeg: await createJpeg() });
     const url = await requireUrl();
-    await play({ ...input, artworkJpeg: "keep" });
+    expect(await play({ ...input, artworkJpeg: "keep" })).toBe("missing");
     expect(await readUrl()).toBeUndefined();
     await expectNotFound(url);
     await expectNoStoredImage();
-    await play({ artworkJpeg: "keep" });
+    expect(await play({ artworkJpeg: "keep" })).toBe("missing");
     expect(await readUrl()).toBeUndefined();
+  });
+
+  it("再生状態の行が消えた後の keep では missing を返し、画像を送り直せば返さない", async () => {
+    await play({ artworkJpeg: await createJpeg() });
+    await sql`truncate music_now_playing`;
+    expect(await play({ artworkJpeg: "keep" })).toBe("missing");
+    expect(await play({ artworkJpeg: await createJpeg() })).toBeNull();
+    await requireUrl();
   });
 
   it("期限切れ・停止・Pano の後の keep では引き継がない", async () => {
@@ -686,7 +699,7 @@ describe("端末が送った画像", () => {
       const url = await requireUrl();
       await interrupt();
       await expectNotFound(url);
-      await play({ artworkJpeg: "keep" });
+      expect(await play({ artworkJpeg: "keep" })).toBe("missing");
       expect(await readUrl()).toBeUndefined();
       await expectNoStoredImage();
     }
@@ -755,7 +768,10 @@ describe("端末が送った画像", () => {
   ])("%s なら前の画像を消し、再生状態は保存する", async (_name, createValue) => {
     await play({ artworkJpeg: await createJpeg() });
     const url = await requireUrl();
-    await play({ positionMs: 50_000, artworkJpeg: await createValue() });
+    const artworkJpeg = await createValue();
+    expect(await play({ positionMs: 50_000, artworkJpeg })).toBe(
+      typeof artworkJpeg === "string" ? "missing" : null,
+    );
     expect((await readMusic("?view=now")).body.nowPlaying).toEqual({
       title: "夜の歌",
       artist: "Example",
@@ -773,7 +789,7 @@ describe("端末が送った画像", () => {
     );
     await play({ artworkJpeg: await createJpeg() });
     await requireUrl();
-    await play();
+    expect(await play()).toBeNull();
     expect(await readUrl()).toBe("https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg");
   });
 
@@ -808,7 +824,7 @@ describe("端末が送った画像", () => {
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe("no-store");
       const body = JSON.stringify({ ...PLAYBACK, artworkJpeg });
-      expect((await sendPlayback({ body })).status).toBe(503);
+      expect(await sendPlayback({ body })).toMatchObject({ status: 503, artwork: null });
     } finally {
       await sql`alter table music_now_playing_unavailable rename to music_now_playing`;
     }

@@ -194,6 +194,7 @@ async function sendPlayback({
     }),
   );
   expect(response.status).toBe(200);
+  return response.headers.get("x-music-artwork");
 }
 
 /** Drizzle が DB へ送る SQL を、実行は止めずに数える。 */
@@ -275,14 +276,25 @@ it("端末の画像があっても検索は続けて履歴に使い、画像は�
   expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
 });
 
+it("検索結果の画像があっても、端末の画像が残らなければ、SQL を増やさず missing を返す", async () => {
+  await sendPlayback();
+  await runScheduled();
+  const queries = spyOnQueries();
+  expect(await sendPlayback({ artworkJpeg: "keep" })).toBe("missing");
+  expect(queries).toHaveBeenCalledTimes(1);
+  expect(scheduled).toHaveLength(0);
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
+});
+
 it("画像の保存先だけが使えなくても、端末の画像と再生状態を保存し、keep で引き継ぐ", async () => {
   const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } })
     .jpeg()
     .toBuffer();
   await sql`alter table music_artwork rename to music_artwork_unavailable`;
   try {
-    await sendPlayback({ artworkJpeg: jpeg.toString("base64") });
-    await sendPlayback({ positionMs: 30_000, artworkJpeg: "keep" });
+    expect(await sendPlayback({ artworkJpeg: "keep" })).toBe("missing");
+    expect(await sendPlayback({ artworkJpeg: jpeg.toString("base64") })).toBeNull();
+    expect(await sendPlayback({ positionMs: 30_000, artworkJpeg: "keep" })).toBeNull();
   } finally {
     await sql`alter table music_artwork_unavailable rename to music_artwork`;
   }

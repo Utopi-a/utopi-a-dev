@@ -13,11 +13,12 @@ export function HomeListening() {
     <div className="music-home">
       {track ? (
         <Link href="/music" prefetch={false} className="music-home-link">
-          <span className="music-home-label">{nowPlaying ? "再生中" : "最近聴いた曲"}</span>
+          <span className="music-home-label">{nowPlaying ? "直近の再生" : "最近聴いた曲"}</span>
           <TrackArtwork track={track} />
           <span className="music-home-track">
             {track.title} / {track.artist}
           </span>
+          {track.cover !== undefined ? <span className="music-cover">カバー</span> : null}
         </Link>
       ) : null}
     </div>

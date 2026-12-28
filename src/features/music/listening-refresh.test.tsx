@@ -19,6 +19,7 @@ function summary(overrides: Partial<ListeningNow & ListeningRanking> = {}): Resp
     nowPlaying: null,
     recent: [],
     topTracks: [],
+    topWorks: [],
     topArtists: [],
     ...overrides,
   });
@@ -59,9 +60,40 @@ it("更新に失敗し続けても、期限が過ぎた再生中は消える", a
   respond = () => new Response(null, { status: 503 });
 
   await act(() => vi.advanceTimersByTimeAsync(35_000));
-  expect(screen.getByText("再生中")).toBeInTheDocument();
+  expect(screen.getByText("直近の再生")).toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(6_000));
-  expect(screen.queryByText("再生中")).not.toBeInTheDocument();
+  expect(screen.queryByText("直近の再生")).not.toBeInTheDocument();
+  expect(screen.queryByText("夜の歌 / Example")).not.toBeInTheDocument();
+});
+
+it("再生開始しか分からないので、ホームでも音楽ページでも再生中とは言い切らない", async () => {
+  respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
+  const { container } = await renderFresh(
+    <>
+      <HomeListening />
+      <MusicView />
+    </>,
+  );
+  expect(screen.getByRole("link")).toHaveTextContent("直近の再生夜の歌 / Example");
+  const section = screen.getByRole("heading", { name: "直近の再生" }).closest("section");
+  expect(section).toHaveTextContent("夜の歌Example");
+  expect(container).not.toHaveTextContent("再生中");
+});
+
+it("停止が届いたら、期限を待たずに次の取得で消える", async () => {
+  respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
+  await renderFresh(
+    <>
+      <HomeListening />
+      <MusicView />
+    </>,
+  );
+  expect(screen.getAllByText("直近の再生")).toHaveLength(2);
+
+  respond = () => summary();
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(screen.queryByText("直近の再生")).not.toBeInTheDocument();
+  expect(screen.queryByText(/夜の歌/)).not.toBeInTheDocument();
 });
 
 it("取得できないとき、ホームには何も出さない", async () => {
@@ -107,7 +139,7 @@ it("ホームのジャケットが読み込めなくても曲とリンクは残�
   expect(container.querySelector("img")).toHaveAttribute("src", "/covers/morning.jpg");
 });
 
-it("再生中がなければ、最近聴いた曲のジャケットをホームに出す", async () => {
+it("直近の再生がなければ、最近聴いた曲のジャケットをホームに出す", async () => {
   respond = () => summary({ recent: [{ ...covered, listenedOn: "2026-12-28" }] });
   const { container } = await renderFresh(<HomeListening />);
   expect(screen.getByText("最近聴いた曲")).toBeInTheDocument();
@@ -120,6 +152,7 @@ it("音楽ページでは、曲の行だけにジャケットを付ける", asyn
       nowPlaying: { ...covered, expiresInMs: 180_000 },
       recent: [{ ...nextCovered, listenedOn: "2026-12-28" }],
       topTracks: [{ ...covered, count: 3 }],
+      topWorks: [{ ...covered, count: 3, recordingCount: 1 }],
       topArtists: [{ artist: "Example", count: 4 }],
     });
   const { container } = await renderFresh(<MusicView />);
@@ -136,6 +169,7 @@ it("公開停止を検知したら開いているホームと音楽ページか�
       nowPlaying: { ...covered, expiresInMs: 180_000 },
       recent: [{ ...nextCovered, listenedOn: "2026-12-28" }],
       topTracks: [{ ...covered, count: 3 }],
+      topWorks: [{ ...covered, count: 3, recordingCount: 1 }],
       topArtists: [{ artist: "Example", count: 4 }],
     });
   const { container } = await renderFresh(
@@ -153,4 +187,87 @@ it("公開停止を検知したら開いているホームと音楽ページか�
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(container).not.toHaveTextContent(/夜の歌|朝の歌|Example|3回|4回/);
   expect(container.querySelector("img")).toBeNull();
+});
+
+it("楽曲別に切り替えると、合算した回数と音源数を出し、アーティストの順位は残す", async () => {
+  const cover = { originalTitle: "夜の歌", originalArtist: "Original" };
+  const coverTrack = { title: "夜の歌", artist: "Singer", cover };
+  respond = () =>
+    summary({
+      topTracks: [
+        { ...track, artist: "Original", count: 3 },
+        { ...coverTrack, count: 2 },
+      ],
+      topWorks: [
+        { ...coverTrack, count: 5, recordingCount: 2 },
+        { title: "朝の歌", artist: "Example", count: 1, recordingCount: 1 },
+      ],
+      topArtists: [{ artist: "Original", count: 9 }],
+    });
+  await renderFresh(<MusicView />);
+
+  const byRecording = screen.getByRole("button", { name: "音源別" });
+  const byWork = screen.getByRole("button", { name: "楽曲別" });
+  expect(byRecording).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("3回")).toBeInTheDocument();
+  expect(screen.getByText("2回")).toBeInTheDocument();
+  expect(screen.queryByText(/\d音源/)).not.toBeInTheDocument();
+
+  fireEvent.click(byWork);
+  expect(byWork).toHaveAttribute("aria-pressed", "true");
+  expect(byRecording).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByText("3回")).not.toBeInTheDocument();
+  expect(screen.getByText("5回").closest("li")).toHaveTextContent(
+    "夜の歌 カバーSinger原曲 Original5回2音源",
+  );
+  expect(screen.getByText("1回").closest("li")).toHaveTextContent("朝の歌Example1回");
+  expect(screen.queryByText("1音源")).not.toBeInTheDocument();
+  expect(screen.getByText("9回")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "30日" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByRole("button", { name: "楽曲別" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("カバーは歌った人と原曲を分けて示し、原曲が不明なら推測で補わない", async () => {
+  const verified = {
+    title: "Night Song",
+    artist: "Singer",
+    cover: { originalTitle: "夜の歌", originalArtist: "Original" },
+  };
+  const unverified = { title: "朝の歌", artist: "Singer", cover: null };
+  respond = () =>
+    summary({
+      nowPlaying: { ...verified, expiresInMs: 180_000 },
+      recent: [
+        { ...unverified, listenedOn: "2026-12-28" },
+        { ...track, listenedOn: "2026-12-27" },
+      ],
+      topTracks: [{ ...verified, count: 3 }],
+    });
+  await renderFresh(<MusicView />);
+
+  expect(screen.getAllByText("原曲 夜の歌 / Original")).toHaveLength(2);
+  expect(screen.getByText("2026/12/28").closest("li")).toHaveTextContent(
+    /^朝の歌 カバーSinger2026\/12\/28$/,
+  );
+  expect(screen.getByText("2026/12/27").closest("li")).toHaveTextContent(
+    /^夜の歌Example2026\/12\/27$/,
+  );
+});
+
+it("ホームではカバーとだけ示し、通常の曲には付けない", async () => {
+  const cover = { originalTitle: "夜の歌", originalArtist: "Original" };
+  respond = () => summary({ nowPlaying: { ...track, cover, expiresInMs: 180_000 } });
+  await renderFresh(<HomeListening />);
+  expect(screen.getByRole("link")).toHaveTextContent("夜の歌 / Exampleカバー");
+  expect(screen.queryByText(/Original/)).not.toBeInTheDocument();
+
+  respond = () => summary({ nowPlaying: { ...track, cover: null, expiresInMs: 180_000 } });
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(screen.getByText("カバー")).toBeInTheDocument();
+
+  respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(screen.queryByText("カバー")).not.toBeInTheDocument();
 });

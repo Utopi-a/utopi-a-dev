@@ -6,7 +6,13 @@ export const listeningPeriods = [
 
 export type ListeningPeriod = (typeof listeningPeriods)[number]["id"];
 
-export type Track = { title: string; artist: string; artworkUrl?: string | null };
+export type Track = {
+  title: string;
+  artist: string;
+  artworkUrl?: string | null;
+  /** 無ければ通常の曲か不明、null は曲名からカバーとだけ分かり原曲は不明 */
+  cover?: { originalTitle: string; originalArtist: string } | null;
+};
 
 /*
  * 誰でも読める応答の形。再生アプリ・端末・正確な時刻は生活の様子が分かるので、ここに足さない
@@ -21,5 +27,7 @@ export type ListeningNow = {
 
 export type ListeningRanking = {
   topTracks: (Track & { count: number })[];
+  /** 原曲とカバーを合わせた順位。曲の情報は、期間内で最後に聴いた録音のもの */
+  topWorks: (Track & { count: number; recordingCount: number })[];
   topArtists: { artist: string; count: number }[];
 };

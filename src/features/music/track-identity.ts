@@ -15,7 +15,7 @@ const VIDEO_LABELS = new Set([
 const SPACED_SEPARATOR = /\s+[/／|｜–—-](?=\s)/g;
 const VISIBLE_CHARACTER = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
-function normalizeName(name: string) {
+export function normalizeName(name: string) {
   return name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 

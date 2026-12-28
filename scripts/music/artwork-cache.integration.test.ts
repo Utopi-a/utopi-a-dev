@@ -1,0 +1,363 @@
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import postgres from "postgres";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { buildListenKeys } from "@/features/music/track-identity";
+
+const { scheduled } = vi.hoisted(() => ({ scheduled: [] as (() => Promise<void>)[] }));
+// after は Next.js のリクエストの外では使えないので、応答後の処理をテストから動かす
+vi.mock("next/server", () => ({
+  after: (task: () => Promise<void>) => {
+    scheduled.push(task);
+  },
+}));
+
+const TOKEN = "integration-token";
+const NOW = new Date("2026-12-28T03:00:00Z");
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const COVER_URL =
+  "https://cdn-images.dzcdn.net/images/cover/0123456789abcdef0123456789abcdef/250x250-000000-80-0-0.jpg";
+const RELEASE_MBID = "11111111-1111-4111-8111-111111111111";
+
+const databaseName = `music_artwork_${crypto.randomUUID().replaceAll("-", "")}`;
+let admin: ReturnType<typeof postgres> | undefined;
+let sql: ReturnType<typeof postgres>;
+let databaseCreated = false;
+let getDb: typeof import("@/db").getDb | undefined;
+let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
+let getMusic: typeof import("@/app/api/music/route").GET;
+let refreshArtwork: typeof import("@/features/music/artwork-cache").refreshArtwork;
+const fetchStub = vi.fn<typeof fetch>();
+const searchDeezer = vi.fn<(query: string) => Response | Promise<Response>>();
+
+function deezerFound(query: string) {
+  const song = {
+    id: 1,
+    title: query.replace(/ Example$/, ""),
+    duration: 180,
+    artist: { id: 10, name: "Example" },
+    album: { title: "Album", cover_medium: COVER_URL },
+  };
+  return Response.json({ total: 1, data: [song] });
+}
+
+function deezerMissed() {
+  return Response.json({ total: 0, data: [] });
+}
+
+async function respondAsProvider(input: Parameters<typeof fetch>[0]) {
+  const { host, pathname, searchParams } = new URL(String(input));
+  if (host === "api.deezer.com" && pathname === "/search") {
+    return searchDeezer(searchParams.get("q") ?? "");
+  }
+  if (host === "snapshot.search.nicovideo.jp") return Response.json({ data: [] });
+  throw new Error(`unexpected request to ${host}`);
+}
+
+beforeAll(async () => {
+  const databaseUrl = process.env.E2E_DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error("E2E_DATABASE_URL must point to a local PostgreSQL instance");
+  }
+  const target = new URL(databaseUrl);
+  if (
+    !["postgres:", "postgresql:"].includes(target.protocol) ||
+    !["127.0.0.1", "localhost"].includes(target.hostname) ||
+    target.search !== ""
+  ) {
+    throw new Error("Integration tests only allow PostgreSQL on 127.0.0.1 or localhost");
+  }
+
+  admin = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+  await admin`create database ${admin(databaseName)}`;
+  databaseCreated = true;
+  target.pathname = `/${databaseName}`;
+  sql = postgres(target.toString(), { max: 1, onnotice: () => {} });
+
+  const migrationDirectory = path.resolve(import.meta.dirname, "../../drizzle");
+  const migrations = (await readdir(migrationDirectory))
+    .filter((name) => /^\d+_music_.*\.sql$/.test(name))
+    .sort();
+  for (const migration of migrations) {
+    const source = await readFile(path.join(migrationDirectory, migration), "utf8");
+    for (const statement of source.split("--> statement-breakpoint")) {
+      await sql.unsafe(statement);
+    }
+  }
+
+  vi.stubEnv("DATABASE_URL", target.toString());
+  ({ getDb } = await import("@/db"));
+  ({ POST: submitListens } = await import("@/app/api/music/1/submit-listens/route"));
+  ({ GET: getMusic } = await import("@/app/api/music/route"));
+  ({ refreshArtwork } = await import("@/features/music/artwork-cache"));
+});
+
+afterAll(async () => {
+  try {
+    if (getDb) await getDb().$client.end({ timeout: 5 });
+    if (sql) await sql.end({ timeout: 5 });
+    if (admin && databaseCreated) await admin`drop database ${admin(databaseName)}`;
+  } finally {
+    if (admin) await admin.end({ timeout: 5 });
+    vi.unstubAllEnvs();
+  }
+});
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  vi.stubEnv("MUSIC_TOKEN", TOKEN);
+  vi.stubEnv("MUSIC_PUBLIC", "true");
+  vi.stubEnv("MUSIC_ARTWORK_LOOKUP", "true");
+  vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
+  vi.stubEnv("YOUTUBE_API_KEY", "");
+  fetchStub.mockReset().mockImplementation(respondAsProvider);
+  vi.stubGlobal("fetch", fetchStub);
+  searchDeezer.mockReset().mockImplementation(deezerFound);
+  scheduled.length = 0;
+  await sql`truncate music_listen, music_now_playing, music_track_work, music_artwork`;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+type ListenInput = { at?: string; title?: string; info?: Record<string, unknown> };
+
+function listen({ at, title = "夜の歌", info }: ListenInput = {}) {
+  return {
+    ...(at ? { listened_at: Date.parse(at) / 1000 } : {}),
+    track_metadata: {
+      artist_name: "Example",
+      track_name: title,
+      release_name: "Private Album",
+      additional_info: info ?? null,
+    },
+  };
+}
+
+async function submit({
+  type,
+  payload,
+  token = TOKEN,
+}: {
+  type: string;
+  payload: unknown;
+  token?: string;
+}) {
+  const response = await submitListens(
+    new Request("http://localhost/api/music/1/submit-listens", {
+      method: "POST",
+      headers: { Authorization: `token ${token}` },
+      body: JSON.stringify({ listen_type: type, payload }),
+    }),
+  );
+  return response.status;
+}
+
+async function runScheduled() {
+  for (const task of scheduled.splice(0)) await task();
+}
+
+async function play(input?: ListenInput) {
+  expect(await submit({ type: "playing_now", payload: [listen(input)] })).toBe(200);
+  await runScheduled();
+}
+
+async function readMusic() {
+  return (await getMusic(new Request("http://localhost/api/music?period=all"))).json();
+}
+
+function track(title: string) {
+  return { title, artist: "Example", durationMs: null, releaseMbid: null };
+}
+
+it("保存と応答の後に検索し、見つけた画像をすべての曲の表示に出す", async () => {
+  const title = "[MV] 夜の歌 / Example";
+  const info = { duration_ms: 180_000, media_player: "Private Player" };
+  expect(
+    await submit({
+      type: "single",
+      payload: [listen({ at: "2026-12-28T02:00:00Z", title, info })],
+    }),
+  ).toBe(200);
+  expect((await readMusic()).recent[0]).not.toHaveProperty("artworkUrl");
+  expect(fetchStub).not.toHaveBeenCalled();
+
+  await runScheduled();
+  await play({ title, info });
+  expect(searchDeezer.mock.calls).toEqual([["夜の歌 Example"]]);
+  const body = await readMusic();
+  for (const shown of [body.nowPlaying, body.recent[0], body.topTracks[0], body.topWorks[0]]) {
+    expect(shown.artworkUrl).toBe(COVER_URL);
+  }
+  expect(fetchStub).toHaveBeenCalledTimes(1);
+});
+
+it("どの検索先にも、アルバム名・再生アプリ・曲の長さ・トークンを送らない", async () => {
+  searchDeezer.mockImplementation(deezerMissed);
+  await play({ info: { duration_ms: 180_000, media_player: "Private Player" } });
+  const requests = fetchStub.mock.calls.map(([url, init]) => ({
+    url: decodeURIComponent(String(url)),
+    headers: init?.headers,
+    body: init?.body,
+  }));
+  expect(requests.map(({ url }) => new URL(url).host)).toEqual([
+    "api.deezer.com",
+    "snapshot.search.nicovideo.jp",
+  ]);
+  expect(JSON.stringify(requests)).not.toMatch(/Private|180|integration-token/);
+});
+
+it("手で指定した画像、リリースの画像、検索した画像の順に優先する", async () => {
+  await play();
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
+
+  await play({ info: { release_mbid: RELEASE_MBID } });
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(
+    `https://coverartarchive.org/release/${RELEASE_MBID}/front-250`,
+  );
+
+  vi.stubEnv(
+    "MUSIC_YOUTUBE_COVERS",
+    JSON.stringify([{ artist: "Example", title: "夜の歌", videoId: "AAAAAAAAAAA" }]),
+  );
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(
+    "https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg",
+  );
+});
+
+it("画像が指定済みの曲は検索しない", async () => {
+  vi.stubEnv(
+    "MUSIC_YOUTUBE_COVERS",
+    JSON.stringify([{ artist: "Example", title: "夜の歌", videoId: "AAAAAAAAAAA" }]),
+  );
+  await play();
+  await play({ title: "朝の歌", info: { release_mbid: RELEASE_MBID } });
+  expect(fetchStub).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["MUSIC_PUBLIC", "false"],
+  ["MUSIC_ARTWORK_LOOKUP", "false"],
+  ["MUSIC_ARTWORK_LOOKUP", ""],
+])("%s が %j なら、受信でも一括処理でも検索しない", async (name, value) => {
+  vi.stubEnv(name, value);
+  await play();
+  expect(await refreshArtwork({ tracks: [track("夜の歌")] })).toEqual({
+    found: 0,
+    missed: 0,
+    failed: 0,
+  });
+  expect(fetchStub).not.toHaveBeenCalled();
+});
+
+it("認証・検証・保存のどれかに失敗した受信では検索しない", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  expect(await submit({ type: "playing_now", payload: [listen()], token: "wrong" })).toBe(401);
+  expect(await submit({ type: "playing_now", payload: [listen({ title: "" })] })).toBe(400);
+  await sql`alter table music_now_playing rename to music_now_playing_hidden`;
+  try {
+    expect(await submit({ type: "playing_now", payload: [listen()] })).toBe(503);
+  } finally {
+    await sql`alter table music_now_playing_hidden rename to music_now_playing`;
+  }
+  await runScheduled();
+  expect(fetchStub).not.toHaveBeenCalled();
+});
+
+it("import では重複を除いて 1 回に 3 曲まで検索し、続けて呼ぶと残りへ進む", async () => {
+  const titles = ["曲1", "曲1", "曲2", "曲3", "曲4", "曲5"];
+  const payload = titles.map((title, index) =>
+    listen({ at: `2026-12-28T0${index % 3}:0${index}:00Z`, title }),
+  );
+  expect(await submit({ type: "import", payload })).toBe(200);
+  await runScheduled();
+  expect(searchDeezer).toHaveBeenCalledTimes(3);
+
+  const tracks = titles.map(track);
+  expect(await refreshArtwork({ tracks })).toEqual({ found: 2, missed: 0, failed: 0 });
+  expect(await refreshArtwork({ tracks })).toEqual({ found: 0, missed: 0, failed: 0 });
+  expect(searchDeezer.mock.calls.map(([query]) => query).sort()).toEqual([
+    "曲1 Example",
+    "曲2 Example",
+    "曲3 Example",
+    "曲4 Example",
+    "曲5 Example",
+  ]);
+});
+
+it("同じ曲を同時に処理しても、検索は 1 回だけにする", async () => {
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => refreshArtwork({ tracks: [track("夜の歌")] })),
+  );
+  expect(searchDeezer).toHaveBeenCalledTimes(1);
+  expect(results.reduce((total, { found }) => total + found, 0)).toBe(1);
+});
+
+it.each([
+  ["見つかった画像", deezerFound, 30 * DAY],
+  ["見つからない結果", deezerMissed, 12 * HOUR],
+  ["検索の失敗", () => new Response("夜の歌", { status: 503 }), 10 * MINUTE],
+])("%s は期限まで検索し直さず、過ぎたら検索し直す", async (_name, respond, keepMs) => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  searchDeezer.mockImplementation(respond);
+  const track = { info: { duration_ms: 180_000 } };
+  await play(track);
+  vi.setSystemTime(NOW.getTime() + keepMs - 1);
+  await play(track);
+  expect(searchDeezer).toHaveBeenCalledTimes(1);
+
+  vi.setSystemTime(NOW.getTime() + keepMs);
+  expect(await submit({ type: "playing_now", payload: [listen(track)] })).toBe(200);
+  expect((await readMusic()).nowPlaying).not.toHaveProperty("artworkUrl");
+  await runScheduled();
+  expect(searchDeezer).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(log.mock.calls)).not.toContain("夜の歌");
+});
+
+it("止まった検索は 2 分後に引き継ぎ、遅れて届いた古い結果で上書きしない", async () => {
+  let finishFirst: (response: Response) => void = () => {};
+  searchDeezer.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishFirst = resolve;
+    }),
+  );
+  const first = refreshArtwork({ tracks: [track("夜の歌")] });
+  await vi.waitFor(() => expect(searchDeezer).toHaveBeenCalledTimes(1));
+
+  // waitFor は偽の時計も進めるので、NOW からではなく現在の時刻から数える
+  vi.setSystemTime(Date.now() + 2 * MINUTE);
+  await play();
+  finishFirst(deezerMissed());
+  await first;
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
+});
+
+it("画像の保存先が使えなくても受信は成功し、曲名をログに出さない", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await sql`alter table music_artwork rename to music_artwork_hidden`;
+  try {
+    await play();
+  } finally {
+    await sql`alter table music_artwork_hidden rename to music_artwork`;
+  }
+  expect((await readMusic()).nowPlaying.title).toBe("夜の歌");
+  expect(log).toHaveBeenCalled();
+  expect(JSON.stringify(log.mock.calls)).not.toContain("夜の歌");
+});
+
+it("保存する行は曲のハッシュと画像と期限だけにする", async () => {
+  await play();
+  const rows = await sql`select * from music_artwork`;
+  expect([...rows]).toEqual([
+    {
+      track_key: buildListenKeys({ title: "夜の歌", artist: "Example" }).trackKey,
+      url: COVER_URL,
+      expires_at: new Date(NOW.getTime() + 30 * DAY),
+    },
+  ]);
+});

@@ -1,6 +1,6 @@
 # 音楽の再生記録
 
-Android の [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) などから再生中の曲と再生履歴を受け取り、ホームの 1 行と `/music` に表示します。受信 API は ListenBrainz の送信 API のうち、必要な 2 本だけに対応しています。
+Android の [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) などから再生中の曲と再生履歴を受け取り、ホームの 1 行と `/music` に表示します。受信 API は ListenBrainz 互換の認証と送信に加え、停止通知に対応しています。
 
 ## 環境変数
 
@@ -10,6 +10,8 @@ Android の [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler) な�
 | `MUSIC_TOKEN` | 送信元を確かめる秘密の値。空ならすべての受信を 503 で拒否する。`openssl rand -hex 32` などで作る（空白は使えない） |
 | `MUSIC_PUBLIC` | `true` のときだけ公開する。それ以外では `/music` と `GET /api/music` が 404 になり、ホームにも出ない |
 | `MUSIC_YOUTUBE_COVERS` | 任意。曲ごとに使う YouTube のサムネイル。書き方は「曲の画像」を参照 |
+| `MUSIC_ARTWORK_LOOKUP` | `MUSIC_PUBLIC` と両方が `true` のときだけ、受信した曲の画像を外部で検索する |
+| `YOUTUBE_API_KEY` | 任意。YouTube Data API v3 の検索に使うサーバー専用キー |
 
 受信と公開は独立しています。`MUSIC_PUBLIC` を切ったまま、記録だけを先に溜められます。
 
@@ -61,14 +63,35 @@ E2E_DATABASE_URL=postgres://music@127.0.0.1:55443/postgres pnpm test:music-serve
 
 ## Pano Scrobbler の設定
 
-アカウントの追加で「ListenBrainz（カスタム）」にあたる項目を選び、次を入れます。
+「サービス」で「ListenBrainz系のインスタンス」を選び、次を入れます。
 
 - API の URL: `https://<サイトのドメイン>/api/music/`（末尾の `/` まで。アプリが `1/submit-listens` を続けて付ける）
 - トークン: `MUSIC_TOKEN` の値
 
-Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweramp と YouTube Music Morphe だけを選びます。実機での送信は未確認です。
+Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweramp と YouTube Music Morphe だけを選びます。「再生中の状態情報を送信する」をオンにします。
 
 [Pano の送信処理](https://github.com/kawaiiDango/pano-scrobbler/blob/a7b9f5da145da319ea39b3ef0dceaaf77af194c1/composeApp/src/commonMain/kotlin/com/arn/scrobble/api/listenbrainz/ListenBrainz.kt#L80-L119)によると、Google Play 版は再生元のアプリ名を送信しません。曲とアーティストの順位は集計できますが、その記録からアプリ別の内訳は復元できません。
+
+## 停止・一時停止を反映する設定
+
+[Pano の再生通知](https://github.com/kawaiiDango/pano-scrobbler/blob/a7b9f5da145da319ea39b3ef0dceaaf77af194c1/composeApp/src/commonMain/kotlin/com/arn/scrobble/media/ScrobbleQueue.kt#L91-L126)は、再生が始まったことを知らせます。停止や一時停止の通知はないため、画面には「直近の再生」と表示します。追加設定なしでは、曲の長さを目安に表示を終了します。
+
+停止後にこの表示を消すには、Android の [Automate](https://llamalab.com/automate/) で次のフローを作ります。Pano の設定はそのまま使います。
+
+1. **Flow beginning** から [Media playing](https://llamalab.com/automate/doc/block/media_playing.html) につなぎ、**Proceed** を **When changed** にします。端末で求められたら通知へのアクセスを許可します。
+2. **YES** は同じ **Media playing** に戻します。**NO** は停止か一時停止です。曲の切り替えで一瞬停止する場合に備え、**Delay** で 2 秒待ち、もう一つの **Media playing** で **Immediately** を選んで再確認します。
+3. 再確認の **YES** は最初の **Media playing** に戻します。**NO** を [HTTP request](https://llamalab.com/automate/doc/block/http_request.html) につなぎます。下表の設定で送信したら、最初の **Media playing** に戻して待ちます。
+
+| HTTP request の項目 | 設定値 |
+| --- | --- |
+| Request URL | `https://www.utopi-a.dev/api/music/1/stop` |
+| Request method | `POST` |
+| Request headers（式） | `{"Authorization": "token ここをMUSIC_TOKENの値に置き換える"}` |
+| Request content body | 空欄 |
+
+トークンを入れたフローは共有しないでください。端末が通信できないときやフローが止まっているときは、表示期限が来るまで残ります。停止通知で消えるのは「直近の再生」だけです。ホームには確定した最後の記録が「最近聴いた曲」として残ります。
+
+停止通知は、その時点で表示中の 1 曲に作用します。別の端末から同時に再生する場合や、通知が遅れて届いた場合は、別の曲を消すことがあります。一時停止から再開しても Pano が再通知しない場合は、次の再生通知まで表示は戻りません。
 
 ## 受信の決まり
 
@@ -91,14 +114,61 @@ DB には送られてきた曲名をそのまま残し、表示と集計では�
 - 先頭の `[MV]`・`【MV】`・`[Official Music Video]` などの動画の表示
 - 末尾の ` / アーティスト名`。区切りは前後に空白のある `/`・`|`・`-`・ダッシュで、アーティスト名が完全に一致するときだけ外す
 
-「(Live)」「Remix」「cover」「feat.」は残します。外すと曲名が空になる場合も、そのまま残します。整形の規則を変えたときは、保存済みの `track_key` も計算し直す必要があります。
+「(Live)」「Remix」「cover」「feat.」は残します。外すと曲名が空になる場合も、そのまま残します。整形の規則を変えたときは、保存済みの `track_key` と、`music_track_work` の `track_key`・`work_key` も計算し直す必要があります。
+
+## 原曲への結び付け
+
+カバーや別表記の録音を原曲に結び付けると、再生回数を原曲ごとに合算できます。対応は、運用者が確かめたものだけを `music_track_work` に登録します。登録用の HTTP API は無く、外部サービスでの自動検索もしません。
+
+登録には、標準入力から JSON の配列（1〜1000 件）を読むスクリプトを使います。接続先は環境変数 `DATABASE_URL` で渡します。次の内容を、リポジトリの外に `links.json` として保存します。
+
+```json
+[
+  {
+    "title": "試しの曲 (cover)",
+    "artist": "試しの歌い手",
+    "originalTitle": "試しの曲",
+    "originalArtist": "試しのアーティスト",
+    "isCover": true
+  }
+]
+```
+
+```bash
+# 確認だけ。DB には書き込まない
+pnpm dlx tsx scripts/music/link-work.ts < /path/to/links.json
+# 登録する
+pnpm dlx tsx scripts/music/link-work.ts --apply < /path/to/links.json
+```
+
+- `title` と `artist` には、送信元が送ってきた曲名とアーティスト名を書く。「受信の決まり」と「曲名の整形」の規則でそろえた値が両方とも一致する録音だけが対象になり、似た名前は対象にならない
+- 原曲そのものの登録は要らない。登録しなくても原曲の回数に入る
+- 原曲と同じ録音が別の表記で届くときは、`isCover` を `false` にして登録する
+- 原曲に指定した曲を、さらに別の原曲へ結び付けることはできない
+- 同じ内容は何度実行しても 1 件のまま変わらない。登録済みの内容と違うもの、入力内で矛盾するもの、不正なものが 1 件でもあれば、全件を登録しない
+
+登録を直すときは、`music_track_work` の該当行を `track_key` で確かめて直接消し、登録し直します。`track_key` は、未登録なら確認時の出力に、登録済みの内容と違うときはエラーに出ます。登録しても取り消しても `music_listen` の再生記録は書き換えず、過去の記録も含めて現在の対応で集計します。
+
+登録していない録音は、曲名に `[Cover]` などの表記があっても、それぞれ別の曲として数えます。曲名の表記から分かるのはカバーであることだけで、原曲は推測しません。
+
+`GET /api/music` では、次の 2 つの項目で確認できます。
+
+- `cover`: 曲に付く省略可能な項目。登録済みのカバーなら `{ originalTitle, originalArtist }`、曲名にカバーの表記があるだけなら `null`。どちらでもなければ項目自体が無い
+- `topWorks`: 原曲ごとの順位。各項目は、その原曲で最後に聴いた録音の曲情報に、合算した回数 `count` と、聴いた録音の種類数 `recordingCount` を加えたもの
+
+録音ごとの順位 `topTracks` は、`cover` が付くほかは変わりません。
 
 ## 曲の画像
 
-次の順に探し、どちらも無ければ画像の URL を返しません。受信時も表示時も、サーバーから外部へは問い合わせません。
+次の優先順で画像を選びます。見つからないときや画像の読み込みに失敗したときは、曲ごとに色の違うレコード柄を表示します。
 
 1. `MUSIC_YOUTUBE_COVERS` で指定した YouTube のサムネイル
 2. 送信元が付けた `additional_info.release_mbid`（MusicBrainz のリリース ID）に対応する Cover Art Archive の画像
+3. 外部検索で見つけて `music_artwork` に保存した画像の URL
+
+検索を有効にすると、受信成功の応答を返した後で、画像のない曲を一度に最大 3 曲まで調べます。表示のたびに外部で検索することはありません。曲名やアーティスト名を検索先に送り、再生時間は候補の照合に使います。再生した日時、端末情報、Pano のトークンは送りません。
+
+Deezer でアルバム画像を探し、見つからない場合はニコニコの動画検索と投稿者情報を照合します。キーがあれば YouTube も検索します。検索結果は 30 日、該当なしは 12 時間、通信障害は 10 分間保存します。期限後はその曲を次に受信したときに再検索します。
 
 `MUSIC_YOUTUBE_COVERS` は JSON の配列です。アーティスト名と整形後の曲名が一致する曲に使います。`videoId` は 11 文字の動画 ID だけを受け付け、不正な項目は無視します。
 
@@ -110,13 +180,13 @@ UUID でない `release_mbid` は捨て、再生記録は保存します。送�
 
 ## 公開する範囲
 
-`GET /api/music` は曲名、アーティスト名、聴いた日付（日本時間）、回数、再生中の表示期限までの残り時間、曲の画像の URL だけを返します。Cover Art Archive の URL はリリース ID を含むので、どのアルバムかが分かります。再生アプリ、アルバム名、曲の長さ、正確な時刻は受け取った場合だけ DB に保存し、公開しません。ただし、画面や API を見続けている人には、再生中の曲が変わったおおよその時刻が分かります。
+`GET /api/music` は曲名、アーティスト名、聴いた日付（日本時間）、回数、再生中の表示期限までの残り時間、曲の画像の URL、登録した原曲の曲名とアーティスト名、原曲ごとの録音の種類数だけを返します。登録した原曲の情報は、その録音の記録とともに公開されるので、公開してよい内容だけを登録します。Cover Art Archive の URL はリリース ID を含むので、どのアルバムかが分かります。再生アプリ、アルバム名、曲の長さ、正確な時刻は受け取った場合だけ DB に保存し、公開しません。ただし、画面や API を見続けている人には、再生中の曲が変わったおおよその時刻が分かります。
 
 `GET /api/music?view=now` は再生中と最近の記録だけを返し、集計をしません。画面は表示中のタブからこれを 5 秒ごと、順位を 60 秒ごとに取得します。再生中の期限が延びて見えないよう CDN には残さないので、見ている人の数だけ DB への問い合わせが増えます。
 
 ## 制約
 
-- 停止や一時停止は送られてこない。再生中は、曲の長さが過ぎるまで残る（長さが不明なら 10 分。最短 30 秒、最長 2 時間）
+- Pano 単独では停止や一時停止は送られてこない。「直近の再生」は曲の長さが過ぎるまで残る（長さが不明なら 10 分。最短 30 秒、最長 2 時間）
 - 回数は「アプリが聴いたと判定した回数」で、実際に聴いた時間ではない
 - 同じ再生を 2 つのアプリが違う時刻で送ると、2 回と数える
 - Pano Scrobbler の履歴表示・お気に入り・削除・統計に使う API には対応しない。`recording_msid` は常に `null` を返す

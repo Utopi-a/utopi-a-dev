@@ -14,6 +14,19 @@ const nextConfig: NextConfig = {
       "@better-auth/kysely-adapter": "./stubs/empty-kysely-adapter.mjs",
     },
   },
+  images: {
+    // 曲のサムネイルだけを配信元から取得する。転送先で許可範囲の外へ出ないよう、リダイレクトは追わない
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "nicovideo.cdn.nimg.jp",
+        port: "",
+        pathname: "/thumbnails/**",
+        search: "",
+      },
+    ],
+    maximumRedirects: 0,
+  },
   async headers() {
     return buildSecurityHeaderRoutes();
   },

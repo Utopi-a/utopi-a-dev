@@ -148,6 +148,20 @@
       "when": 1798470015131,
       "tag": "0020_music_release_mbid",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798471108581,
+      "tag": "0021_music_track_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798471541263,
+      "tag": "0022_music_artwork",
+      "breakpoints": true
     }
   ]
 }

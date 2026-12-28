@@ -34,7 +34,7 @@ export function useListeningNow() {
     refreshInterval: NOW_REFRESH_MS,
   });
 
-  // 次の取得が失敗しても「再生中」が残り続けないよう、期限が来たら手元だけで消す
+  // 停止は通知されるとは限らず、次の取得も失敗しうるので、期限が来たら手元だけで消す
   const [clearedAt, setClearedAt] = useState(0);
   const clearsAt = data?.nowPlaying?.clearsAt;
   useEffect(() => {

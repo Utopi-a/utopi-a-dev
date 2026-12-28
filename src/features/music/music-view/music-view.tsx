@@ -12,6 +12,7 @@ import {
   usePlaybackPosition,
 } from "@/features/music/listening-summary/use-listening-summary";
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
+import { TrackLink } from "@/features/music/track-link/track-link";
 import "@/features/music/music.css";
 
 const songRankings = [
@@ -204,7 +205,9 @@ function TrackName({
       <TrackArtwork track={track} isCurrent={isCurrent} />
       <div className="music-track-text">
         <span>
-          <span className="music-title">{track.title}</span>
+          <TrackLink track={track}>
+            <span className="music-title">{track.title}</span>
+          </TrackLink>
           {track.cover !== undefined ? (
             <>
               {" "}

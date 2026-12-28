@@ -40,7 +40,7 @@ export function MusicView() {
 
       {nowPlaying ? (
         <section className="pf-section">
-          <h2 className="site-heading">再生中</h2>
+          <h2 className="site-heading">直近の再生</h2>
           <div className="pf-section-body music-now">
             <TrackName track={nowPlaying} />
           </div>

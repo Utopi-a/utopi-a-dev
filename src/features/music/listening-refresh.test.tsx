@@ -60,9 +60,40 @@ it("更新に失敗し続けても、期限が過ぎた再生中は消える", a
   respond = () => new Response(null, { status: 503 });
 
   await act(() => vi.advanceTimersByTimeAsync(35_000));
-  expect(screen.getByText("再生中")).toBeInTheDocument();
+  expect(screen.getByText("直近の再生")).toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(6_000));
-  expect(screen.queryByText("再生中")).not.toBeInTheDocument();
+  expect(screen.queryByText("直近の再生")).not.toBeInTheDocument();
+  expect(screen.queryByText("夜の歌 / Example")).not.toBeInTheDocument();
+});
+
+it("再生開始しか分からないので、ホームでも音楽ページでも再生中とは言い切らない", async () => {
+  respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
+  const { container } = await renderFresh(
+    <>
+      <HomeListening />
+      <MusicView />
+    </>,
+  );
+  expect(screen.getByRole("link")).toHaveTextContent("直近の再生夜の歌 / Example");
+  const section = screen.getByRole("heading", { name: "直近の再生" }).closest("section");
+  expect(section).toHaveTextContent("夜の歌Example");
+  expect(container).not.toHaveTextContent("再生中");
+});
+
+it("停止が届いたら、期限を待たずに次の取得で消える", async () => {
+  respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
+  await renderFresh(
+    <>
+      <HomeListening />
+      <MusicView />
+    </>,
+  );
+  expect(screen.getAllByText("直近の再生")).toHaveLength(2);
+
+  respond = () => summary();
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(screen.queryByText("直近の再生")).not.toBeInTheDocument();
+  expect(screen.queryByText(/夜の歌/)).not.toBeInTheDocument();
 });
 
 it("取得できないとき、ホームには何も出さない", async () => {
@@ -108,7 +139,7 @@ it("ホームのジャケットが読み込めなくても曲とリンクは残�
   expect(container.querySelector("img")).toHaveAttribute("src", "/covers/morning.jpg");
 });
 
-it("再生中がなければ、最近聴いた曲のジャケットをホームに出す", async () => {
+it("直近の再生がなければ、最近聴いた曲のジャケットをホームに出す", async () => {
   respond = () => summary({ recent: [{ ...covered, listenedOn: "2026-12-28" }] });
   const { container } = await renderFresh(<HomeListening />);
   expect(screen.getByText("最近聴いた曲")).toBeInTheDocument();

@@ -12,6 +12,7 @@ let databaseCreated = false;
 let getDb: typeof import("@/db").getDb | undefined;
 let validateToken: typeof import("@/app/api/music/1/validate-token/route").GET;
 let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
+let stopPlaying: typeof import("@/app/api/music/1/stop/route").POST;
 let getMusic: typeof import("@/app/api/music/route").GET;
 
 // 日本時間 2026-12-28 12:00
@@ -53,6 +54,7 @@ beforeAll(async () => {
   ({ getDb } = await import("@/db"));
   ({ GET: validateToken } = await import("@/app/api/music/1/validate-token/route"));
   ({ POST: submitListens } = await import("@/app/api/music/1/submit-listens/route"));
+  ({ POST: stopPlaying } = await import("@/app/api/music/1/stop/route"));
   ({ GET: getMusic } = await import("@/app/api/music/route"));
 });
 
@@ -117,6 +119,26 @@ async function submit({
     }),
   );
   return { status: response.status, body: await response.json() };
+}
+
+async function stop({
+  authorization = `token ${TOKEN}`,
+  query = "",
+}: {
+  authorization?: string | null;
+  query?: string;
+} = {}) {
+  const response = await stopPlaying(
+    new Request(`http://localhost/api/music/1/stop${query}`, {
+      method: "POST",
+      headers: authorization ? { Authorization: authorization } : {},
+    }),
+  );
+  return {
+    status: response.status,
+    cacheControl: response.headers.get("cache-control"),
+    body: await response.json(),
+  };
 }
 
 async function readMusic(query = "") {
@@ -322,6 +344,75 @@ describe("再生中", () => {
     expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "朝の歌" });
     const rows = await sql`select title, album from music_now_playing`;
     expect([...rows]).toEqual([{ title: "朝の歌", album: null }]);
+  });
+});
+
+describe("停止の通知", () => {
+  const STOPPED = {
+    status: 200,
+    cacheControl: "no-store",
+    body: { status: "ok", code: 200, error: null },
+  };
+
+  it("今の曲だけを消し、履歴と回数は変えない。繰り返しても同じ結果で、次の曲は表示できる", async () => {
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    const before = (await readMusic()).body;
+    await submit({ type: "playing_now", payload: [listen()] });
+    expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "夜の歌" });
+
+    expect(await stop()).toEqual(STOPPED);
+    expect((await readMusic()).body).toEqual(before);
+    expect(await stop()).toEqual(STOPPED);
+    expect((await readMusic()).body).toEqual(before);
+
+    await submit({ type: "playing_now", payload: [listen({ title: "朝の歌" })] });
+    expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "朝の歌" });
+  });
+
+  it.each([
+    [null, ""],
+    ["token wrong", ""],
+    [null, `?token=${TOKEN}`],
+  ])("認証 %s、クエリ %j では 401 で拒否し、今の曲を残す", async (authorization, query) => {
+    await submit({ type: "playing_now", payload: [listen()] });
+    const result = await stop({ authorization, query });
+    expect(result).toMatchObject({ status: 401, cacheControl: "no-store" });
+    expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "夜の歌" });
+  });
+
+  it("公開 API が 404 の間も停止を受け付け、再公開後に古い曲を出さない", async () => {
+    await submit({ type: "playing_now", payload: [listen()] });
+    vi.stubEnv("MUSIC_PUBLIC", "false");
+    expect(await stop()).toEqual(STOPPED);
+    expect((await readMusic()).status).toBe(404);
+
+    vi.stubEnv("MUSIC_PUBLIC", "true");
+    expect((await readMusic()).body.nowPlaying).toBeNull();
+  });
+
+  it("サーバーのトークンが未設定なら 503 で拒否し、今の曲を残す", async () => {
+    await submit({ type: "playing_now", payload: [listen()] });
+    vi.stubEnv("MUSIC_TOKEN", "");
+    expect(await stop()).toMatchObject({ status: 503, cacheControl: "no-store" });
+    expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "夜の歌" });
+  });
+
+  it("DB を使えないときは 503 を返し、曲名もトークンもログに出さない", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await submit({ type: "playing_now", payload: [listen()] });
+    await sql`alter table music_now_playing rename to music_now_playing_unavailable`;
+    try {
+      expect(await stop()).toMatchObject({
+        status: 503,
+        cacheControl: "no-store",
+        body: { status: "error", code: 503 },
+      });
+    } finally {
+      await sql`alter table music_now_playing_unavailable rename to music_now_playing`;
+    }
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/夜の歌|integration-token/);
+    expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "夜の歌" });
   });
 });
 

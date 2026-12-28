@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildListenKeys } from "@/features/music/track-identity";
 
@@ -15,6 +16,7 @@ let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
 let stopPlaying: typeof import("@/app/api/music/1/stop/route").POST;
 let submitPlayback: typeof import("@/app/api/music/1/playback/route").POST;
 let getMusic: typeof import("@/app/api/music/route").GET;
+let getArtwork: typeof import("@/app/api/music/artwork/[id]/route").GET;
 
 // 日本時間 2026-12-28 12:00
 const NOW = new Date("2026-12-28T03:00:00Z");
@@ -58,6 +60,7 @@ beforeAll(async () => {
   ({ POST: stopPlaying } = await import("@/app/api/music/1/stop/route"));
   ({ POST: submitPlayback } = await import("@/app/api/music/1/playback/route"));
   ({ GET: getMusic } = await import("@/app/api/music/route"));
+  ({ GET: getArtwork } = await import("@/app/api/music/artwork/[id]/route"));
 });
 
 afterAll(async () => {
@@ -532,6 +535,285 @@ describe("端末からの再生状態", () => {
     }
     expect(log).toHaveBeenCalled();
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/夜の歌|integration-token/);
+  });
+});
+
+describe("端末が送った画像", () => {
+  type ImageInput = { width?: number; height?: number; color?: string };
+  const createImage = ({ width = 192, height = 192, color = "red" }: ImageInput = {}) =>
+    sharp({ create: { width, height, channels: 3, background: color } });
+  const createJpeg = async (input?: ImageInput) =>
+    (await createImage(input).jpeg().toBuffer()).toString("base64");
+  /** 末尾に 0 を足しても JPEG として読めるので、大きさだけを境界に合わせられる */
+  const createSizedJpeg = async (bytes: number) => {
+    const sized = Buffer.alloc(bytes);
+    (await createImage().jpeg().toBuffer()).copy(sized);
+    return sized.toString("base64");
+  };
+
+  const play = async (input: Record<string, unknown> = {}) => {
+    const result = await sendPlayback({ body: JSON.stringify({ ...PLAYBACK, ...input }) });
+    expect(result).toEqual({
+      status: 200,
+      cacheControl: "no-store",
+      body: { status: "ok", code: 200, error: null },
+    });
+  };
+  const playPano = (title: string) =>
+    submit({ type: "playing_now", payload: [listen({ title })] });
+  const readUrl = async (): Promise<string | undefined> =>
+    (await readMusic("?view=now")).body.nowPlaying?.artworkUrl;
+  const requireUrl = async () => {
+    const url = await readUrl();
+    expect(url).toMatch(/^\/api\/music\/artwork\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    return url as string;
+  };
+  const fetchArtwork = (url: string) =>
+    getArtwork(new Request(`http://localhost${url}`), {
+      params: Promise.resolve({ id: url.slice("/api/music/artwork/".length) }),
+    });
+  const expectNotFound = async (url: string) => {
+    const response = await fetchArtwork(url);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  };
+  const expectNoStoredImage = async () => {
+    const rows = await sql`select artwork_id, artwork_jpeg from music_now_playing`;
+    expect([...rows]).toEqual([{ artwork_id: null, artwork_jpeg: null }]);
+  };
+
+  it("再生中の曲だけに URL を出し、JPEG を保存させずに返す", async () => {
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    const artworkJpeg = await createJpeg({ width: 192, height: 96 });
+    await play({ artworkJpeg });
+    const url = await requireUrl();
+
+    const { body } = await readMusic();
+    expect(body.nowPlaying.artworkUrl).toBe(url);
+    for (const [track] of [body.recent, body.topTracks, body.topWorks]) {
+      expect(track.title).toBe("夜の歌");
+      expect(track).not.toHaveProperty("artworkUrl");
+    }
+    expect(JSON.stringify(body)).not.toContain("/9j/");
+
+    const response = await fetchArtwork(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/jpeg");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const { format, width, height } = await sharp(await response.arrayBuffer()).metadata();
+    expect({ format, width, height }).toEqual({ format: "jpeg", width: 192, height: 96 });
+  });
+
+  it("向きを画素に反映し、位置情報などのメタデータを残さない", async () => {
+    const source = await createImage({ width: 100, height: 50 })
+      .withExif({ IFD0: { Copyright: "private-owner" }, IFD3: { GPSLatitudeRef: "N" } })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    expect((await sharp(source).metadata()).exif).toBeDefined();
+    await play({ artworkJpeg: source.toString("base64") });
+
+    const image = Buffer.from(await (await fetchArtwork(await requireUrl())).arrayBuffer());
+    const metadata = await sharp(image).metadata();
+    expect(metadata).toMatchObject({ width: 50, height: 100 });
+    for (const key of ["exif", "icc", "xmp", "iptc", "orientation"] as const) {
+      expect(metadata[key]).toBeUndefined();
+    }
+    expect(image.includes("private-owner")).toBe(false);
+  });
+
+  it("8192 バイトの画像と最長の曲名は、合わせて 16 KiB に収まる", async () => {
+    const name = "あ".repeat(500);
+    await play({ title: name, artist: name, artworkJpeg: await createSizedJpeg(8192) });
+    expect((await fetchArtwork(await requireUrl())).status).toBe(200);
+  });
+
+  it("keep なら、位置と期限を更新しても同じ画像を出し続ける", async () => {
+    await play({ artworkJpeg: await createJpeg() });
+    const url = await requireUrl();
+    for (const positionMs of [40_000, 150_000]) {
+      vi.setSystemTime(Date.now() + 74_999);
+      await play({ positionMs, artworkJpeg: "keep" });
+      expect((await readMusic("?view=now")).body.nowPlaying).toMatchObject({
+        artworkUrl: url,
+        expiresInMs: 75_000,
+        playback: { positionMs },
+      });
+    }
+    expect((await fetchArtwork(url)).status).toBe(200);
+  });
+
+  it("新しい画像には新しい URL を付け、前の URL は 404 にする", async () => {
+    await play({ artworkJpeg: await createJpeg({ color: "red" }) });
+    const first = await requireUrl();
+    await play({ artworkJpeg: await createJpeg({ color: "blue" }) });
+    const second = await requireUrl();
+    expect(second).not.toBe(first);
+    await expectNotFound(first);
+    const { dominant } = await sharp(await (await fetchArtwork(second)).arrayBuffer()).stats();
+    expect(dominant.b).toBeGreaterThan(dominant.r);
+  });
+
+  it.each([
+    ["曲名が違う", { title: "朝の歌" }],
+    ["曲名の表記だけが違う", { title: "[MV] 夜の歌" }],
+    ["アーティストが違う", { artist: "example" }],
+  ])("%s keep では引き継がず、元の曲に戻っても復活させない", async (_name, input) => {
+    await play({ artworkJpeg: await createJpeg() });
+    const url = await requireUrl();
+    await play({ ...input, artworkJpeg: "keep" });
+    expect(await readUrl()).toBeUndefined();
+    await expectNotFound(url);
+    await expectNoStoredImage();
+    await play({ artworkJpeg: "keep" });
+    expect(await readUrl()).toBeUndefined();
+  });
+
+  it("期限切れ・停止・Pano の後の keep では引き継がない", async () => {
+    const interruptions = [
+      () => vi.setSystemTime(Date.now() + 75_000),
+      () => stop(),
+      async () => {
+        vi.setSystemTime(Date.now() + 75_000);
+        await playPano(PLAYBACK.title);
+        expect(await readUrl()).toBeUndefined();
+        await expectNoStoredImage();
+      },
+    ];
+    for (const interrupt of interruptions) {
+      await play({ artworkJpeg: await createJpeg() });
+      const url = await requireUrl();
+      await interrupt();
+      await expectNotFound(url);
+      await play({ artworkJpeg: "keep" });
+      expect(await readUrl()).toBeUndefined();
+      await expectNoStoredImage();
+    }
+  });
+
+  it("期限内に届いた Pano の再生中では消さない", async () => {
+    await play({ artworkJpeg: await createJpeg() });
+    const url = await requireUrl();
+    await playPano("朝の歌");
+    expect(await readUrl()).toBe(url);
+    expect((await fetchArtwork(url)).status).toBe(200);
+  });
+
+  it("前の曲の keep と次の曲の画像が同時に届いても、別の曲の画像を出さない", async () => {
+    for (let round = 0; round < 10; round += 1) {
+      await play({ artworkJpeg: await createJpeg({ color: "red" }) });
+      const previousUrl = await requireUrl();
+      const artworkJpeg = await createJpeg({ color: "blue" });
+      await Promise.all([
+        play({ artworkJpeg: "keep" }),
+        play({ title: "朝の歌", artworkJpeg }),
+        play({ artworkJpeg: "keep" }),
+      ]);
+      const { title, artworkUrl } = (await readMusic("?view=now")).body.nowPlaying;
+      if (title === "朝の歌") {
+        const image = await (await fetchArtwork(artworkUrl)).arrayBuffer();
+        const { dominant } = await sharp(image).stats();
+        expect(dominant.b).toBeGreaterThan(dominant.r);
+      } else {
+        // 次の曲を挟んだ後の keep には、引き継ぐ画像が無い
+        expect(artworkUrl).toBeUndefined();
+      }
+      await expectNotFound(previousUrl);
+    }
+  });
+
+  it.each<[string, () => unknown]>([
+    ["項目の欠落", () => undefined],
+    ["null", () => null],
+    ["空文字", () => ""],
+    ["文字列でない値", () => ({ data: 1 })],
+    ["大文字の KEEP", () => "KEEP"],
+    ["Base64 でない文字列", () => "これは画像ではない"],
+    ["data URL", async () => `data:image/jpeg;base64,${await createJpeg()}`],
+    ["改行を含む Base64", async () => (await createJpeg()).replace(/^(.{76})/, "$1\n")],
+    ["パディングの無い Base64", async () => (await createSizedJpeg(4096)).replace(/=+$/, "")],
+    ["URL 用の Base64", async () => (await createJpeg()).replaceAll("/", "_")],
+    ["8193 バイト", () => createSizedJpeg(8193)],
+    ["幅 193 px", () => createJpeg({ width: 193, height: 10 })],
+    ["高さ 193 px", () => createJpeg({ width: 10, height: 193 })],
+    ["幅も高さも 193 px", () => createJpeg({ width: 193, height: 193 })],
+    ["先頭だけが JPEG", () => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString("base64")],
+    [
+      "途中で切れた JPEG",
+      async () => Buffer.from(await createJpeg(), "base64").subarray(0, -40).toString("base64"),
+    ],
+    ["PNG", async () => (await createImage().png().toBuffer()).toString("base64")],
+    ["WebP", async () => (await createImage().webp().toBuffer()).toString("base64")],
+    [
+      "SVG",
+      () =>
+        Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>').toString(
+          "base64",
+        ),
+    ],
+  ])("%s なら前の画像を消し、再生状態は保存する", async (_name, createValue) => {
+    await play({ artworkJpeg: await createJpeg() });
+    const url = await requireUrl();
+    await play({ positionMs: 50_000, artworkJpeg: await createValue() });
+    expect((await readMusic("?view=now")).body.nowPlaying).toEqual({
+      title: "夜の歌",
+      artist: "Example",
+      expiresInMs: 75_000,
+      playback: { positionMs: 50_000, durationMs: 180_000, speed: 1 },
+    });
+    await expectNotFound(url);
+    await expectNoStoredImage();
+  });
+
+  it("手で指定した画像より優先し、画像が無くなれば指定した画像に戻す", async () => {
+    vi.stubEnv(
+      "MUSIC_YOUTUBE_COVERS",
+      JSON.stringify([{ artist: "Example", title: "夜の歌", videoId: "AAAAAAAAAAA" }]),
+    );
+    await play({ artworkJpeg: await createJpeg() });
+    await requireUrl();
+    await play();
+    expect(await readUrl()).toBe("https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg");
+  });
+
+  it("画像の取得は、非公開・不正な ID・知らない ID なら 404 にする", async () => {
+    await play({ artworkJpeg: await createJpeg() });
+    const url = await requireUrl();
+    await expectNotFound("/api/music/artwork/current");
+    await expectNotFound(`/api/music/artwork/${crypto.randomUUID()}`);
+    vi.stubEnv("MUSIC_PUBLIC", "false");
+    await expectNotFound(url);
+    vi.stubEnv("MUSIC_PUBLIC", "true");
+    expect((await fetchArtwork(url)).status).toBe(200);
+  });
+
+  it("今の曲の取得では、SQL を増やさず画像の中身も DB から読まない", async () => {
+    if (!getDb) throw new Error("DB is not ready");
+    await play({ artworkJpeg: await createJpeg() });
+    const spy = vi.spyOn(getDb().$client, "unsafe");
+    await readMusic("?view=now");
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(2);
+    for (const [query] of spy.mock.calls) expect(query).not.toContain("artwork_jpeg");
+  });
+
+  it("DB を使えないときは画像の取得も受信も 503 を返し、画像も曲名もログに出さない", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const artworkJpeg = await createJpeg();
+    await play({ artworkJpeg });
+    const url = await requireUrl();
+    await sql`alter table music_now_playing rename to music_now_playing_unavailable`;
+    try {
+      const response = await fetchArtwork(url);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const body = JSON.stringify({ ...PLAYBACK, artworkJpeg });
+      expect((await sendPlayback({ body })).status).toBe(503);
+    } finally {
+      await sql`alter table music_now_playing_unavailable rename to music_now_playing`;
+    }
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/夜の歌|\/9j\//);
   });
 });
 

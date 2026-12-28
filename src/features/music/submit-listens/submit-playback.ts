@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isArtworkLookupEnabled } from "@/features/music/artwork-cache";
 import { LIVE_PLAYBACK_TTL_MS } from "@/features/music/live-playback";
 import { findMusicAuthorizationError } from "@/features/music/submit-listens/authorize-music-request";
+import { createPhoneArtwork } from "@/features/music/submit-listens/create-phone-artwork";
 import { milliseconds, requiredText } from "@/features/music/submit-listens/listen-submission";
 import { readLimitedJson } from "@/features/music/submit-listens/read-limited-json";
 import { saveNowPlaying } from "@/features/music/submit-listens/save-now-playing";
@@ -18,6 +19,8 @@ const playbackSubmission = z.object({
   durationMs: milliseconds.nullable().transform((value) => value || null),
   positionMs: milliseconds.nullable(),
   speed: z.number().min(0.1).max(8),
+  // 画像は飾りなので、形が違っても再生状態は受け取る
+  artworkJpeg: z.string().nullish().catch(null),
 });
 
 function playbackResponse({ code, error = null }: { code: number; error?: string | null }) {
@@ -39,7 +42,7 @@ export async function submitPlayback({ request }: { request: Request }) {
     return playbackResponse({ code: 400, error: "Invalid playback payload" });
 
   const now = new Date();
-  const { speed, ...track } = submission.data;
+  const { speed, artworkJpeg, ...track } = submission.data;
   const nowPlaying = {
     ...track,
     playbackSpeed: speed,
@@ -49,16 +52,28 @@ export async function submitPlayback({ request }: { request: Request }) {
     releaseMbid: null,
     expiresAt: new Date(now.getTime() + LIVE_PLAYBACK_TTL_MS),
   };
+  const phoneArtwork =
+    artworkJpeg === "keep"
+      ? artworkJpeg
+      : artworkJpeg
+        ? await createPhoneArtwork({ base64: artworkJpeg })
+        : null;
+  // 端末の画像は履歴や順位に使わないので、画像の有無によらず検索する
   const artworkTrackKey =
     isArtworkLookupEnabled() && !createArtworkUrlFinder()(nowPlaying)
       ? buildListenKeys(nowPlaying).trackKey
       : undefined;
   let isArtworkCached: boolean;
   try {
-    isArtworkCached = await saveNowPlaying({ nowPlaying, now, artworkTrackKey }).catch((error) => {
+    isArtworkCached = await saveNowPlaying({
+      nowPlaying,
+      now,
+      phoneArtwork,
+      artworkTrackKey,
+    }).catch((error) => {
       if (!artworkTrackKey) throw error;
       // 画像の保存先だけが使えないときも、再生状態は保存する
-      return saveNowPlaying({ nowPlaying, now });
+      return saveNowPlaying({ nowPlaying, now, phoneArtwork });
     });
   } catch {
     // Drizzle のエラーは曲名を含む SQL の引数を持つので、中身はログに出さない

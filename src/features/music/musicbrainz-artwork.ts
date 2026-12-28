@@ -21,7 +21,8 @@ const ALTERNATE_VERSIONS = [
   /\b(?:re)?mix(?:es|ed)?\b|リミックス|ミックス/,
   /\bcover(?:s|ed)?\b|\bkaraoke\b|(?<!ス)カバー|カヴァー|歌ってみた|カラオケ|オルゴール/,
   /\binst(?:rumental)?\b|\boff vocal\b|\bacoustic\b|インスト|アコースティック/,
-  /\bdemo\b|\bedit\b|\bcut\b|\bsize\b|\bver(?:sion)?\b|\balternat(?:e|ive)\b|\btake\b|デモ|サイズ|バージョン|ヴァージョン/,
+  // take・size・cut は「Take Five」のような普通の作品名にも使われるので、別版を表す言い回しに限る
+  /\bdemo\b|\bedit\b|\bver(?:sion)?\b|\balternat(?:e|ive)\b|デモ|サイズ|バージョン|ヴァージョン|\btake (?:#|no\. ?)?\d+\b|\b(?:first|early|alt\.?|another) take\b|\b(?:tv|anime|movie|game|radio|short|half|full)[ -]size\b|\b(?:director(?:s|['’]s|s['’])|radio|tv|movie|single|album|extended|vocal)[ -]cut\b/,
 ];
 
 const searchResponse = z.object({
@@ -111,8 +112,11 @@ async function searchRecordings({ title, artist }: ArtworkInput) {
 
 function isAlternateVersion({ track, labels }: { track: ArtworkInput; labels: string[] }) {
   const requested = normalizeName(track.title);
-  const found = normalizeName(labels.join(" "));
-  return ALTERNATE_VERSIONS.some((marker) => marker.test(found) && !marker.test(requested));
+  // つなげて調べると、作品名「First Love」と種別「Live」が「Love Live」に見えてしまう
+  const found = labels.map(normalizeName);
+  return ALTERNATE_VERSIONS.some(
+    (marker) => !marker.test(requested) && found.some((label) => marker.test(label)),
+  );
 }
 
 function isSameRecording({ track, recording }: { track: ArtworkInput; recording: Recording }) {

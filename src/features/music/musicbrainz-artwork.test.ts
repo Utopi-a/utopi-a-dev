@@ -193,6 +193,52 @@ describe("lookupMusicBrainzArtwork", () => {
     expect(await lookup(TRACK)).toBe(coverUrl(SINGLE_ID));
   });
 
+  it("作品名が Love で終わっていても、種別が Live の作品は採用しない", async () => {
+    const live = buildRelease({ title: "First Love", type: "Album", secondaryTypes: ["Live"] });
+    respond({ recordings: [buildRecording({ releases: [live] })] });
+
+    expect(await lookup(TRACK)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    "Take Five",
+    "Take On Me",
+    "One Size Fits All",
+    "Cut to the Feeling",
+    "The Final Cut",
+  ])("一般的な作品名「%s」を別版とみなさない", async (title) => {
+    respond({ recordings: [buildRecording({ releases: [buildRelease({ title })] })] });
+
+    expect(await lookup(TRACK)).toBe(coverUrl(SINGLE_ID));
+  });
+
+  it.each([
+    "Take 2",
+    "From THE FIRST TAKE",
+    "TV Size",
+    "TV-size",
+    "Director's Cut",
+    "Director’s Cut",
+    "Radio Cut",
+  ])("作品名か録音の補足が別版を表す「%s」なら採用しない", async (label) => {
+    const release = buildRelease({ title: `${TRACK.title} (${label})` });
+    for (const overrides of [{ releases: [release] }, { disambiguation: label }]) {
+      respond({ recordings: [buildRecording(overrides)] });
+      const result = lookup(TRACK);
+      await vi.runAllTimersAsync();
+      expect(await result).toBeNull();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("曲名が TV サイズなら、同じ種類の別の表記も採用する", async () => {
+    const title = `${TRACK.title} (TV Size)`;
+    respond({ recordings: [buildRecording({ title, disambiguation: "TV edit" })] });
+
+    expect(await lookup({ ...TRACK, title })).toBe(coverUrl(SINGLE_ID));
+  });
+
   it("曲名自体が別版を表すなら、同じ種類の録音を採用する", async () => {
     const title = `${TRACK.title} (Live)`;
     respond({ recordings: [buildRecording({ title, disambiguation: "live", releases: [LIVE] })] });

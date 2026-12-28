@@ -9,6 +9,7 @@ final class Settings {
 
     private static final String TOKEN = "token";
     private static final String MODE = "mode";
+    private static final String HISTORY = "history";
 
     private final SharedPreferences preferences;
 
@@ -22,6 +23,19 @@ final class Settings {
 
     Mode mode() {
         return Mode.valueOf(preferences.getString(MODE, Mode.OFF.name()));
+    }
+
+    boolean historyEnabled() {
+        return preferences.getBoolean(HISTORY, false);
+    }
+
+    void enableHistory() {
+        preferences.edit().putBoolean(HISTORY, true).apply();
+    }
+
+    /** 直後にプロセスが終わってもオンに戻らないよう、書き終えるまで待つ。書けなければ false。 */
+    boolean disableHistory() {
+        return preferences.edit().putBoolean(HISTORY, false).commit();
     }
 
     void turnOn(String token) {

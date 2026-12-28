@@ -8,8 +8,7 @@ import {
 } from "@/features/music/listening-summary/listening-summary";
 import {
   type LivePlayback,
-  useListeningNow,
-  useListeningRanking,
+  useMusicListening,
   usePlaybackPosition,
 } from "@/features/music/listening-summary/use-listening-summary";
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
@@ -27,10 +26,10 @@ type SongRow = Track & { count: number; recordingCount?: number };
 export function MusicView() {
   const [period, setPeriod] = useState<ListeningPeriod>("7d");
   const [songRanking, setSongRanking] = useState<SongRanking>("topTracks");
-  const { nowPlaying, recent, isPrivate, hasError: hasNowError } = useListeningNow();
-  const { ranking, hasError: hasRankingError } = useListeningRanking({ period });
+  const { nowPlaying, recent, ranking, isPrivate, hasNowError, hasRankingError } =
+    useMusicListening({ period });
 
-  if (isPrivate || ranking === null) return null;
+  if (isPrivate) return null;
 
   const songs: SongRow[] = ranking?.[songRanking] ?? [];
 

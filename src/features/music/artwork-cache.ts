@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNotNull, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { musicArtwork } from "@/db/schema/music";
 import { lookupArtwork } from "@/features/music/artwork-lookup";
@@ -24,27 +24,6 @@ type ArtworkTrack = {
 /** 曲名を外部へ送るのは、公開中で、検索も明示的に有効にしたときだけ。 */
 export function isArtworkLookupEnabled() {
   return isMusicPublic() && process.env.MUSIC_ARTWORK_LOOKUP === "true";
-}
-
-export async function findCachedArtworkUrls({
-  trackKeys,
-  now,
-}: {
-  trackKeys: string[];
-  now: Date;
-}) {
-  if (trackKeys.length === 0) return new Map<string, string | null>();
-  const rows = await db
-    .select({ trackKey: musicArtwork.trackKey, url: musicArtwork.url })
-    .from(musicArtwork)
-    .where(
-      and(
-        inArray(musicArtwork.trackKey, trackKeys),
-        isNotNull(musicArtwork.url),
-        gt(musicArtwork.expiresAt, now),
-      ),
-    );
-  return new Map(rows.map(({ trackKey, url }) => [trackKey, url]));
 }
 
 async function findLookupCandidates({ tracks }: { tracks: ArtworkTrack[] }) {

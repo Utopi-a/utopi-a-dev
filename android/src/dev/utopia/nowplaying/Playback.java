@@ -11,12 +11,12 @@ final class Playback {
     private static final long MAX_MILLISECONDS = Integer.MAX_VALUE;
     private static final long SEEK_THRESHOLD_MS = 2_000;
 
-    private final String title;
-    private final String artist;
-    private final Long durationMs;
+    final String title;
+    final String artist;
+    final Long durationMs;
     private final Long positionMs;
     private final long updatedAt;
-    private final double speed;
+    final double speed;
 
     private Playback(
             String title, String artist, Long durationMs, Long positionMs, long updatedAt, double speed) {
@@ -90,7 +90,7 @@ final class Playback {
                 + "}";
     }
 
-    private static String quote(String value) {
+    static String quote(String value) {
         StringBuilder json = new StringBuilder("\"");
         for (char c : value.toCharArray()) {
             if (c == '"' || c == '\\') json.append('\\').append(c);

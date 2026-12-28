@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 対象アプリの再生状態を見張って送る。状態の読み取りも通信も 1 本のスレッドで順に行う。
+ * 対象アプリの再生状態を見張って送る。状態の読み取りも再生状態の通信も 1 本のスレッドで順に行う。
  * サービスの終了後に停止を送り切れるよう、サービスではなくプロセスに持たせる。
  */
 final class PlaybackMonitor {
@@ -35,6 +35,7 @@ final class PlaybackMonitor {
     private final Settings settings;
     private final MusicApi api = new MusicApi();
     private final PlaybackReporter reporter = new PlaybackReporter();
+    private final ListenHistory history;
     private final MediaSessionManager sessions;
     private final NotificationManager notifications;
     private final ComponentName listener;
@@ -85,10 +86,37 @@ final class PlaybackMonitor {
         HandlerThread thread = new HandlerThread("playback-monitor");
         thread.start();
         worker = new Handler(thread.getLooper());
+        history =
+                new ListenHistory(
+                        context,
+                        settings,
+                        api,
+                        worker,
+                        this::notifyStatus,
+                        token -> worker.post(() -> rejectToken(token)));
+        worker.post(history::resume);
     }
 
     PlaybackReporter.Delivery delivery() {
         return delivery;
+    }
+
+    ListenConsent.State historyState() {
+        return history.state();
+    }
+
+    int pendingListens() {
+        return history.pending();
+    }
+
+    ListenHistory.Problem historyProblem() {
+        return history.problem();
+    }
+
+    /** オフにすると、未送信の記録も消す。消し終えるまではオンにできない。 */
+    void setHistoryEnabled(boolean enabled) {
+        if (!enabled) history.disable();
+        else if (history.enable()) worker.post(this::refresh);
     }
 
     void setStatusListener(Runnable listener) {
@@ -145,6 +173,7 @@ final class PlaybackMonitor {
         if (status == MusicApi.OK) {
             settings.turnOn(token);
             worker.post(this::syncSessions);
+            worker.post(history::resume);
         }
         notifyStatus();
     }
@@ -184,8 +213,28 @@ final class PlaybackMonitor {
     }
 
     private void refresh() {
-        reporter.observe(findPlaying(), SystemClock.elapsedRealtime());
+        observe(SystemClock.elapsedRealtime());
         schedule();
+    }
+
+    private void observe(long now) {
+        MediaController controller = null;
+        Playback playback = null;
+        // 停止の操作より前に予約された送信が、操作の後に曲を送らないようにする。
+        if (settings.mode() == Settings.Mode.ON) {
+            for (MediaController candidate : controllers) {
+                playback = readPlaying(candidate);
+                if (playback == null) continue;
+                controller = candidate;
+                break;
+            }
+        }
+        reporter.observe(playback, now);
+        history.observe(
+                playback,
+                controller == null ? null : controller.getPackageName(),
+                now,
+                System.currentTimeMillis());
     }
 
     private void schedule() {
@@ -209,7 +258,7 @@ final class PlaybackMonitor {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
-        reporter.observe(findPlaying(), now);
+        observe(now);
         if (now >= reporter.nextAttemptAt()) send(now);
         schedule();
     }
@@ -222,33 +271,29 @@ final class PlaybackMonitor {
                         ? api.sendStop(token)
                         : api.sendPlayback(token, playback.toJson(now));
         reporter.finishAttempt(status == MusicApi.OK);
-        if (status == MusicApi.UNAUTHORIZED) {
-            reporter.forget();
-            // 応答を待つ間に、別のトークンで共有が始まっていることがある。
-            if (settings.mode() == Settings.Mode.ON && token.equals(settings.token())) settings.reject();
-            syncSessions();
-            notifyStatus();
-        }
+        if (status == MusicApi.UNAUTHORIZED) rejectToken(token);
     }
 
-    private Playback findPlaying() {
-        // 停止の操作より前に予約された送信が、操作の後に曲を送らないようにする。
-        if (settings.mode() != Settings.Mode.ON) return null;
-        for (MediaController controller : controllers) {
-            PlaybackState state = controller.getPlaybackState();
-            if (state == null || state.getState() != PlaybackState.STATE_PLAYING) continue;
-            MediaMetadata metadata = controller.getMetadata();
-            if (metadata == null) continue;
-            Playback playback =
-                    Playback.fromPlayer(
-                            metadata.getString(MediaMetadata.METADATA_KEY_TITLE),
-                            metadata.getString(MediaMetadata.METADATA_KEY_ARTIST),
-                            metadata.getLong(MediaMetadata.METADATA_KEY_DURATION),
-                            state.getPosition(),
-                            state.getLastPositionUpdateTime(),
-                            state.getPlaybackSpeed());
-            if (playback != null) return playback;
-        }
-        return null;
+    private void rejectToken(String token) {
+        reporter.forget();
+        // 応答を待つ間に、別のトークンで共有が始まっていることがある。
+        if (settings.mode() == Settings.Mode.ON && token.equals(settings.token())) settings.reject();
+        syncSessions();
+        notifyStatus();
+    }
+
+    /** 再生していなければ null。 */
+    private static Playback readPlaying(MediaController controller) {
+        PlaybackState state = controller.getPlaybackState();
+        if (state == null || state.getState() != PlaybackState.STATE_PLAYING) return null;
+        MediaMetadata metadata = controller.getMetadata();
+        if (metadata == null) return null;
+        return Playback.fromPlayer(
+                metadata.getString(MediaMetadata.METADATA_KEY_TITLE),
+                metadata.getString(MediaMetadata.METADATA_KEY_ARTIST),
+                metadata.getLong(MediaMetadata.METADATA_KEY_DURATION),
+                state.getPosition(),
+                state.getLastPositionUpdateTime(),
+                state.getPlaybackSpeed());
     }
 }

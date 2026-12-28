@@ -39,6 +39,10 @@ final class MusicApi {
         return request("POST", "stop", token, "");
     }
 
+    int sendListens(String token, String json) {
+        return request("POST", "submit-listens", token, json);
+    }
+
     private int request(String method, String path, String token, String body) {
         HttpURLConnection connection = null;
         try {

@@ -43,6 +43,62 @@ public final class NowPlayingTest {
         }
     }
 
+    /** 実際の曲の位置と時計を進めながら、指定した間隔で観測させる。 */
+    private static final class Listener {
+        static final String POWERAMP = "com.maxmpz.audioplayer";
+        ListenTracker tracker = ListenTracker.restore("");
+        final List<String> listens = new ArrayList<>();
+        String title = "曲";
+        String player = POWERAMP;
+        long duration = 200_000;
+        long position;
+        float speed = 1f;
+        boolean playing = true;
+        long elapsed = 1_000_000;
+        long wall = 1_700_000_000_000L;
+
+        void observe() {
+            Playback playback =
+                    playing ? Playback.fromPlayer(title, "歌手", duration, position, elapsed, speed) : null;
+            String listen = tracker.observe(playback, playing ? player : null, elapsed, wall);
+            if (listen != null) listens.add(listen);
+        }
+
+        /** 観測させずに時間だけを進める。曲の終わりに達したら先頭に戻る。 */
+        void pass(long ms) {
+            elapsed += ms;
+            wall += ms;
+            if (!playing) return;
+            position += Math.round(ms * speed);
+            if (duration > 0) position %= duration;
+        }
+
+        void listen(long ms, long interval) {
+            observe();
+            for (long left = ms; left > 0; left -= interval) {
+                pass(Math.min(left, interval));
+                observe();
+            }
+        }
+
+        void pause(long ms) {
+            playing = false;
+            observe();
+            pass(ms);
+            playing = true;
+        }
+
+        void restart() {
+            tracker = ListenTracker.restore(tracker.checkpoint());
+        }
+    }
+
+    private static String listen(long startedAt, String title, Long duration, String player) {
+        return "{\"listened_at\":" + startedAt + ",\"track_metadata\":{\"track_name\":\"" + title
+                + "\",\"artist_name\":\"歌手\",\"additional_info\":{\"duration_ms\":" + duration
+                + ",\"media_player\":\"" + player + "\"}}}";
+    }
+
     private static String json(String title, long position) {
         return "{\"title\":\"" + title + "\",\"artist\":\"歌手\",\"durationMs\":200000,\"positionMs\":"
                 + position + ",\"speed\":1.0}";
@@ -64,6 +120,32 @@ public final class NowPlayingTest {
         範囲外の長さと位置は不明として送る();
         計算した位置は上限を超えない();
         送れない曲に切り替わったら停止を一度だけ送る();
+        半分を聴いたら一度だけ記録する();
+        長い曲と長さ不明の曲は4分で記録する();
+        通知の頻度によらず同じ長さで記録する();
+        短く飛ばした曲は記録しない();
+        一時停止を数えず続きから積算する();
+        見逃した一時停止は数えない();
+        シークで飛ばした分は数えない();
+        記録後に先頭へ戻しても二重に記録しない();
+        観測が30秒ごとでも繰り返しを毎回記録する();
+        末尾で止まってからの聴き直しを記録する();
+        曲名より先に届いた位置で前の曲を失わない();
+        観測の合間に終わった曲を終わりまでしか数えない();
+        再生速度に合わせて曲の時間で数える();
+        長い途切れは数えない();
+        同じ曲でもアプリが違えば別の再生にする();
+        プロセスの再起動をまたいで一度だけ記録する();
+        端末の再起動後は止まっていた間を数えない();
+        時間を空けた聴き直しは別の再生にする();
+        読めない保存値は捨てる();
+        記録の文字列をエスケープする();
+        断られた履歴を半分ずつに分け送信できたら上限を戻す();
+        履歴を送れなければ間隔を15分まで延ばす();
+        履歴のトークンが拒否されたら再送を予定しない();
+        履歴をオフにしたら消し終えるまでオンに戻せない();
+        オフにする前に読み出した履歴はオンに戻しても送らない();
+        消し残しがあれば起動後も消し終えるまでオンにできない();
         サーバーへの要求が契約どおりになる();
         System.out.println("OK");
     }
@@ -234,6 +316,379 @@ public final class NowPlayingTest {
         equal(PlaybackReporter.Delivery.WAITING, phone.reporter.delivery());
     }
 
+    static void 半分を聴いたら一度だけ記録する() {
+        Listener listener = new Listener();
+        listener.listen(99_000, 1_000);
+        equal(0, listener.listens.size());
+        listener.listen(100_000, 1_000);
+        equal(
+                Arrays.asList(listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP)),
+                listener.listens);
+    }
+
+    static void 長い曲と長さ不明の曲は4分で記録する() {
+        for (long duration : new long[] {3_600_000, 0}) {
+            Listener listener = new Listener();
+            listener.duration = duration;
+            listener.listen(239_000, 1_000);
+            equal(0, listener.listens.size());
+            listener.listen(600_000, 1_000);
+            equal(
+                    Arrays.asList(
+                            listen(
+                                    1_700_000_000,
+                                    "曲",
+                                    duration == 0 ? null : duration,
+                                    Listener.POWERAMP)),
+                    listener.listens);
+        }
+    }
+
+    static void 通知の頻度によらず同じ長さで記録する() {
+        for (long interval : new long[] {100, 1_000, 30_000, 45_000}) {
+            Listener listener = new Listener();
+            listener.listen(90_000, interval);
+            equal(0, listener.listens.size());
+            listener.listen(10_000, interval);
+            equal(1, listener.listens.size());
+        }
+    }
+
+    static void 短く飛ばした曲は記録しない() {
+        Listener listener = new Listener();
+        for (int i = 0; i < 50; i++) {
+            listener.title = "曲" + i;
+            listener.position = 0;
+            listener.listen(20_000, 10_000);
+        }
+        equal(0, listener.listens.size());
+    }
+
+    static void 一時停止を数えず続きから積算する() {
+        Listener listener = new Listener();
+        listener.listen(60_000, 30_000);
+        listener.pause(3_600_000);
+        listener.listen(39_000, 30_000);
+        equal(0, listener.listens.size());
+        listener.listen(1_000, 1_000);
+        equal(
+                Arrays.asList(listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP)),
+                listener.listens);
+    }
+
+    static void 見逃した一時停止は数えない() {
+        Listener listener = new Listener();
+        listener.listen(60_000, 30_000);
+        listener.playing = false;
+        listener.pass(50_000);
+        listener.playing = true;
+        listener.listen(39_000, 30_000);
+        equal(0, listener.listens.size());
+        listener.listen(1_000, 1_000);
+        equal(1, listener.listens.size());
+    }
+
+    static void シークで飛ばした分は数えない() {
+        Listener listener = new Listener();
+        listener.listen(10_000, 10_000);
+        listener.position = 150_000;
+        listener.listen(20_000, 10_000);
+        listener.position = 60_000;
+        listener.listen(20_000, 10_000);
+        listener.position = 120_000;
+        listener.listen(49_000, 10_000);
+        equal(0, listener.listens.size());
+        listener.listen(1_000, 1_000);
+        equal(1, listener.listens.size());
+    }
+
+    static void 記録後に先頭へ戻しても二重に記録しない() {
+        Listener listener = new Listener();
+        listener.listen(150_000, 30_000);
+        listener.position = 0;
+        listener.listen(150_000, 30_000);
+        listener.pause(10_000);
+        listener.position = 0;
+        listener.listen(150_000, 30_000);
+        equal(1, listener.listens.size());
+    }
+
+    static void 観測が30秒ごとでも繰り返しを毎回記録する() {
+        for (long duration : new long[] {40_000, 200_000, 215_000}) {
+            Listener listener = new Listener();
+            listener.duration = duration;
+            listener.listen(duration * 5, 30_000);
+            List<String> expected = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                expected.add(
+                        listen(
+                                1_700_000_000 + i * duration / 1_000,
+                                "曲",
+                                duration,
+                                Listener.POWERAMP));
+            }
+            equal(expected, listener.listens);
+        }
+    }
+
+    static void 末尾で止まってからの聴き直しを記録する() {
+        Listener listener = new Listener();
+        listener.listen(199_000, 30_000);
+        listener.pause(500);
+        listener.position = 0;
+        listener.listen(100_000, 30_000);
+        equal(2, listener.listens.size());
+    }
+
+    static void 曲名より先に届いた位置で前の曲を失わない() {
+        Listener listener = new Listener();
+        listener.listen(90_000, 30_000);
+        listener.pass(20_000);
+        listener.title = "次の曲";
+        listener.observe();
+        equal(
+                Arrays.asList(listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP)),
+                listener.listens);
+        listener.position = 0;
+        listener.listen(99_000, 30_000);
+        equal(1, listener.listens.size());
+        listener.listen(1_000, 1_000);
+        equal(2, listener.listens.size());
+    }
+
+    static void 観測の合間に終わった曲を終わりまでしか数えない() {
+        Listener skipped = new Listener();
+        skipped.listen(90_000, 30_000);
+        skipped.pass(5_000);
+        skipped.title = "次の曲";
+        skipped.position = 0;
+        skipped.pass(25_000);
+        skipped.observe();
+        equal(0, skipped.listens.size());
+
+        Listener repeated = new Listener();
+        repeated.listen(90_000, 30_000);
+        repeated.position = 195_000;
+        repeated.listen(30_000, 30_000);
+        equal(0, repeated.listens.size());
+
+        Listener ended = new Listener();
+        ended.listen(90_000, 30_000);
+        ended.position = 195_000;
+        ended.observe();
+        ended.pass(30_000);
+        ended.playing = false;
+        ended.observe();
+        equal(0, ended.listens.size());
+    }
+
+    static void 再生速度に合わせて曲の時間で数える() {
+        Listener listener = new Listener();
+        listener.speed = 2f;
+        listener.listen(49_000, 7_000);
+        equal(0, listener.listens.size());
+        listener.listen(1_000, 1_000);
+        equal(1, listener.listens.size());
+    }
+
+    static void 長い途切れは数えない() {
+        Listener listener = new Listener();
+        listener.duration = 400_000;
+        listener.listen(60_000, 30_000);
+        listener.pass(91_000);
+        listener.listen(139_000, 30_000);
+        equal(0, listener.listens.size());
+        listener.listen(1_000, 1_000);
+        equal(1, listener.listens.size());
+    }
+
+    static void 同じ曲でもアプリが違えば別の再生にする() {
+        Listener listener = new Listener();
+        listener.listen(60_000, 30_000);
+        listener.player = "other";
+        listener.listen(60_000, 30_000);
+        equal(0, listener.listens.size());
+        listener.listen(40_000, 30_000);
+        equal(Arrays.asList(listen(1_700_000_060, "曲", 200_000L, "other")), listener.listens);
+    }
+
+    static void プロセスの再起動をまたいで一度だけ記録する() {
+        Listener listener = new Listener();
+        listener.listen(80_000, 30_000);
+        listener.restart();
+        listener.pass(25_000);
+        listener.observe();
+        equal(
+                Arrays.asList(listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP)),
+                listener.listens);
+        for (int i = 0; i < 9; i++) {
+            listener.restart();
+            listener.listen(10_000, 5_000);
+        }
+        equal(1, listener.listens.size());
+
+        Listener silent = new Listener();
+        silent.listen(80_000, 30_000);
+        silent.restart();
+        silent.pass(25_000);
+        silent.pause(0);
+        silent.listen(19_000, 1_000);
+        equal(0, silent.listens.size());
+        silent.listen(1_000, 1_000);
+        equal(1, silent.listens.size());
+    }
+
+    static void 端末の再起動後は止まっていた間を数えない() {
+        for (long elapsedAfterBoot : new long[] {30_000, 1_020_000, 5_000_000}) {
+            Listener listener = new Listener();
+            listener.listen(80_000, 30_000);
+            listener.restart();
+            listener.pass(60_000);
+            listener.elapsed = elapsedAfterBoot;
+            listener.listen(19_000, 1_000);
+            equal(0, listener.listens.size());
+            listener.listen(1_000, 1_000);
+            equal(1, listener.listens.size());
+            listener.restart();
+            listener.elapsed = 40_000;
+            listener.wall += 60_000;
+            listener.position = 0;
+            listener.listen(150_000, 30_000);
+            equal(1, listener.listens.size());
+        }
+    }
+
+    static void 時間を空けた聴き直しは別の再生にする() {
+        for (boolean rebooted : new boolean[] {false, true}) {
+            Listener listener = new Listener();
+            listener.listen(150_000, 30_000);
+            listener.pause(86_400_000);
+            if (rebooted) {
+                listener.restart();
+                listener.elapsed = 30_000;
+                listener.playing = false;
+                listener.observe();
+                listener.playing = true;
+            }
+            listener.position = 0;
+            listener.listen(100_000, 30_000);
+            equal(
+                    Arrays.asList(
+                            listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP),
+                            listen(1_700_086_550, "曲", 200_000L, Listener.POWERAMP)),
+                    listener.listens);
+        }
+    }
+
+    static void 読めない保存値は捨てる() {
+        equal("", ListenTracker.restore("").checkpoint());
+        for (String broken : Arrays.asList("?", "AAAA", "MQBhAGIAYwB4AAAAAAAAAAA=")) {
+            equal("", ListenTracker.restore(broken).checkpoint());
+        }
+        Listener listener = new Listener();
+        listener.title = "a\n\"😀";
+        listener.duration = 0;
+        listener.listen(10_000, 10_000);
+        String checkpoint = listener.tracker.checkpoint();
+        equal(checkpoint, ListenTracker.restore(checkpoint).checkpoint());
+    }
+
+    static void 記録の文字列をエスケープする() {
+        Listener listener = new Listener();
+        listener.title = "a\"b\\c\nd";
+        listener.listen(100_000, 30_000);
+        equal(
+                Arrays.asList(
+                        listen(1_700_000_000, "a\\\"b\\\\c\\u000ad", 200_000L, Listener.POWERAMP)),
+                listener.listens);
+    }
+
+    static void 断られた履歴を半分ずつに分け送信できたら上限を戻す() {
+        for (int status : new int[] {400, 413}) {
+            ListenUploadPolicy policy = new ListenUploadPolicy();
+            equal(25, policy.batchLimit());
+            for (int half : new int[] {12, 6, 3, 1}) {
+                equal(
+                        ListenUploadPolicy.Outcome.SPLIT,
+                        policy.finish(status, policy.batchLimit(), 1_000));
+                equal(half, policy.batchLimit());
+                check(policy.nextAttemptAt() <= 1_000, "分けた残りをすぐに送れない");
+            }
+            equal(ListenUploadPolicy.Outcome.REJECTED, policy.finish(status, 1, 1_000));
+            equal(1, policy.batchLimit());
+            equal(61_000L, policy.nextAttemptAt());
+            equal(ListenUploadPolicy.Outcome.SENT, policy.finish(200, 1, 61_000));
+            equal(25, policy.batchLimit());
+            check(policy.nextAttemptAt() <= 61_000, "残りの履歴をすぐに送れない");
+        }
+        ListenUploadPolicy partial = new ListenUploadPolicy();
+        partial.finish(400, 5, 1_000);
+        equal(2, partial.batchLimit());
+    }
+
+    static void 履歴を送れなければ間隔を15分まで延ばす() {
+        for (int status : new int[] {MusicApi.UNREACHABLE, 302, 429, 500}) {
+            ListenUploadPolicy policy = new ListenUploadPolicy();
+            long now = 1_000;
+            for (int minutes : new int[] {1, 2, 4, 8, 15, 15}) {
+                equal(ListenUploadPolicy.Outcome.RETRY, policy.finish(status, 25, now));
+                equal(now + minutes * 60_000L, policy.nextAttemptAt());
+                now = policy.nextAttemptAt();
+            }
+            for (int i = 0; i < 100; i++) {
+                policy.finish(status, 25, now);
+                equal(now + 900_000, policy.nextAttemptAt());
+            }
+            equal(25, policy.batchLimit());
+            policy.finish(200, 25, now);
+            policy.finish(status, 25, now);
+            equal(now + 60_000, policy.nextAttemptAt());
+        }
+    }
+
+    static void 履歴のトークンが拒否されたら再送を予定しない() {
+        ListenUploadPolicy policy = new ListenUploadPolicy();
+        equal(ListenUploadPolicy.Outcome.UNAUTHORIZED, policy.finish(401, 25, 1_000));
+        equal(25, policy.batchLimit());
+        check(policy.nextAttemptAt() <= 1_000, "トークンを直してもすぐに送れない");
+        policy.finish(500, 25, 1_000);
+        equal(61_000L, policy.nextAttemptAt());
+    }
+
+    static void 履歴をオフにしたら消し終えるまでオンに戻せない() {
+        ListenConsent consent = new ListenConsent(true, true);
+        check(consent.allows(consent.generation()), "オンのまま起動したのに送れない");
+        check(consent.disable(), "オフにできない");
+        check(!consent.allows(consent.generation()), "オフにした直後に送れてしまう");
+        check(!consent.enable(), "消し終える前にオンへ戻せてしまう");
+        check(!consent.disable(), "オフの操作が重複して受け付けられる");
+        equal(ListenConsent.State.CLEARING, consent.state());
+        consent.finishClearing();
+        check(consent.enable(), "消し終えてもオンに戻せない");
+        check(consent.allows(consent.generation()), "オンに戻しても送れない");
+        consent.finishClearing();
+        equal(ListenConsent.State.ON, consent.state());
+    }
+
+    static void オフにする前に読み出した履歴はオンに戻しても送らない() {
+        ListenConsent consent = new ListenConsent(true, true);
+        long beforeDisable = consent.generation();
+        consent.disable();
+        long whileClearing = consent.generation();
+        consent.finishClearing();
+        consent.enable();
+        check(!consent.allows(beforeDisable), "オフにする前の履歴を送れてしまう");
+        check(!consent.allows(whileClearing), "消している間に読み出した履歴を送れてしまう");
+    }
+
+    static void 消し残しがあれば起動後も消し終えるまでオンにできない() {
+        ListenConsent leftover = new ListenConsent(false, true);
+        check(!leftover.enable(), "消し残しがあるのにオンにできてしまう");
+        leftover.finishClearing();
+        check(leftover.enable(), "消し終えてもオンにできない");
+        check(new ListenConsent(false, false).enable(), "初回にオンにできない");
+    }
+
     static void サーバーへの要求が契約どおりになる() throws Exception {
         List<String> requests = Collections.synchronizedList(new ArrayList<>());
         HttpServer server =
@@ -270,17 +725,25 @@ public final class NowPlayingTest {
                         status = 302;
                     } else if (path.startsWith("/denied/")) {
                         status = 401;
+                    } else if (path.startsWith("/invalid/")) {
+                        status = 400;
                     }
                     exchange.sendResponseHeaders(status, -1);
                     exchange.close();
                 });
         server.start();
         String origin = "http://127.0.0.1:" + server.getAddress().getPort();
+        String listens =
+                "{\"listen_type\":\"import\",\"payload\":["
+                        + listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP) + "]}";
         try {
             MusicApi api = new MusicApi(origin + "/api/", 2_000);
             equal(200, api.validateToken("t"));
             equal(200, api.sendPlayback("t", "{\"title\":\"曲\"}"));
             equal(200, api.sendStop("t"));
+            equal(200, api.sendListens("t", listens));
+            equal(401, new MusicApi(origin + "/denied/", 2_000).sendListens("t", listens));
+            equal(400, new MusicApi(origin + "/invalid/", 2_000).sendListens("t", listens));
             equal(401, new MusicApi(origin + "/denied/", 2_000).validateToken("t"));
             equal(302, new MusicApi(origin + "/moved/", 2_000).validateToken("t"));
             equal(302, new MusicApi(origin + "/moved/", 2_000).sendStop("t"));
@@ -295,6 +758,9 @@ public final class NowPlayingTest {
                         "GET /api/validate-token" + auth,
                         "POST /api/playback" + auth + "{\"title\":\"曲\"}",
                         "POST /api/stop" + auth,
+                        "POST /api/submit-listens" + auth + listens,
+                        "POST /denied/submit-listens" + auth + listens,
+                        "POST /invalid/submit-listens" + auth + listens,
                         "GET /denied/validate-token" + auth,
                         "GET /moved/validate-token" + auth,
                         "POST /moved/stop" + auth,

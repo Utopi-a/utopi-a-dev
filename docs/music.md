@@ -25,15 +25,15 @@ createdb -h 127.0.0.1 -p 55443 -U music music_local
 export DATABASE_URL=postgres://music@127.0.0.1:55443/music_local
 export MUSIC_TOKEN=local-trial-token MUSIC_PUBLIC=true
 # 認証の設定は、音楽を使わないページも含めサイト全体の起動に必要
-export BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_URL=http://localhost:3000
+export BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_URL=http://127.0.0.1:3000
 pnpm exec drizzle-kit migrate
-pnpm exec next dev --turbopack
+pnpm exec next dev --turbopack --hostname 127.0.0.1
 ```
 
 別のターミナルから、再生中の曲と確定した記録を 1 件ずつ送ります。
 
 ```bash
-API=http://localhost:3000/api/music/1
+API=http://127.0.0.1:3000/api/music/1
 AUTH="Authorization: token local-trial-token"
 
 curl -H "$AUTH" "$API/validate-token"
@@ -50,7 +50,7 @@ curl -H "$AUTH" "$API/submit-listens" -d '{
     "artist_name": "試しのアーティスト", "track_name": "試しの曲" } }] }'
 ```
 
-`http://localhost:3000/` と `/music` を開いておくと、再読み込みしなくても変わります。片付けは `pg_ctl -D /tmp/music-trial-pg stop` のあと、ディレクトリを消します。
+`http://127.0.0.1:3000/` と `/music` を開いておくと、再読み込みしなくても変わります。片付けは `pg_ctl -D /tmp/music-trial-pg stop` のあと、ディレクトリを消します。
 
 自動テストは、起動した PostgreSQL に一時的な DB を作って実行します。
 
@@ -65,7 +65,9 @@ E2E_DATABASE_URL=postgres://music@127.0.0.1:55443/postgres pnpm test:music-serve
 - API の URL: `https://<サイトのドメイン>/api/music/`（末尾の `/` まで。アプリが `1/submit-listens` を続けて付ける）
 - トークン: `MUSIC_TOKEN` の値
 
-この対応は Pano Scrobbler のソースコードを読んで合わせたもので、実機ではまだ確かめていません。
+Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweramp と YouTube Music Morphe だけを選びます。実機での送信は未確認です。
+
+[Pano の送信処理](https://github.com/kawaiiDango/pano-scrobbler/blob/a7b9f5da145da319ea39b3ef0dceaaf77af194c1/composeApp/src/commonMain/kotlin/com/arn/scrobble/api/listenbrainz/ListenBrainz.kt#L80-L119)によると、Google Play 版は再生元のアプリ名を送信しません。曲とアーティストの順位は集計できますが、その記録からアプリ別の内訳は復元できません。
 
 ## 受信の決まり
 
@@ -83,7 +85,7 @@ E2E_DATABASE_URL=postgres://music@127.0.0.1:55443/postgres pnpm test:music-serve
 
 ## 公開する範囲
 
-`GET /api/music` は曲名、アーティスト名、聴いた日付（日本時間）、回数、再生中の残り時間だけを返します。再生アプリ、アルバム、曲の長さ、正確な時刻は DB に保存しますが、公開しません。ただし、画面や API を見続けている人には、再生中の曲が変わったおおよその時刻が分かります。
+`GET /api/music` は曲名、アーティスト名、聴いた日付（日本時間）、回数、再生中の表示期限までの残り時間だけを返します。再生アプリ、アルバム、曲の長さ、正確な時刻は受け取った場合だけ DB に保存し、公開しません。ただし、画面や API を見続けている人には、再生中の曲が変わったおおよその時刻が分かります。
 
 `GET /api/music?view=now` は再生中と最近の記録だけを返し、集計をしません。画面は表示中のタブからこれを 5 秒ごと、順位を 60 秒ごとに取得します。再生中の期限が延びて見えないよう CDN には残さないので、見ている人の数だけ DB への問い合わせが増えます。
 

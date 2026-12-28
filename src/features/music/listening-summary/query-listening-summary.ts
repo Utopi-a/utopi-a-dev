@@ -1,6 +1,7 @@
-import { count, desc, gt, gte, max, sql } from "drizzle-orm";
+import { count, desc, eq, gt, gte, inArray, max, type SQL, sql, sum } from "drizzle-orm";
 import { db } from "@/db";
-import { musicListen, musicNowPlaying } from "@/db/schema/music";
+import { musicListen, musicNowPlaying, musicTrackWork } from "@/db/schema/music";
+import { hasCoverLabel } from "@/features/music/cover-label";
 import { computePeriodStart } from "@/features/music/listening-summary/compute-period-start";
 import {
   type ListeningNow,
@@ -9,7 +10,7 @@ import {
   listeningPeriods,
 } from "@/features/music/listening-summary/listening-summary";
 import { createArtworkUrlFinder } from "@/features/music/track-artwork";
-import { cleanTrackTitle } from "@/features/music/track-identity";
+import { buildListenKeys, cleanTrackTitle } from "@/features/music/track-identity";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 const RECENT_LIMIT = 20;
@@ -21,19 +22,47 @@ const latestReleaseMbid = sql<
   string | null
 >`(array_agg(${musicListen.releaseMbid} order by ${musicListen.listenedAt} desc) filter (where ${musicListen.releaseMbid} is not null))[1]`;
 
-type StoredTrack = { title: string; artist: string; releaseMbid: string | null };
+type StoredTrack = {
+  trackKey: string;
+  title: string;
+  artist: string;
+  releaseMbid: string | null;
+};
 
-function createPublicTrackBuilder() {
+async function findTrackWorks(tracks: StoredTrack[]) {
+  if (tracks.length === 0) return new Map<string, typeof musicTrackWork.$inferSelect>();
+  const trackKeys = [...new Set(tracks.map(({ trackKey }) => trackKey))];
+  const works = await db
+    .select()
+    .from(musicTrackWork)
+    .where(inArray(musicTrackWork.trackKey, trackKeys));
+  return new Map(works.map((work) => [work.trackKey, work]));
+}
+
+async function createPublicTrackBuilder(tracks: StoredTrack[]) {
+  const works = await findTrackWorks(tracks);
   const findArtworkUrl = createArtworkUrlFinder();
-  return (track: StoredTrack) => ({
-    title: cleanTrackTitle(track),
-    artist: track.artist,
-    artworkUrl: findArtworkUrl(track),
-  });
+
+  const describeCover = ({ trackKey, title }: { trackKey: string; title: string }) => {
+    const work = works.get(trackKey);
+    if (!work) return hasCoverLabel(title) ? { cover: null } : {};
+    if (!work.isCover) return {};
+    return { cover: { originalTitle: work.originalTitle, originalArtist: work.originalArtist } };
+  };
+
+  return (track: StoredTrack) => {
+    const title = cleanTrackTitle(track);
+    return {
+      title,
+      artist: track.artist,
+      artworkUrl: findArtworkUrl(track),
+      ...describeCover({ trackKey: track.trackKey, title }),
+    };
+  };
 }
 
 export async function queryListeningNow({ now }: { now: Date }): Promise<ListeningNow> {
-  const [[playing], recent] = await Promise.all([
+  const [[current], recent] = await Promise.all([
     db
       .select({
         title: musicNowPlaying.title,
@@ -46,6 +75,7 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
       .limit(1),
     db
       .select({
+        trackKey: musicListen.trackKey,
         title: musicListen.title,
         artist: musicListen.artist,
         releaseMbid: musicListen.releaseMbid,
@@ -56,7 +86,8 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
       .limit(RECENT_LIMIT),
   ]);
 
-  const toPublicTrack = createPublicTrackBuilder();
+  const playing = current && { ...current, trackKey: buildListenKeys(current).trackKey };
+  const toPublicTrack = await createPublicTrackBuilder(playing ? [playing, ...recent] : recent);
   return {
     nowPlaying: playing
       ? {
@@ -71,6 +102,45 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
   };
 }
 
+function selectRecordings({ inPeriod }: { inPeriod: SQL | undefined }) {
+  return db
+    .select({
+      trackKey: musicListen.trackKey,
+      title: latestTitle.as("latest_title"),
+      artist: latestArtist.as("latest_artist"),
+      releaseMbid: latestReleaseMbid.as("latest_release_mbid"),
+      count: count().as("listen_count"),
+      lastListenedAt: max(musicListen.listenedAt).as("last_listened_at"),
+    })
+    .from(musicListen)
+    .where(inPeriod)
+    .groupBy(musicListen.trackKey);
+}
+
+function selectTopWorks({ inPeriod }: { inPeriod: SQL | undefined }) {
+  const recording = selectRecordings({ inPeriod }).as("recording");
+  const workKey = sql`coalesce(${musicTrackWork.workKey}, ${recording.trackKey})`;
+  // 曲名・アーティスト・画像が別々の録音から混ざらないよう、どの列も同じ順で先頭を取る
+  const latest = <T>(column: SQL.Aliased<T> | typeof recording.trackKey) =>
+    sql<T>`(array_agg(${column} order by ${recording.lastListenedAt} desc, ${recording.trackKey} desc))[1]`;
+  const listenCount = sum(recording.count).mapWith(Number);
+
+  return db
+    .select({
+      trackKey: latest<string>(recording.trackKey),
+      title: latest(recording.title),
+      artist: latest(recording.artist),
+      releaseMbid: latest(recording.releaseMbid),
+      count: listenCount,
+      recordingCount: count(),
+    })
+    .from(recording)
+    .leftJoin(musicTrackWork, eq(musicTrackWork.trackKey, recording.trackKey))
+    .groupBy(workKey)
+    .orderBy(desc(listenCount), desc(max(recording.lastListenedAt)), workKey)
+    .limit(TOP_LIMIT);
+}
+
 export async function queryListeningRanking({
   period,
   now,
@@ -83,19 +153,11 @@ export async function queryListeningRanking({
     ? gte(musicListen.listenedAt, computePeriodStart({ now, days }))
     : undefined;
 
-  const [topTracks, topArtists] = await Promise.all([
-    db
-      .select({
-        title: latestTitle,
-        artist: latestArtist,
-        releaseMbid: latestReleaseMbid,
-        count: count(),
-      })
-      .from(musicListen)
-      .where(inPeriod)
-      .groupBy(musicListen.trackKey)
+  const [topTracks, topWorks, topArtists] = await Promise.all([
+    selectRecordings({ inPeriod })
       .orderBy(desc(count()), desc(max(musicListen.listenedAt)), musicListen.trackKey)
       .limit(TOP_LIMIT),
+    selectTopWorks({ inPeriod }),
     db
       .select({ artist: latestArtist, count: count() })
       .from(musicListen)
@@ -104,9 +166,14 @@ export async function queryListeningRanking({
       .orderBy(desc(count()), desc(max(musicListen.listenedAt)), musicListen.artistKey)
       .limit(TOP_LIMIT),
   ]);
-  const toPublicTrack = createPublicTrackBuilder();
+  const toPublicTrack = await createPublicTrackBuilder([...topTracks, ...topWorks]);
   return {
     topTracks: topTracks.map((track) => ({ ...toPublicTrack(track), count: track.count })),
+    topWorks: topWorks.map((work) => ({
+      ...toPublicTrack(work),
+      count: work.count,
+      recordingCount: work.recordingCount,
+    })),
     topArtists,
   };
 }

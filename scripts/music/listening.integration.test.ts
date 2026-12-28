@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildListenKeys } from "@/features/music/track-identity";
 
 const TOKEN = "integration-token";
 const databaseName = `music_integration_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -71,7 +72,7 @@ beforeEach(async () => {
   vi.stubEnv("MUSIC_TOKEN", TOKEN);
   vi.stubEnv("MUSIC_PUBLIC", "true");
   vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
-  await sql`truncate music_listen, music_now_playing`;
+  await sql`truncate music_listen, music_now_playing, music_track_work`;
 });
 
 afterEach(() => {
@@ -556,5 +557,237 @@ describe("曲の画像", () => {
     const { status, body } = await readMusic();
     expect(status).toBe(200);
     expect(body.recent).toHaveLength(1);
+  });
+});
+
+describe("カバーと作品", () => {
+  const ORIGINAL = { title: "Night", artist: "Original Band" };
+  const COVER = { title: "Night / Original Band cover", artist: "Singer A" };
+  const OTHER_COVER = { title: "ナイト", artist: "Singer B" };
+  const COVER_OF_NIGHT = { originalTitle: "Night", originalArtist: "Original Band" };
+  type Named = { title: string; artist: string };
+
+  async function registerWork({
+    track,
+    original = ORIGINAL,
+    isCover = true,
+  }: {
+    track: Named;
+    original?: Named;
+    isCover?: boolean;
+  }) {
+    await sql`insert into music_track_work ${sql({
+      track_key: buildListenKeys(track).trackKey,
+      work_key: buildListenKeys(original).trackKey,
+      original_title: original.title,
+      original_artist: original.artist,
+      is_cover: isCover,
+    })}`;
+  }
+
+  async function play(...listens: (Named & { at: string; info?: Record<string, unknown> })[]) {
+    const { status } = await submit({ type: "import", payload: listens.map(listen) });
+    expect(status).toBe(200);
+  }
+
+  it("登録前からの記録も合わせて作品を数え、録音とアーティストの回数は変えない", async () => {
+    const coverRelease = "33333333-3333-4333-8333-333333333333";
+    await play(
+      {
+        ...ORIGINAL,
+        at: "2026-12-28T00:00:00Z",
+        info: { release_mbid: "44444444-4444-4444-8444-444444444444" },
+      },
+      { ...ORIGINAL, at: "2026-12-28T00:10:00Z" },
+      { ...COVER, at: "2026-12-28T00:20:00Z", info: { release_mbid: coverRelease } },
+    );
+    const before = (await readMusic()).body;
+    expect(before.topWorks).toHaveLength(2);
+
+    await registerWork({ track: COVER });
+    await registerWork({ track: OTHER_COVER });
+    await play(
+      { ...COVER, at: "2026-12-28T00:30:00Z" },
+      { ...OTHER_COVER, at: "2026-12-28T00:25:00Z" },
+    );
+
+    const { body } = await readMusic();
+    const cover = {
+      ...COVER,
+      artworkUrl: `https://coverartarchive.org/release/${coverRelease}/front-250`,
+      cover: COVER_OF_NIGHT,
+    };
+    expect(body.topWorks).toEqual([{ ...cover, count: 5, recordingCount: 3 }]);
+    expect(body.topTracks).toEqual([
+      { ...cover, count: 2 },
+      {
+        ...ORIGINAL,
+        artworkUrl:
+          "https://coverartarchive.org/release/44444444-4444-4444-8444-444444444444/front-250",
+        count: 2,
+      },
+      { ...OTHER_COVER, cover: COVER_OF_NIGHT, count: 1 },
+    ]);
+    expect(body.topArtists).toEqual([
+      { artist: "Singer A", count: 2 },
+      { artist: "Original Band", count: 2 },
+      { artist: "Singer B", count: 1 },
+    ]);
+  });
+
+  it("最後に聴いた録音に画像が無ければ、別の録音の画像を借りない", async () => {
+    await registerWork({ track: OTHER_COVER });
+    await play(
+      {
+        ...ORIGINAL,
+        at: "2026-12-28T00:00:00Z",
+        info: { release_mbid: "44444444-4444-4444-8444-444444444444" },
+      },
+      { ...OTHER_COVER, at: "2026-12-28T01:00:00Z" },
+    );
+    expect((await readMusic()).body.topWorks).toEqual([
+      { ...OTHER_COVER, cover: COVER_OF_NIGHT, count: 2, recordingCount: 2 },
+    ]);
+
+    await play({ ...ORIGINAL, at: "2026-12-28T02:00:00Z" });
+    const [work] = (await readMusic()).body.topWorks;
+    expect(work).toMatchObject({ ...ORIGINAL, count: 3, recordingCount: 2 });
+    expect(work).not.toHaveProperty("cover");
+  });
+
+  it("カバーしか聴いていなければ、原曲のアーティストには 1 回も数えない", async () => {
+    await registerWork({ track: COVER });
+    await play({ ...COVER, at: "2026-12-28T00:00:00Z" });
+    const { body } = await readMusic();
+    expect(body.topArtists).toEqual([{ artist: "Singer A", count: 1 }]);
+    expect(body.topWorks).toEqual([
+      { ...COVER, cover: COVER_OF_NIGHT, count: 1, recordingCount: 1 },
+    ]);
+  });
+
+  it("同時刻に聴いた録音が並んでも、実在する 1 つの録音を選ぶ", async () => {
+    await registerWork({ track: COVER });
+    const at = "2026-12-28T00:00:00Z";
+    await play({ ...ORIGINAL, at }, { ...COVER, at });
+    const { body } = await readMusic();
+    const { count, recordingCount, ...representative } = body.topWorks[0];
+    expect({ count, recordingCount }).toEqual({ count: 2, recordingCount: 2 });
+    const { listenedOn: _, ...mostRecent } = body.recent[0];
+    expect(representative).toEqual(mostRecent);
+  });
+
+  it("登録の無い同名の曲は、アーティストが違えば別の作品のままにする", async () => {
+    await play(
+      { title: "Home", artist: "Band A", at: "2026-12-28T00:00:00Z" },
+      { title: "Home", artist: "Band B", at: "2026-12-28T01:00:00Z" },
+    );
+    expect((await readMusic()).body.topWorks).toEqual([
+      { title: "Home", artist: "Band B", count: 1, recordingCount: 1 },
+      { title: "Home", artist: "Band A", count: 1, recordingCount: 1 },
+    ]);
+  });
+
+  it("録音ごとでは 10 位に入らない作品も、合算してから 10 件に絞る", async () => {
+    const covers = ["A", "B", "C"].map((name) => ({ title: "Night", artist: `Singer ${name}` }));
+    for (const track of covers) await registerWork({ track });
+    const rivals = Array.from({ length: 11 }, (_, index) => ({
+      title: `Rival ${String(index).padStart(2, "0")}`,
+      artist: "Rival",
+    }));
+    await play(
+      ...covers.map((track, index) => ({ ...track, at: `2026-12-27T00:0${index}:00Z` })),
+      ...rivals.flatMap((track, index) =>
+        ["00", "01"].map((hour) => ({
+          ...track,
+          at: `2026-12-28T${hour}:${String(index).padStart(2, "0")}:00Z`,
+        })),
+      ),
+    );
+    const { body } = await readMusic();
+    expect(body.topTracks).toHaveLength(10);
+    expect(JSON.stringify(body.topTracks)).not.toContain("Singer");
+    expect(
+      body.topWorks.map(({ title, count }: { title: string; count: number }) => [title, count]),
+    ).toEqual([
+      ["Night", 3],
+      ...rivals
+        .slice(2)
+        .reverse()
+        .map(({ title }) => [title, 2]),
+    ]);
+  });
+
+  it("作品の回数・録音の数・代表の録音は、選んだ期間の中だけで決める", async () => {
+    await registerWork({ track: COVER });
+    await play(
+      { ...COVER, at: "2026-12-21T14:59:59Z" },
+      { ...ORIGINAL, at: "2026-12-21T15:00:00Z" },
+      { ...COVER, at: "2026-11-28T14:59:59Z" },
+    );
+    const works = async (period: string) => (await readMusic(`?period=${period}`)).body.topWorks;
+    expect(await works("7d")).toEqual([{ ...ORIGINAL, count: 1, recordingCount: 1 }]);
+    expect(await works("30d")).toEqual([{ ...ORIGINAL, count: 2, recordingCount: 2 }]);
+    expect(await works("all")).toEqual([{ ...ORIGINAL, count: 3, recordingCount: 2 }]);
+  });
+
+  it("再生中・最近・順位で、登録済み・表記だけ・通常の曲を区別する", async () => {
+    const labeled = { title: "【歌ってみた】朝の歌", artist: "Singer A" };
+    const regular = { title: "Undercover", artist: "Example" };
+    await registerWork({ track: COVER });
+    await play(
+      { ...COVER, at: "2026-12-28T02:00:00Z" },
+      { ...labeled, at: "2026-12-28T01:00:00Z" },
+      { ...regular, at: "2026-12-28T00:00:00Z" },
+    );
+    const tracks = [{ ...COVER, cover: COVER_OF_NIGHT }, { ...labeled, cover: null }, regular];
+
+    const { body } = await readMusic();
+    expect(body.recent).toEqual(tracks.map((track) => ({ ...track, listenedOn: "2026-12-28" })));
+    expect(body.topTracks).toEqual(tracks.map((track) => ({ ...track, count: 1 })));
+    expect(body.topWorks).toEqual(
+      tracks.map((track) => ({ ...track, count: 1, recordingCount: 1 })),
+    );
+    for (const [index, played] of [COVER, labeled, regular].entries()) {
+      await submit({
+        type: "playing_now",
+        payload: [listen({ ...played, title: `[MV] ${played.title}` })],
+      });
+      const { nowPlaying } = (await readMusic("?view=now")).body;
+      expect(nowPlaying).toEqual({ ...tracks[index], expiresInMs: 10 * 60_000 });
+    }
+  });
+
+  it("カバーでないと登録した別表記は、曲名の表記より優先し、原曲と合算する", async () => {
+    const alias = { title: "Night (Cover)", artist: "Original Band Official" };
+    await play(
+      { ...ORIGINAL, at: "2026-12-28T00:00:00Z" },
+      { ...alias, at: "2026-12-28T01:00:00Z" },
+    );
+    expect((await readMusic()).body.recent[0].cover).toBeNull();
+
+    await registerWork({ track: alias, isCover: false });
+    const { body } = await readMusic();
+    expect(body.recent[0]).toEqual({ ...alias, listenedOn: "2026-12-28" });
+    expect(body.topWorks).toEqual([{ ...alias, count: 2, recordingCount: 2 }]);
+  });
+
+  it("対応や記録を消すと、次の表示から元に戻る", async () => {
+    await registerWork({ track: OTHER_COVER });
+    await play(
+      { ...ORIGINAL, at: "2026-12-28T00:00:00Z" },
+      { ...OTHER_COVER, at: "2026-12-28T01:00:00Z" },
+    );
+    expect((await readMusic()).body.topWorks).toHaveLength(1);
+
+    await sql`delete from music_track_work`;
+    expect((await readMusic()).body.topWorks).toEqual([
+      { ...OTHER_COVER, count: 1, recordingCount: 1 },
+      { ...ORIGINAL, count: 1, recordingCount: 1 },
+    ]);
+
+    await sql`delete from music_listen where artist = ${OTHER_COVER.artist}`;
+    expect((await readMusic()).body.topWorks).toEqual([
+      { ...ORIGINAL, count: 1, recordingCount: 1 },
+    ]);
   });
 });

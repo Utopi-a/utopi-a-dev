@@ -1,4 +1,4 @@
-import { integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /** 再生アプリが「聴いた」と確定した記録。実際に聴いた長さは送られてこないので持たない。 */
 export const musicListen = pgTable(
@@ -29,4 +29,17 @@ export const musicNowPlaying = pgTable("music_now_playing", {
   mediaPlayer: text("media_player"),
   releaseMbid: uuid("release_mbid"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/**
+ * 確認済みの録音と原曲の対応。行の無い録音は、自分の track_key をそのまま作品とみなす。
+ * work_key は原曲の track_key で、さらに先へはたどらない。
+ */
+export const musicTrackWork = pgTable("music_track_work", {
+  trackKey: text("track_key").primaryKey(),
+  workKey: text("work_key").notNull(),
+  originalTitle: text("original_title").notNull(),
+  originalArtist: text("original_artist").notNull(),
+  // false は原曲の別表記など。曲名にカバーの表記があっても、こちらを優先する
+  isCover: boolean("is_cover").notNull(),
 });

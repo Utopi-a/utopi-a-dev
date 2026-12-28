@@ -24,6 +24,8 @@ createdb -h 127.0.0.1 -p 55443 -U music music_local
 
 export DATABASE_URL=postgres://music@127.0.0.1:55443/music_local
 export MUSIC_TOKEN=local-trial-token MUSIC_PUBLIC=true
+# 認証の設定は、音楽を使わないページも含めサイト全体の起動に必要
+export BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_URL=http://localhost:3000
 pnpm exec drizzle-kit migrate
 pnpm exec next dev --turbopack
 ```

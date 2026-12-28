@@ -1,4 +1,6 @@
 import Image from "next/image";
+import { HomeListening } from "@/features/music/home-listening/home-listening";
+import { isMusicPublic } from "@/features/music/is-music-public";
 import { EntryRow } from "@/features/portfolio/entry-row/entry-row";
 import { NameVariants } from "@/features/portfolio/name-variants/name-variants";
 import { siteProfile } from "@/features/portfolio/site-config";
@@ -24,6 +26,7 @@ export function HomeView() {
             <NameVariants variants={[siteProfile.name, "ユートピア", "utopi-a"]} />
           </h1>
           <SocialLinks />
+          {isMusicPublic() ? <HomeListening /> : null}
         </div>
       </section>
 

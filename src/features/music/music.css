@@ -1,0 +1,129 @@
+/* 曲名は長さも文字種も選べないので、どこでも折り返せるようにして横へはみ出させない */
+.music-row,
+.music-track {
+  overflow-wrap: anywhere;
+}
+
+.music-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-block: 0.75rem;
+}
+
+/* 行の余白が EntryRow の半分なので、見出しを 1 行目にそろえる量も合わせる */
+@media (min-width: 64rem) {
+  .pf-section:has(> .pf-section-body > .pf-list.music-recent:first-child) > .site-heading {
+    padding-block-start: calc(0.75rem + 1px);
+  }
+}
+
+.music-track {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.music-title {
+  min-inline-size: 0;
+}
+
+.music-artist,
+.music-meta,
+.music-note,
+.music-subheading {
+  font-size: var(--site-step--1);
+  color: var(--muted-foreground);
+}
+
+.music-meta {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-subheading {
+  margin-block-end: 0.5rem;
+}
+
+.music-rankings {
+  display: grid;
+  gap: 3rem 2rem;
+}
+
+@media (min-width: 40rem) {
+  .music-rankings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.music-periods {
+  display: flex;
+  gap: 0.5rem;
+  margin-inline-start: -0.75rem;
+}
+
+.music-period {
+  min-block-size: 2.25rem;
+  padding-inline: 0.75rem;
+  border-radius: 0.25rem;
+  font-size: var(--site-step--1);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 150ms var(--site-ease);
+}
+
+.music-period:hover,
+.music-period[aria-pressed="true"] {
+  color: var(--primary);
+}
+
+.music-period[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.5em;
+}
+
+.music-period:focus-visible,
+.music-home-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 取得を待つ間も 1 行分の高さを取り、曲が出たときに名前や SNS が動かないようにする */
+.music-home {
+  min-block-size: 1.8em;
+  font-size: var(--site-step--1);
+}
+
+.music-home-link {
+  display: flex;
+  gap: 0.75rem;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  border-radius: 0.25rem;
+  color: var(--site-text-body);
+  transition: color 150ms var(--site-ease);
+}
+
+.music-home-link:hover {
+  color: var(--primary);
+}
+
+.music-home-label {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.music-home-track {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-period,
+  .music-home-link {
+    transition: none;
+  }
+}

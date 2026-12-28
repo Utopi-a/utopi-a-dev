@@ -1,0 +1,23 @@
+"use client";
+
+import Link from "next/link";
+import { useListeningNow } from "@/features/music/listening-summary/use-listening-summary";
+import "@/features/music/music.css";
+
+export function HomeListening() {
+  const { nowPlaying, recent } = useListeningNow();
+  const track = nowPlaying ?? recent?.[0];
+
+  return (
+    <div className="music-home">
+      {track ? (
+        <Link href="/music" prefetch={false} className="music-home-link">
+          <span className="music-home-label">{nowPlaying ? "再生中" : "最近聴いた曲"}</span>
+          <span className="music-home-track">
+            {track.title} / {track.artist}
+          </span>
+        </Link>
+      ) : null}
+    </div>
+  );
+}

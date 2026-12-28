@@ -43,3 +43,20 @@ it("読み込みに失敗した画像は消え、同じ曲の更新では戻ら�
   rerender(<TrackArtwork track={{ ...covered, title: "朝の歌" }} />);
   expect(container.querySelector("img")).toHaveAttribute("src", "/covers/night.jpg");
 });
+
+it("CORS を許可しない配信元の画像は同一オリジン経由で読み込み、失敗したらレコードに戻す", () => {
+  const artworkUrl = "https://nicovideo.cdn.nimg.jp/thumbnails/100/100.200";
+  const { container } = render(<TrackArtwork track={{ ...track, artworkUrl }} />);
+  const image = container.querySelector("img") as HTMLImageElement;
+  const source = new URL(image.src);
+
+  expect(source.origin).toBe(window.location.origin);
+  expect(source.pathname).toBe("/_next/image");
+  expect(source.searchParams.get("url")).toBe(artworkUrl);
+  expect(image).toHaveClass("music-artwork-cover");
+  expect(image).toHaveAttribute("alt", "");
+
+  fireEvent.error(image);
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("svg")).toBeInTheDocument();
+});

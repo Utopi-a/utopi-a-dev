@@ -1,5 +1,8 @@
+import Image from "next/image";
 import { type CSSProperties, useState } from "react";
 import type { Track } from "@/features/music/listening-summary/listening-summary";
+
+const NICO_THUMBNAIL_PREFIX = "https://nicovideo.cdn.nimg.jp/thumbnails/";
 
 /** 曲名とアーティスト名は必ず隣に文字で出すので、ジャケットは装飾として扱う。 */
 export function TrackArtwork({ track }: { track: Track }) {
@@ -31,8 +34,23 @@ function CoverImage({ src }: { src: string }) {
   const [hasFailed, setHasFailed] = useState(false);
   if (hasFailed) return null;
 
+  // この配信元は CORS を許可せず、下の img では読み込めないので、同一オリジンの画像最適化を通す
+  if (src.startsWith(NICO_THUMBNAIL_PREFIX)) {
+    return (
+      <Image
+        className="music-artwork-cover"
+        alt=""
+        // 表示の大きさは CSS で決まる。横長の画像を正方形に切り抜いてもぼやけない幅を指定する
+        width={128}
+        height={128}
+        src={src}
+        onError={() => setHasFailed(true)}
+      />
+    );
+  }
+
   return (
-    // biome-ignore lint/performance/noImgElement: 配信元の小さな画像をそのまま使い、画像最適化の対象ドメインを増やさない
+    // biome-ignore lint/performance/noImgElement: 配信元の小さな画像をそのまま使い、画像最適化の対象は CORS 非対応の配信元に限る
     <img
       className="music-artwork-cover"
       alt=""

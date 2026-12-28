@@ -99,11 +99,6 @@ final class ListenHistory {
         return total;
     }
 
-    /** 再度オンにしたときに送る履歴がないか。履歴がオフか消去中なら送らない。 */
-    boolean hasNoPending(Player player) {
-        return consent.state() != ListenConsent.State.ON || pending.getOrDefault(player, -1) == 0;
-    }
-
     /** どのスレッドからでも呼べる。 */
     Problem problem() {
         if (storageFailed) return Problem.STORAGE;

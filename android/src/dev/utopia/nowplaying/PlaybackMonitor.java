@@ -108,10 +108,6 @@ final class PlaybackMonitor {
         return history.sendable();
     }
 
-    boolean hasNoPendingListens(Player player) {
-        return history.hasNoPending(player);
-    }
-
     boolean shares(Player player) {
         return sharing.grants().containsKey(player);
     }

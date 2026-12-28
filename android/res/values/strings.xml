@@ -13,8 +13,8 @@
     <string name="share_poweramp">Poweramp</string>
     <string name="share_youtube_music">YouTube Music（Morphe）</string>
     <string name="share_scope">YouTube Music 内で再生した動画も対象です。通常の YouTube は、Morphe 版も含めて共有しません。</string>
-    <string name="share_pending_title">未送信の履歴も送ります</string>
-    <string name="share_pending_message">%1$s をオンにすると、端末に残っている未送信の履歴も www.utopi-a.dev に送ります。</string>
+    <string name="share_pending_title">このアプリの共有を再開しますか</string>
+    <string name="share_pending_message">%1$s の再生状況と履歴を共有します。未送信の履歴があれば、あわせて送ります。</string>
     <string name="share_pending_confirm">オンにして送る</string>
     <string name="share_save_failed">今はオフですが、設定を端末に保存できませんでした。アプリが再起動するとオンに戻ることがあります。空き容量を確かめて、一度オンにしてからオフにし直してください</string>
 

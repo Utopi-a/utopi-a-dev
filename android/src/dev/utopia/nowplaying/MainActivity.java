@@ -97,7 +97,8 @@ public final class MainActivity extends Activity {
 
     private void changeSharing(Player player) {
         boolean sharing = !monitor.shares(player);
-        if (!sharing || monitor.hasNoPendingListens(player)) {
+        // 未送信の件数は DB エラーで実際とずれうるため、0 件でも確認を省かない。
+        if (!sharing || monitor.historyState() != ListenConsent.State.ON) {
             setShared(player, sharing);
             return;
         }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">再生中の曲を共有</string>
+    <string name="disclosure">Poweramp と YouTube Music で再生中の曲名・アーティスト名・長さ・再生位置・速度を www.utopi-a.dev に送り、サイトに表示します。</string>
+    <string name="token_hint">トークン</string>
+    <string name="token_hint_saved">トークン（保存済み）</string>
+    <string name="enable">確認して共有を始める</string>
+    <string name="access">通知へのアクセスを設定</string>
+    <string name="access_reason">再生状態を受け取るために Android が求める許可です。通知の内容は読み取りません。</string>
+    <string name="disable">共有を止める</string>
+
+    <string name="status_off">共有していません</string>
+    <string name="status_rejected">トークンが無効になったため、共有を止めました</string>
+    <string name="status_needs_access">通知へのアクセスを許可すると共有が始まります</string>
+    <string name="status_waiting">再生を待っています</string>
+    <string name="status_sharing">再生中の曲を共有しています</string>
+    <string name="status_failing">送信できませんでした。再試行します</string>
+    <string name="status_validating">トークンを確認しています</string>
+
+    <string name="token_missing">トークンを入力してください</string>
+    <string name="token_invalid">トークンが正しくありません</string>
+    <string name="token_unreachable">トークンを確認できませんでした。通信状態を確かめて、もう一度お試しください</string>
+</resources>

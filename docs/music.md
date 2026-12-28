@@ -68,11 +68,35 @@ E2E_DATABASE_URL=postgres://music@127.0.0.1:55443/postgres pnpm test:music-serve
 - API の URL: `https://<サイトのドメイン>/api/music/`（末尾の `/` まで。アプリが `1/submit-listens` を続けて付ける）
 - トークン: `MUSIC_TOKEN` の値
 
-Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweramp と YouTube Music Morphe だけを選びます。「再生中の状態情報を送信する」をオンにします。
+Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweramp と YouTube Music Morphe だけを選びます。Pano だけを使う場合は「再生中の状態情報を送信する」をオンにします。
 
 [Pano の送信処理](https://github.com/kawaiiDango/pano-scrobbler/blob/a7b9f5da145da319ea39b3ef0dceaaf77af194c1/composeApp/src/commonMain/kotlin/com/arn/scrobble/api/listenbrainz/ListenBrainz.kt#L80-L119)によると、Google Play 版は再生元のアプリ名を送信しません。曲とアーティストの順位は集計できますが、その記録からアプリ別の内訳は復元できません。
 
-## 停止・一時停止を反映する設定
+## Android から再生位置と停止を送る
+
+Poweramp と YouTube Music Morphe で、履歴は Pano、今の再生状態は [Android アプリ](../android/) が送ります。アプリを有効にすると、公開中のサイトでは再生位置、曲の長さ、再生速度も誰でも確認できます。
+
+1. Android アプリをインストールし、Pano と同じ `MUSIC_TOKEN` を貼り付け、「確認して共有を始める」を押します。
+2. 「通知へのアクセスを設定」を押し、Android の「通知へのアクセス」を許可します。アプリは [MediaSession](https://developer.android.com/reference/android/media/session/MediaSessionManager) から再生状態を取得します。通知の本文は使いません。
+3. Pano の「再生中の状態情報を送信する」だけをオフにします。履歴の送信は続けます。Automate で停止を送っていた場合は、そのフローも止めます。
+4. 再生すると `/music` に「再生中」が現れます。一時停止して次の画面更新で消え、再開して再び表示されれば設定完了です。
+
+再生、再開、一時停止、停止は Android から直接検知します。曲の切り替え時に一瞬止まることがあるので、約 1 秒待ってから送ります。再生中は約 30 秒ごとにも状態を送ります。サイトは受け取った位置と再生速度から表示を進めます。停止が届かない場合も、最後の受信から 75 秒で「再生中」の表示期限が切れます。通信が途切れたり Android が処理を休止したりすると、再生が続いていても一時的に消えることがあります。
+
+端末からジャケットは送りません。画像はサイト側で検索します。毎日 2 時間、30 日間再生すると、定期送信は約 7,200 回です。本文が 105 バイトなら月約 0.76 MB です。曲の切り替え、停止、認証、通信のヘッダー、暗号化、Pano や音楽配信アプリの通信は別です。
+
+### 送信 API
+
+どちらも `Authorization: token <MUSIC_TOKEN>` が必要です。履歴や再生回数は変わりません。
+
+- `POST /api/music/1/playback` は JSON で曲名、アーティスト名、曲の長さ、再生位置、再生速度を受け取ります。長さや位置が不明なら該当する値を `null` にします。
+- `POST /api/music/1/stop` は本文なしで現在の表示を消します。対象は 1 台です。複数台から送ると、別の端末が再生中の曲を消すことがあります。
+
+```json
+{"title":"曲名","artist":"アーティスト名","durationMs":240000,"positionMs":32000,"speed":1}
+```
+
+### Pano だけを使う場合と Automate で停止を送る場合
 
 [Pano の再生通知](https://github.com/kawaiiDango/pano-scrobbler/blob/a7b9f5da145da319ea39b3ef0dceaaf77af194c1/composeApp/src/commonMain/kotlin/com/arn/scrobble/media/ScrobbleQueue.kt#L91-L126)は、再生が始まったことを知らせます。停止や一時停止の通知はないため、画面には「直近の再生」と表示します。追加設定なしでは、曲の長さを目安に表示を終了します。
 
@@ -97,7 +121,7 @@ Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweram
 
 | 種類 | 扱い |
 | --- | --- |
-| `playing_now` | 1 行だけの再生中を上書きする。履歴や回数には入れない |
+| `playing_now` | Android アプリから届いた再生状態の有効期限内は無視し、それ以外は現在の曲を上書きする。履歴や回数には入れない |
 | `single` | 1 件を履歴に保存する |
 | `import` | 1〜1000 件をまとめて保存する。1 件でも不正なら全件を保存しない |
 
@@ -180,7 +204,7 @@ UUID でない `release_mbid` は捨て、再生記録は保存します。送�
 
 ## 公開する範囲
 
-`GET /api/music` は曲名、アーティスト名、聴いた日付（日本時間）、回数、再生中の表示期限までの残り時間、曲の画像の URL、登録した原曲の曲名とアーティスト名、原曲ごとの録音の種類数だけを返します。登録した原曲の情報は、その録音の記録とともに公開されるので、公開してよい内容だけを登録します。Cover Art Archive の URL はリリース ID を含むので、どのアルバムかが分かります。再生アプリ、アルバム名、曲の長さ、正確な時刻は受け取った場合だけ DB に保存し、公開しません。ただし、画面や API を見続けている人には、再生中の曲が変わったおおよその時刻が分かります。
+`GET /api/music` は曲名、アーティスト名、聴いた日付（日本時間）、回数、再生中の表示期限までの残り時間、曲の画像の URL、登録した原曲の曲名とアーティスト名、原曲ごとの録音の種類数を返します。Android アプリから届いた再生状態の有効期限内は、`nowPlaying.playback` に再生位置、長さ、速度も含めます。登録した原曲の情報は、その録音の記録とともに公開されるので、公開してよい内容だけを登録します。Cover Art Archive の URL はリリース ID を含むので、どのアルバムかが分かります。再生アプリ、アルバム名、正確な時刻は受け取った場合だけ DB に保存し、公開しません。ただし、画面や API を見続けている人には、再生中の曲が変わったおおよその時刻が分かります。
 
 `GET /api/music?view=now` は再生中と最近の記録だけを返し、集計をしません。画面は表示中のタブからこれを 5 秒ごと、順位を 60 秒ごとに取得します。再生中の期限が延びて見えないよう CDN には残さないので、見ている人の数だけ DB への問い合わせが増えます。
 

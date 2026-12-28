@@ -21,9 +21,12 @@ const serwist = new Serwist({
   runtimeCaching: [
     {
       // 認証付き帳簿とその GET を端末に保存すると、古い残数やロック状態を返してしまう。
+      // 再生中の曲は残り時間を相対値で返すため、保存した応答を返すと期限が延び続ける。
       matcher: ({ sameOrigin, url: { pathname } }) =>
         sameOrigin &&
         (pathname.startsWith("/api/ammo-ledger/") ||
+          pathname === "/api/music" ||
+          pathname.startsWith("/api/music/") ||
           (pathname.startsWith("/lab/ammo-ledger") && pathname !== "/lab/ammo-ledger/~offline")),
       handler: new NetworkOnly(),
     },

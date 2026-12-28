@@ -38,6 +38,7 @@
     "icons:render": "pnpm dlx tsx src/features/portfolio/brand-icons/render-brand-images.ts",
     "test:ammo-server": "vitest run --config vitest.ammo-server.config.ts",
     "test:gallery-server": "vitest run --config vitest.gallery-server.config.ts",
+    "test:music-server": "vitest run --config vitest.music-server.config.ts",
     "test:ammo-e2e": "playwright test --config playwright.ammo-ledger.config.ts"
   },
   "dependencies": {

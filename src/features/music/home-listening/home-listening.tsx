@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useListeningNow } from "@/features/music/listening-summary/use-listening-summary";
+import { useHomeListening } from "@/features/music/listening-summary/use-listening-summary";
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 import "@/features/music/music.css";
 
 export function HomeListening() {
-  const { nowPlaying, recent } = useListeningNow();
+  const { nowPlaying, recent } = useHomeListening();
   const track = nowPlaying ?? recent?.[0];
 
   return (

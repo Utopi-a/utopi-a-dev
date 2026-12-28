@@ -360,3 +360,223 @@ it("ホームではカバーとだけ示し、通常の曲には付けない", a
   await act(() => vi.advanceTimersByTimeAsync(6_000));
   expect(screen.queryByText("カバー")).not.toBeInTheDocument();
 });
+
+type Listen = ListeningNow["recent"][number];
+
+const nightListen: Listen = { ...track, listenedOn: "2026-12-28" };
+const morningListen: Listen = { title: "朝の歌", artist: "Example", listenedOn: "2026-12-28" };
+
+/** 公開 API と同じく view ごとに別の本文を返す。順位の回数は記録の件数にする */
+function serveMusic(initial: Partial<ListeningNow> = {}) {
+  const state = { nowPlaying: null, recent: [nightListen], ...initial } as ListeningNow;
+  respond = (url) => {
+    const { searchParams } = new URL(url, "https://example.com");
+    const { nowPlaying, recent } = state;
+    switch (searchParams.get("view")) {
+      case "home":
+        return Response.json({ nowPlaying, recent: recent.slice(0, 1) });
+      case "now":
+        return Response.json({ nowPlaying, recent });
+      case "ranking":
+        return Response.json({
+          period: searchParams.get("period"),
+          topTracks: [{ title: "集計した曲", artist: "Example", count: recent.length }],
+          topWorks: [],
+          topArtists: [],
+        });
+      default:
+        return new Response(null, { status: 400 });
+    }
+  };
+  return state;
+}
+
+/** 前回呼んでからの取得先 */
+function takeRequests() {
+  const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+  vi.mocked(fetch).mockClear();
+  return urls;
+}
+
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+const homeUrl = "/api/music?view=home";
+const nowUrl = "/api/music?view=now";
+const rankingUrl = (period: string) => `/api/music?view=ranking&period=${period}`;
+const playing = { ...track, playback, expiresInMs: 75_000 };
+
+it("ホームは専用の応答だけを、再生中は 5 秒、それ以外は 15 秒ごとに取得する", async () => {
+  const server = serveMusic({ nowPlaying: playing });
+  await renderFresh(<HomeListening />);
+  expect(takeRequests()).toEqual([homeUrl]);
+  await pass(10_000);
+  expect(takeRequests()).toEqual([homeUrl, homeUrl]);
+
+  server.nowPlaying = null;
+  server.recent = [morningListen, nightListen];
+  await pass(5_000);
+  expect(takeRequests()).toEqual([homeUrl]);
+  expect(screen.getByText("朝の歌 / Example")).toBeInTheDocument();
+
+  await pass(14_000);
+  expect(takeRequests()).toEqual([]);
+  server.nowPlaying = playing;
+  await pass(1_000);
+  expect(takeRequests()).toEqual([homeUrl]);
+  await pass(5_000);
+  expect(takeRequests()).toEqual([homeUrl]);
+});
+
+it("音楽ページは、記録が変わらない間は順位を 5 分ごとにだけ取得する", async () => {
+  const server = serveMusic({ nowPlaying: playing });
+  await renderFresh(<MusicView />);
+  expect(takeRequests()).toEqual([nowUrl, rankingUrl("7d")]);
+
+  await pass(60_000);
+  expect(takeRequests()).toEqual(Array(12).fill(nowUrl));
+
+  server.recent = [{ ...nightListen, artworkUrl: "/covers/night.jpg" }];
+  server.nowPlaying = { ...playing, title: "朝の歌" };
+  await pass(235_000);
+  expect(takeRequests()).not.toContain(rankingUrl("7d"));
+  await pass(5_000);
+  expect(takeRequests()).toContain(rankingUrl("7d"));
+});
+
+it("最近の記録が変わったら、表示中の期間の順位を一度だけ取り直す", async () => {
+  const server = serveMusic({ nowPlaying: playing });
+  await renderFresh(<MusicView />);
+  await pass(5_000);
+  takeRequests();
+
+  fireEvent.click(screen.getByRole("button", { name: "30日" }));
+  await pass(0);
+  expect(takeRequests()).toEqual([rankingUrl("30d")]);
+  fireEvent.click(screen.getByRole("button", { name: "楽曲別" }));
+  fireEvent.click(screen.getByRole("button", { name: "音源別" }));
+  await pass(0);
+  expect(takeRequests()).toEqual([]);
+
+  server.recent = [morningListen, nightListen];
+  await pass(5_000);
+  expect(takeRequests()).toEqual([nowUrl, rankingUrl("30d")]);
+  expect(screen.getByText("2回")).toBeInTheDocument();
+  await pass(5_000);
+  expect(takeRequests()).toEqual([nowUrl]);
+});
+
+it("記録が変わる前に始めた順位の応答が後から届いても、新しい順位を上書きしない", async () => {
+  const server = serveMusic({ nowPlaying: playing });
+  await renderFresh(<MusicView />);
+  await pass(4_900);
+
+  const serve = respond;
+  let deliverOldRanking = () => {};
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const response = serve(String(input));
+    if (String(input) === rankingUrl("30d") && server.recent.length === 1) {
+      await new Promise<void>((resolve) => {
+        deliverOldRanking = resolve;
+      });
+    }
+    return response;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "30日" }));
+  await pass(0);
+  expect(screen.getByText("読み込み中")).toBeInTheDocument();
+
+  server.recent = [morningListen, nightListen];
+  await pass(100);
+  expect(screen.getByText("2回")).toBeInTheDocument();
+  deliverOldRanking();
+  await pass(0);
+  expect(screen.getByText("2回")).toBeInTheDocument();
+  expect(screen.queryByText("1回")).not.toBeInTheDocument();
+});
+
+it("記録が変わった直後に、取得したばかりの別の期間へ戻しても、古い順位を使い回さない", async () => {
+  const server = serveMusic({ nowPlaying: playing });
+  await renderFresh(<MusicView />);
+  await pass(4_000);
+  fireEvent.click(screen.getByRole("button", { name: "30日" }));
+  await pass(500);
+  fireEvent.click(screen.getByRole("button", { name: "7日" }));
+  server.recent = [morningListen, nightListen];
+  await pass(500);
+  takeRequests();
+
+  fireEvent.click(screen.getByRole("button", { name: "30日" }));
+  await pass(100);
+  expect(takeRequests()).toEqual([rankingUrl("30d")]);
+  expect(screen.getByText("2回")).toBeInTheDocument();
+});
+
+it("最初の取得に失敗した後で記録が届いたら、先に取れていた順位を取り直す", async () => {
+  const server = serveMusic();
+  const serve = respond;
+  respond = (url) => (url === nowUrl ? new Response(null, { status: 503 }) : serve(url));
+  await renderFresh(<MusicView />);
+  expect(screen.getByText("1回")).toBeInTheDocument();
+
+  server.recent = [morningListen, nightListen];
+  respond = serve;
+  await pass(10_000);
+  expect(screen.getByText("朝の歌")).toBeInTheDocument();
+  expect(screen.getByText("2回")).toBeInTheDocument();
+});
+
+it("公開停止はどちらの応答で分かっても優先し、再公開したら順位も 5 分待たずに戻る", async () => {
+  const server = serveMusic({ nowPlaying: playing });
+  const serve = respond;
+  const { container } = await renderFresh(<MusicView />);
+
+  respond = (url) => (url === nowUrl ? new Response(null, { status: 404 }) : serve(url));
+  await pass(5_000);
+  expect(container).toHaveTextContent("");
+  respond = () => new Response(null, { status: 503 });
+  await pass(15_000);
+  expect(container).toHaveTextContent("");
+  respond = serve;
+  await pass(60_000);
+  expect(screen.getByText("1回")).toBeInTheDocument();
+
+  respond = (url) => (url === nowUrl ? serve(url) : new Response(null, { status: 404 }));
+  server.recent = [morningListen, nightListen];
+  await pass(5_000);
+  expect(container).toHaveTextContent("");
+  respond = serve;
+  await pass(5_000);
+  expect(screen.getByText("2回")).toBeInTheDocument();
+});
+
+it("隠れている間と圏外の間は取得せず、戻ったらすぐ取得して再生中の間隔に戻る", async () => {
+  const server = serveMusic();
+  await renderFresh(
+    <>
+      <HomeListening />
+      <MusicView />
+    </>,
+  );
+  await pass(6_000);
+  takeRequests();
+
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pass(10 * 60_000);
+  expect(takeRequests()).toEqual([]);
+
+  server.nowPlaying = playing;
+  visibility.mockRestore();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pass(0);
+  expect(takeRequests().sort()).toEqual([homeUrl, nowUrl, rankingUrl("7d")]);
+  await pass(5_000);
+  expect(takeRequests().sort()).toEqual([homeUrl, nowUrl]);
+
+  window.dispatchEvent(new Event("offline"));
+  await pass(10 * 60_000);
+  expect(takeRequests()).toEqual([]);
+  window.dispatchEvent(new Event("online"));
+  await pass(0);
+  expect(takeRequests().sort()).toEqual([homeUrl, nowUrl, rankingUrl("7d")]);
+});

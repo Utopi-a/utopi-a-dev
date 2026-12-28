@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import useSWR from "swr";
+import { useEffect, useRef, useState } from "react";
+import useSWR, { useSWRConfig } from "swr";
 import type {
   ListeningNow,
   ListeningPeriod,
   ListeningRanking,
 } from "@/features/music/listening-summary/listening-summary";
 
-const NOW_REFRESH_MS = 5_000;
-const RANKING_REFRESH_MS = 60_000;
+const ACTIVE_REFRESH_MS = 5_000;
+const IDLE_REFRESH_MS = 15_000;
+const RANKING_REFRESH_MS = 5 * 60_000;
+const RANKING_URL = "/api/music?view=ranking";
 const POSITION_TICK_MS = 1_000;
 
 async function fetchMusic<T>(url: string) {
@@ -36,10 +38,25 @@ async function fetchListeningNow(url: string) {
   };
 }
 
-export function useListeningNow() {
-  const { data, error } = useSWR("/api/music?view=now", fetchListeningNow, {
-    refreshInterval: NOW_REFRESH_MS,
+type ListeningNowData = Awaited<ReturnType<typeof fetchListeningNow>>;
+
+function useListeningNow({
+  view,
+  ...callbacks
+}: {
+  view: "home" | "now";
+  onSuccess?: (data: ListeningNowData) => void;
+  onError?: () => void;
+}) {
+  const [refreshInterval, setRefreshInterval] = useState(IDLE_REFRESH_MS);
+  const { data, error } = useSWR(`/api/music?view=${view}`, fetchListeningNow, {
+    ...callbacks,
+    refreshInterval,
   });
+
+  // 関数で渡すと次の取得まで間隔が変わらず、タブ復帰で再生に気づいても待たされるので、値で渡す
+  const nextRefreshInterval = data?.nowPlaying ? ACTIVE_REFRESH_MS : IDLE_REFRESH_MS;
+  if (refreshInterval !== nextRefreshInterval) setRefreshInterval(nextRefreshInterval);
 
   // 停止は通知されるとは限らず、次の取得も失敗しうるので、期限が来たら手元だけで消す
   const [clearedAt, setClearedAt] = useState(0);
@@ -80,11 +97,48 @@ export function usePlaybackPosition({
   return durationMs === null ? position : Math.min(position, durationMs);
 }
 
-export function useListeningRanking({ period }: { period: ListeningPeriod }) {
-  const { data, error } = useSWR(
-    `/api/music?period=${period}`,
+export function useHomeListening() {
+  return useListeningNow({ view: "home" });
+}
+
+function buildRecentKey({ recent }: Pick<ListeningNow, "recent">) {
+  return JSON.stringify(recent.map(({ title, artist, listenedOn }) => [title, artist, listenedOn]));
+}
+
+/** 順位は集計が重いので、最近の記録が変わったときにだけ、定期取得を待たずに取り直す */
+export function useMusicListening({ period }: { period: ListeningPeriod }) {
+  const { mutate } = useSWRConfig();
+  // undefined は初回の応答待ち、null は順位と見比べられる記録がない状態
+  const rankedRecentKey = useRef<string | null>(undefined);
+
+  const { isPrivate, hasError, ...now } = useListeningNow({
+    view: "now",
+    onSuccess: (data) => {
+      const previousKey = rankedRecentKey.current;
+      const recentKey = data && buildRecentKey(data);
+      rankedRecentKey.current = recentKey;
+      if (recentKey === null) return;
+
+      const isChanged = previousKey !== undefined && previousKey !== recentKey;
+      if (!isChanged && ranking !== null) return;
+      // 表示していない期間も対象にし、記録が変わる前に始めた取得を使い回させない
+      void mutate((key) => typeof key === "string" && key.startsWith(RANKING_URL));
+    },
+    onError: () => {
+      rankedRecentKey.current ??= null;
+    },
+  });
+  const { data: ranking, error: rankingError } = useSWR(
+    `${RANKING_URL}&period=${period}`,
     (url: string) => fetchMusic<ListeningRanking>(url),
     { refreshInterval: RANKING_REFRESH_MS },
   );
-  return { ranking: data, hasError: error !== undefined };
+
+  return {
+    ...now,
+    ranking,
+    isPrivate: isPrivate || ranking === null,
+    hasNowError: hasError,
+    hasRankingError: rankingError !== undefined,
+  };
 }

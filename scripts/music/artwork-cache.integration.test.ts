@@ -27,6 +27,7 @@ let sql: ReturnType<typeof postgres>;
 let databaseCreated = false;
 let getDb: typeof import("@/db").getDb | undefined;
 let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
+let submitPlayback: typeof import("@/app/api/music/1/playback/route").POST;
 let getMusic: typeof import("@/app/api/music/route").GET;
 let refreshArtwork: typeof import("@/features/music/artwork-cache").refreshArtwork;
 const fetchStub = vi.fn<typeof fetch>();
@@ -90,6 +91,7 @@ beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", target.toString());
   ({ getDb } = await import("@/db"));
   ({ POST: submitListens } = await import("@/app/api/music/1/submit-listens/route"));
+  ({ POST: submitPlayback } = await import("@/app/api/music/1/playback/route"));
   ({ GET: getMusic } = await import("@/app/api/music/route"));
   ({ refreshArtwork } = await import("@/features/music/artwork-cache"));
 });
@@ -195,6 +197,33 @@ it("保存と応答の後に検索し、見つけた画像をすべての曲の�
     expect(shown.artworkUrl).toBe(COVER_URL);
   }
   expect(fetchStub).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["見つかった", deezerFound, COVER_URL],
+  ["見つからない", deezerMissed, undefined],
+])("再生状態が繰り返し届いても、画像が%s曲の検索は 1 回だけにする", async (_name, respond, url) => {
+  searchDeezer.mockImplementation(respond);
+  for (let sent = 0; sent < 5; sent += 1) {
+    vi.setSystemTime(NOW.getTime() + sent * 30_000);
+    const response = await submitPlayback(
+      new Request("http://localhost/api/music/1/playback", {
+        method: "POST",
+        headers: { Authorization: `token ${TOKEN}` },
+        body: JSON.stringify({
+          title: "夜の歌",
+          artist: "Example",
+          durationMs: 180_000,
+          positionMs: sent * 30_000,
+          speed: 1,
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    await runScheduled();
+  }
+  expect(searchDeezer).toHaveBeenCalledTimes(1);
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(url);
 });
 
 it("どの検索先にも、アルバム名・再生アプリ・曲の長さ・トークンを送らない", async () => {

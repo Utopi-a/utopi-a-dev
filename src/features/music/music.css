@@ -139,6 +139,37 @@
   align-items: flex-end;
 }
 
+.music-playback {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-inline-size: 28rem;
+  margin-block-start: 0.75rem;
+}
+
+.music-progress {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: 0.1875rem;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--border);
+}
+
+.music-progress::-webkit-progress-bar {
+  background-color: transparent;
+}
+
+.music-progress::-webkit-progress-value {
+  background-color: var(--primary);
+}
+
+.music-progress::-moz-progress-bar {
+  background-color: var(--primary);
+}
+
 /* 切り替えボタンと文字だけの見出しで高さが違っても、左右の一覧の 1 行目をそろえる */
 .music-ranking-head {
   display: flex;

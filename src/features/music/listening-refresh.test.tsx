@@ -66,7 +66,7 @@ it("更新に失敗し続けても、期限が過ぎた再生中は消える", a
   expect(screen.queryByText("夜の歌 / Example")).not.toBeInTheDocument();
 });
 
-it("再生開始しか分からないので、ホームでも音楽ページでも再生中とは言い切らない", async () => {
+it("再生位置が届かない曲は開始しか分からないので、ホームでも音楽ページでも再生中とは言い切らない", async () => {
   respond = () => summary({ nowPlaying: { ...track, expiresInMs: 180_000 } });
   const { container } = await renderFresh(
     <>
@@ -78,6 +78,95 @@ it("再生開始しか分からないので、ホームでも音楽ページで�
   const section = screen.getByRole("heading", { name: "直近の再生" }).closest("section");
   expect(section).toHaveTextContent("夜の歌Example");
   expect(container).not.toHaveTextContent("再生中");
+});
+
+const playback = { positionMs: 60_000, durationMs: 200_000, speed: 1 };
+
+it("再生位置まで届く曲は、ホームでも音楽ページでも再生中と示し、位置は音楽ページだけに出す", async () => {
+  respond = () => summary({ nowPlaying: { ...track, playback, expiresInMs: 75_000 } });
+  const home = await renderFresh(<HomeListening />);
+  expect(screen.getByRole("link")).toHaveTextContent(/^再生中夜の歌 \/ Example$/);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  home.unmount();
+
+  await renderFresh(<MusicView />);
+  expect(screen.getByRole("heading", { name: "再生中" })).toBeInTheDocument();
+  expect(screen.queryByText("直近の再生")).not.toBeInTheDocument();
+  const bar = screen.getByRole("progressbar", { name: "再生位置" });
+  expect(bar).toHaveAttribute("aria-valuetext", "1:00 / 3:20");
+  expect(bar).toHaveAttribute("value", "60000");
+  expect(bar).toHaveAttribute("max", "200000");
+});
+
+it("位置は取得を増やさず再生速度に合わせて進み、曲の長さで止まる", async () => {
+  const fast = { positionMs: 190_000, durationMs: 200_000, speed: 2 };
+  respond = () => summary({ nowPlaying: { ...track, playback: fast, expiresInMs: 75_000 } });
+  await renderFresh(<MusicView />);
+  const requests = vi.mocked(fetch).mock.calls.length;
+
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "3:16 / 3:20");
+  expect(fetch).toHaveBeenCalledTimes(requests);
+
+  respond = () => new Response(null, { status: 503 });
+  await act(() => vi.advanceTimersByTimeAsync(7_000));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "3:20 / 3:20");
+});
+
+it("次の応答が届いたら、その位置に合わせ直す", async () => {
+  respond = () => summary({ nowPlaying: { ...track, playback, expiresInMs: 75_000 } });
+  await renderFresh(<MusicView />);
+
+  const rewound = { ...playback, positionMs: 10_000 };
+  respond = () => summary({ nowPlaying: { ...track, playback: rewound, expiresInMs: 75_000 } });
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0:10 / 3:20");
+});
+
+it("端末の時計が戻っても、位置は飛ばず、期限どおりに消えて次の曲も出る", async () => {
+  respond = () => summary({ nowPlaying: { ...track, playback, expiresInMs: 3_000 } });
+  await renderFresh(<MusicView />);
+
+  vi.setSystemTime(Date.now() - 3_600_000);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "1:02 / 3:20");
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(screen.queryByText("夜の歌")).not.toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+
+  const next = { ...track, title: "朝の歌", playback, expiresInMs: 75_000 };
+  respond = () => summary({ nowPlaying: next });
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  expect(screen.getByText("朝の歌")).toBeInTheDocument();
+});
+
+it("取得に失敗し続けても、位置は手元で進み、期限が来たら曲ごと消える", async () => {
+  respond = () => summary({ nowPlaying: { ...track, playback, expiresInMs: 75_000 } });
+  await renderFresh(<MusicView />);
+  respond = () => new Response(null, { status: 503 });
+
+  await act(() => vi.advanceTimersByTimeAsync(74_000));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "2:14 / 3:20");
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(screen.queryByText("夜の歌")).not.toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+});
+
+it("曲の長さが不明なら経過時間だけ、位置が不明ならどちらも出さない", async () => {
+  const endless = { positionMs: 3_723_000, durationMs: null, speed: 1 };
+  respond = () => summary({ nowPlaying: { ...track, playback: endless, expiresInMs: 75_000 } });
+  const view = await renderFresh(<MusicView />);
+  expect(screen.getByText("1:02:03")).toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  view.unmount();
+
+  const unknown = { ...playback, positionMs: null };
+  respond = () => summary({ nowPlaying: { ...track, playback: unknown, expiresInMs: 75_000 } });
+  await renderFresh(<MusicView />);
+  expect(screen.getByRole("heading", { name: "再生中" }).closest("section")).toHaveTextContent(
+    /^再生中夜の歌Example$/,
+  );
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
 it("停止が届いたら、期限を待たずに次の取得で消える", async () => {
@@ -166,7 +255,7 @@ it("音楽ページでは、曲の行だけにジャケットを付ける", asyn
 it("公開停止を検知したら開いているホームと音楽ページから曲と順位を消す", async () => {
   respond = () =>
     summary({
-      nowPlaying: { ...covered, expiresInMs: 180_000 },
+      nowPlaying: { ...covered, playback, expiresInMs: 75_000 },
       recent: [{ ...nextCovered, listenedOn: "2026-12-28" }],
       topTracks: [{ ...covered, count: 3 }],
       topWorks: [{ ...covered, count: 3, recordingCount: 1 }],
@@ -186,7 +275,7 @@ it("公開停止を検知したら開いているホームと音楽ページか�
   await act(() => vi.advanceTimersByTimeAsync(6_000));
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
   expect(container).not.toHaveTextContent(/夜の歌|朝の歌|Example|3回|4回/);
-  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector("img, progress")).toBeNull();
 });
 
 it("楽曲別に切り替えると、合算した回数と音源数を出し、アーティストの順位は残す", async () => {

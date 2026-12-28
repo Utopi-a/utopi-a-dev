@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Android に依存しない部分（送信の判断・JSON・HTTP）を手元の JVM で検証する。
+set -euo pipefail
+cd "$(dirname "$0")"
+source ./sdk-env.sh
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+code=src/dev/utopia/nowplaying
+javac -encoding UTF-8 -d "$work" \
+  "$code/Playback.java" "$code/PlaybackReporter.java" "$code/MusicApi.java" \
+  test/dev/utopia/nowplaying/NowPlayingTest.java
+java -cp "$work" dev.utopia.nowplaying.NowPlayingTest

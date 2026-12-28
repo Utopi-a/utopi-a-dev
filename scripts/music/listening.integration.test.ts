@@ -13,6 +13,7 @@ let getDb: typeof import("@/db").getDb | undefined;
 let validateToken: typeof import("@/app/api/music/1/validate-token/route").GET;
 let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
 let stopPlaying: typeof import("@/app/api/music/1/stop/route").POST;
+let submitPlayback: typeof import("@/app/api/music/1/playback/route").POST;
 let getMusic: typeof import("@/app/api/music/route").GET;
 
 // 日本時間 2026-12-28 12:00
@@ -55,6 +56,7 @@ beforeAll(async () => {
   ({ GET: validateToken } = await import("@/app/api/music/1/validate-token/route"));
   ({ POST: submitListens } = await import("@/app/api/music/1/submit-listens/route"));
   ({ POST: stopPlaying } = await import("@/app/api/music/1/stop/route"));
+  ({ POST: submitPlayback } = await import("@/app/api/music/1/playback/route"));
   ({ GET: getMusic } = await import("@/app/api/music/route"));
 });
 
@@ -132,6 +134,35 @@ async function stop({
     new Request(`http://localhost/api/music/1/stop${query}`, {
       method: "POST",
       headers: authorization ? { Authorization: authorization } : {},
+    }),
+  );
+  return {
+    status: response.status,
+    cacheControl: response.headers.get("cache-control"),
+    body: await response.json(),
+  };
+}
+
+const PLAYBACK = {
+  title: "夜の歌",
+  artist: "Example",
+  durationMs: 180_000,
+  positionMs: 10_000,
+  speed: 1,
+};
+
+async function sendPlayback({
+  body = JSON.stringify(PLAYBACK),
+  authorization = `token ${TOKEN}`,
+}: {
+  body?: string;
+  authorization?: string | null;
+} = {}) {
+  const response = await submitPlayback(
+    new Request("http://localhost/api/music/1/playback", {
+      method: "POST",
+      headers: authorization ? { Authorization: authorization } : {},
+      body,
     }),
   );
   return {
@@ -344,6 +375,163 @@ describe("再生中", () => {
     expect((await readMusic()).body.nowPlaying).toMatchObject({ title: "朝の歌" });
     const rows = await sql`select title, album from music_now_playing`;
     expect([...rows]).toEqual([{ title: "朝の歌", album: null }]);
+  });
+});
+
+describe("端末からの再生状態", () => {
+  const SAVED = {
+    status: 200,
+    cacheControl: "no-store",
+    body: { status: "ok", code: 200, error: null },
+  };
+  const play = (input: Partial<Record<keyof typeof PLAYBACK, unknown>> = {}) =>
+    sendPlayback({ body: JSON.stringify({ ...PLAYBACK, ...input }) });
+  const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const readNowPlaying = async () => (await readMusic("?view=now")).body.nowPlaying;
+
+  it("位置を応答の時点まで進めて返し、75 秒で消え、履歴には残さない", async () => {
+    expect(await play({ speed: 1.25 })).toEqual(SAVED);
+    expect(await readNowPlaying()).toEqual({
+      title: "夜の歌",
+      artist: "Example",
+      expiresInMs: 75_000,
+      playback: { positionMs: 10_000, durationMs: 180_000, speed: 1.25 },
+    });
+
+    advance(20_000);
+    expect(await readNowPlaying()).toMatchObject({
+      expiresInMs: 55_000,
+      playback: { positionMs: 35_000, speed: 1.25 },
+    });
+    advance(54_999);
+    expect(await readNowPlaying()).toMatchObject({ expiresInMs: 1 });
+    advance(1);
+    expect(await readNowPlaying()).toBeNull();
+    expect(await countListens()).toBe(0);
+  });
+
+  it("次の送信で位置と期限を更新し、曲の長さより先へは進めない", async () => {
+    await play();
+    advance(30_000);
+    await play({ positionMs: 175_000 });
+    expect(await readNowPlaying()).toMatchObject({
+      expiresInMs: 75_000,
+      playback: { positionMs: 175_000 },
+    });
+    advance(30_000);
+    expect(await readNowPlaying()).toMatchObject({ playback: { positionMs: 180_000 } });
+  });
+
+  it("長さや位置が分からなければ null のまま返し、長さが無くても位置は進める", async () => {
+    await play({ durationMs: null });
+    advance(30_000);
+    expect((await readNowPlaying()).playback).toEqual({
+      positionMs: 40_000,
+      durationMs: null,
+      speed: 1,
+    });
+
+    await play({ durationMs: 0, positionMs: null });
+    advance(30_000);
+    expect((await readNowPlaying()).playback).toEqual({
+      positionMs: null,
+      durationMs: null,
+      speed: 1,
+    });
+  });
+
+  it("Pano の再生中を置き換え、アルバムや画像の情報を残さない", async () => {
+    const info = {
+      media_player: "Spotify",
+      release_mbid: "11111111-1111-4111-8111-111111111111",
+    };
+    await submit({ type: "playing_now", payload: [listen({ title: "朝の歌", album: "A", info })] });
+    await play();
+    expect(await readNowPlaying()).toMatchObject({ title: "夜の歌", playback: { speed: 1 } });
+    const rows = await sql`select album, media_player, release_mbid from music_now_playing`;
+    expect([...rows]).toEqual([{ album: null, media_player: null, release_mbid: null }]);
+  });
+
+  it("期限内は Pano の再生中で上書きせず、履歴は保存し、期限が来たら引き継ぐ", async () => {
+    await play();
+    advance(74_999);
+    const pano = { type: "playing_now", payload: [listen({ title: "朝の歌" })] };
+    expect((await submit(pano)).status).toBe(200);
+    expect(await readNowPlaying()).toMatchObject({ title: "夜の歌", expiresInMs: 1 });
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    expect(await countListens()).toBe(1);
+
+    advance(1);
+    await submit(pano);
+    expect(await readNowPlaying()).toEqual({
+      title: "朝の歌",
+      artist: "Example",
+      expiresInMs: 600_000,
+    });
+    const rows = await sql`select position_ms, playback_speed from music_now_playing`;
+    expect([...rows]).toEqual([{ position_ms: null, playback_speed: null }]);
+  });
+
+  it("停止で消え、その後は Pano の再生中も次の再生状態も表示できる", async () => {
+    await play();
+    expect((await stop()).status).toBe(200);
+    expect(await readNowPlaying()).toBeNull();
+    await submit({ type: "playing_now", payload: [listen({ title: "朝の歌" })] });
+    expect(await readNowPlaying()).toMatchObject({ title: "朝の歌" });
+    await play();
+    expect(await readNowPlaying()).toMatchObject({ title: "夜の歌" });
+  });
+
+  it.each([0.1, 8])("速度 %d を受け付ける", async (speed) => {
+    expect((await play({ speed })).status).toBe(200);
+    expect((await readNowPlaying()).playback.speed).toBe(speed);
+  });
+
+  it.each([
+    ["空の曲名", { title: " " }],
+    ["501 文字のアーティスト名", { artist: "a".repeat(501) }],
+    ["NUL を含む曲名", { title: "a\0b" }],
+    ["負の位置", { positionMs: -1 }],
+    ["小数の位置", { positionMs: 1.5 }],
+    ["位置の欠落", { positionMs: undefined }],
+    ["integer に収まらない長さ", { durationMs: 2 ** 31 }],
+    ["停止を表す速度", { speed: 0 }],
+    ["遅すぎる速度", { speed: 0.09 }],
+    ["速すぎる速度", { speed: 8.1 }],
+    ["null の速度", { speed: null }],
+    ["文字列の速度", { speed: "1" }],
+  ])("%s は 400 で拒否する", async (_name, input) => {
+    expect((await play(input)).status).toBe(400);
+    expect(await readNowPlaying()).toBeNull();
+  });
+
+  it("壊れた JSON は 400、16 KiB を超える本文は 413 で拒否する", async () => {
+    expect((await sendPlayback({ body: "{" })).status).toBe(400);
+    expect((await sendPlayback({ body: " ".repeat(16 * 1024 + 1) })).status).toBe(413);
+  });
+
+  it("トークンが違えば 401、サーバーで未設定なら 503 で拒否し、保存しない", async () => {
+    for (const authorization of [null, "token wrong", `Bearer ${TOKEN}`]) {
+      expect(await sendPlayback({ authorization })).toMatchObject({
+        status: 401,
+        cacheControl: "no-store",
+      });
+    }
+    vi.stubEnv("MUSIC_TOKEN", "");
+    expect((await sendPlayback()).status).toBe(503);
+    expect(await readNowPlaying()).toBeNull();
+  });
+
+  it("DB を使えないときは 503 を返し、曲名もトークンもログに出さない", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sql`alter table music_now_playing rename to music_now_playing_unavailable`;
+    try {
+      expect((await play()).status).toBe(503);
+    } finally {
+      await sql`alter table music_now_playing_unavailable rename to music_now_playing`;
+    }
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/夜の歌|integration-token/);
   });
 });
 

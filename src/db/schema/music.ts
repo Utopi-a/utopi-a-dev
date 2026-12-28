@@ -1,4 +1,13 @@
-import { boolean, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  doublePrecision,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 /** 再生アプリが「聴いた」と確定した記録。実際に聴いた長さは送られてこないので持たない。 */
 export const musicListen = pgTable(
@@ -28,6 +37,10 @@ export const musicNowPlaying = pgTable("music_now_playing", {
   durationMs: integer("duration_ms"),
   mediaPlayer: text("media_player"),
   releaseMbid: uuid("release_mbid"),
+  // 受信した時点の位置。受信時刻は expires_at から逆算する
+  positionMs: integer("position_ms"),
+  // null でない行だけが、端末から定期的に届く再生状態を表す
+  playbackSpeed: doublePrecision("playback_speed"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 

@@ -10,6 +10,7 @@ import {
   type ListeningRanking,
   listeningPeriods,
 } from "@/features/music/listening-summary/listening-summary";
+import { computeCurrentPositionMs } from "@/features/music/live-playback";
 import { createArtworkUrlFinder } from "@/features/music/track-artwork";
 import { buildListenKeys, cleanTrackTitle } from "@/features/music/track-identity";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
@@ -65,6 +66,29 @@ async function createPublicTrackBuilder({ tracks, now }: { tracks: StoredTrack[]
   };
 }
 
+function describePlayback({
+  playing: { positionMs, durationMs, playbackSpeed: speed, expiresAt },
+  now,
+}: {
+  playing: Pick<
+    typeof musicNowPlaying.$inferSelect,
+    "positionMs" | "durationMs" | "playbackSpeed" | "expiresAt"
+  >;
+  now: Date;
+}) {
+  if (speed === null) return {};
+  return {
+    playback: {
+      positionMs:
+        positionMs === null
+          ? null
+          : computeCurrentPositionMs({ positionMs, durationMs, speed, expiresAt, now }),
+      durationMs,
+      speed,
+    },
+  };
+}
+
 export async function queryListeningNow({ now }: { now: Date }): Promise<ListeningNow> {
   const [[current], recent] = await Promise.all([
     db
@@ -72,6 +96,9 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
         title: musicNowPlaying.title,
         artist: musicNowPlaying.artist,
         releaseMbid: musicNowPlaying.releaseMbid,
+        durationMs: musicNowPlaying.durationMs,
+        positionMs: musicNowPlaying.positionMs,
+        playbackSpeed: musicNowPlaying.playbackSpeed,
         expiresAt: musicNowPlaying.expiresAt,
       })
       .from(musicNowPlaying)
@@ -100,6 +127,7 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
       ? {
           ...toPublicTrack(playing),
           expiresInMs: playing.expiresAt.getTime() - now.getTime(),
+          ...describePlayback({ playing, now }),
         }
       : null,
     recent: recent.map((listen) => ({

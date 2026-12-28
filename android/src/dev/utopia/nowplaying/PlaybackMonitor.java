@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 対象アプリの再生状態を見張って送る。状態の読み取りも再生状態の通信も 1 本のスレッドで順に行う。
@@ -88,7 +89,7 @@ final class PlaybackMonitor {
 
     private PlaybackMonitor(Context context) {
         settings = new Settings(context);
-        sharing = new PlayerSharing(settings.sharedPlayers());
+        sharing = settings.playerSharing();
         sessions = context.getSystemService(MediaSessionManager.class);
         notifications = context.getSystemService(NotificationManager.class);
         listener = new ComponentName(context, MediaListenerService.class);
@@ -121,6 +122,11 @@ final class PlaybackMonitor {
 
     int sendableListens() {
         return history.sendable();
+    }
+
+    /** 選べるアプリ。初めから共有していた 2 つと、共有中に見つけたアプリ、オン・オフを選んだことのあるアプリ。後の変更は反映されない。 */
+    Set<Player> knownPlayers() {
+        return sharing.known();
     }
 
     boolean shares(Player player) {
@@ -246,6 +252,7 @@ final class PlaybackMonitor {
 
         for (MediaController controller : controllers) controller.unregisterCallback(controllerCallback);
         controllers.clear();
+        rememberPlayers(active);
         Map<Player, Long> grants = sharing.grants();
         for (MediaController controller : active) {
             if (!grants.containsKey(Player.fromPackage(controller.getPackageName()))) continue;
@@ -253,6 +260,18 @@ final class PlaybackMonitor {
             controllers.add(controller);
         }
         refresh();
+    }
+
+    /** 選んでいないアプリの曲を読まないよう、パッケージ名だけを見る。 */
+    private void rememberPlayers(List<MediaController> active) {
+        boolean found = false;
+        for (MediaController controller : active) {
+            Player player = Player.fromPackage(controller.getPackageName());
+            if (player == null || !sharing.discover(player)) continue;
+            settings.rememberPlayer(player);
+            found = true;
+        }
+        if (found) notifyStatus();
     }
 
     private void refresh() {

@@ -28,7 +28,7 @@ final class Artwork {
     }
 
     boolean isSameAs(Artwork other) {
-        return other != null && player == other.player && jpeg.equals(other.jpeg);
+        return other != null && player.equals(other.player) && jpeg.equals(other.jpeg);
     }
 
     /** 上限に収まる中で最も大きく高品質な JPEG を Base64 にする。収まらなければ null。 */

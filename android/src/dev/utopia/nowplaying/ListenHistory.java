@@ -6,7 +6,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 import java.util.Collections;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -257,8 +257,8 @@ final class ListenHistory {
 
     /** 記録と送信の両方のスレッドから呼ぶため、数えてから代入するまでを分けない。 */
     private synchronized void updatePending() {
-        Map<Player, Integer> counts = new EnumMap<>(Player.class);
-        for (Player player : Player.values()) counts.put(player, queue.count(player));
+        Map<Player, Integer> counts = new HashMap<>();
+        for (Player player : sharing.configured()) counts.put(player, queue.count(player));
         pending = counts;
         onStatusChanged.run();
     }

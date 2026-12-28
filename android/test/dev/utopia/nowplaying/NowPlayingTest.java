@@ -131,7 +131,7 @@ public final class NowPlayingTest {
         観測が30秒ごとでも繰り返しを毎回記録する();
         末尾で止まってからの聴き直しを記録する();
         曲名より先に届いた位置で前の曲を失わない();
-        観測の合間に始まった曲の時間を前の曲に数えない();
+        観測の合間に終わった曲を終わりまでしか数えない();
         再生速度に合わせて曲の時間で数える();
         長い途切れは数えない();
         同じ曲でもアプリが違えば別の再生にする();
@@ -450,7 +450,7 @@ public final class NowPlayingTest {
         equal(2, listener.listens.size());
     }
 
-    static void 観測の合間に始まった曲の時間を前の曲に数えない() {
+    static void 観測の合間に終わった曲を終わりまでしか数えない() {
         Listener skipped = new Listener();
         skipped.listen(90_000, 30_000);
         skipped.pass(5_000);
@@ -465,6 +465,15 @@ public final class NowPlayingTest {
         repeated.position = 195_000;
         repeated.listen(30_000, 30_000);
         equal(0, repeated.listens.size());
+
+        Listener ended = new Listener();
+        ended.listen(90_000, 30_000);
+        ended.position = 195_000;
+        ended.observe();
+        ended.pass(30_000);
+        ended.playing = false;
+        ended.observe();
+        equal(0, ended.listens.size());
     }
 
     static void 再生速度に合わせて曲の時間で数える() {

@@ -40,6 +40,38 @@
             android:text="@string/disclosure"
             android:textAppearance="@android:style/TextAppearance.Material.Body1" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:accessibilityHeading="true"
+            android:text="@string/share_heading"
+            android:textAppearance="@android:style/TextAppearance.Material.Subhead" />
+
+        <Switch
+            android:id="@+id/share_poweramp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/share_poweramp"
+            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+
+        <Switch
+            android:id="@+id/share_youtube_music"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/share_youtube_music"
+            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/share_scope"
+            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+
         <EditText
             android:id="@+id/token"
             android:layout_width="match_parent"

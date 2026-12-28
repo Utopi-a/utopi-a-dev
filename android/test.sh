@@ -9,6 +9,6 @@ trap 'rm -rf "$work"' EXIT
 code=src/dev/utopia/nowplaying
 javac -encoding UTF-8 -d "$work" \
   "$code/Playback.java" "$code/ListenTracker.java" "$code/PlaybackReporter.java" "$code/MusicApi.java" \
-  "$code/ListenUploadPolicy.java" "$code/ListenConsent.java" \
+  "$code/ListenUploadPolicy.java" "$code/ListenConsent.java" "$code/Player.java" "$code/PlayerSharing.java" \
   test/dev/utopia/nowplaying/NowPlayingTest.java
 java -cp "$work" dev.utopia.nowplaying.NowPlayingTest

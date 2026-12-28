@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /** 未送信の履歴と判定の途中経過。片方だけが残ると記録が重複するか欠けるため、同じ DB に置く。 */
 final class ListenQueue extends SQLiteOpenHelper {
@@ -75,15 +76,23 @@ final class ListenQueue extends SQLiteOpenHelper {
         }
     }
 
-    /** 古い順に返す。断られたことのある記録は後回しにし、ほかの記録を巻き込まないよう 1 件だけで返す。 */
-    List<Entry> nextBatch(int limit) {
+    /** players の記録だけを古い順に返す。断られたことのある記録は後回しにし、ほかの記録を巻き込まないよう 1 件だけで返す。 */
+    List<Entry> nextBatch(int limit, Set<Player> players) {
         List<Entry> batch = new ArrayList<>();
+        if (players.isEmpty()) return batch;
+        List<String> conditions = new ArrayList<>();
+        List<String> endings = new ArrayList<>();
+        for (Player player : players) {
+            conditions.add(endsWith(player));
+            endings.add(ListenTracker.itemEnding(player.packageName));
+        }
         try (Cursor cursor =
                 getReadableDatabase()
                         .rawQuery(
-                                "SELECT id, item, rejections FROM listen ORDER BY rejections, id LIMIT "
-                                        + limit,
-                                null)) {
+                                "SELECT id, item, rejections FROM listen WHERE "
+                                        + String.join(" OR ", conditions)
+                                        + " ORDER BY rejections, id LIMIT " + limit,
+                                endings.toArray(new String[0]))) {
             while (cursor.moveToNext()) {
                 boolean rejectedBefore = cursor.getInt(2) > 0;
                 if (rejectedBefore && !batch.isEmpty()) break;
@@ -112,8 +121,17 @@ final class ListenQueue extends SQLiteOpenHelper {
         db.delete("listen", "rejections >= " + MAX_REJECTIONS, null);
     }
 
-    int count() {
-        return (int) DatabaseUtils.queryNumEntries(getReadableDatabase(), "listen");
+    int count(Player player) {
+        return (int)
+                DatabaseUtils.queryNumEntries(
+                        getReadableDatabase(),
+                        "listen",
+                        endsWith(player),
+                        new String[] {ListenTracker.itemEnding(player.packageName)});
+    }
+
+    private static String endsWith(Player player) {
+        return "substr(item, -" + ListenTracker.itemEnding(player.packageName).length() + ") = ?";
     }
 
     void clear() {

@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">再生中の曲を共有</string>
-    <string name="disclosure">Poweramp と YouTube Music で再生中の曲名・アーティスト名・長さ・再生位置・速度を www.utopi-a.dev に送り、サイトに表示します。</string>
+    <string name="disclosure">下でオンにしたアプリで再生中の曲名・アーティスト名・長さ・再生位置・速度を www.utopi-a.dev に送り、サイトに表示します。</string>
     <string name="token_hint">トークン</string>
     <string name="token_hint_saved">トークン（保存済み）</string>
     <string name="enable">確認して共有を始める</string>
     <string name="access">通知へのアクセスを設定</string>
     <string name="access_reason">再生状態を受け取るために Android が求める許可です。通知の内容は読み取りません。</string>
     <string name="disable">共有を止める</string>
+
+    <string name="share_heading">共有するアプリ</string>
+    <string name="share_poweramp">Poweramp</string>
+    <string name="share_youtube_music">YouTube Music（Morphe）</string>
+    <string name="share_scope">YouTube Music 内で再生した動画も対象です。通常の YouTube は、Morphe 版も含めて共有しません。</string>
+    <string name="share_pending_title">このアプリの共有を再開しますか</string>
+    <string name="share_pending_message">%1$s の再生状況と履歴を共有します。未送信の履歴があれば、あわせて送ります。</string>
+    <string name="share_pending_confirm">オンにして送る</string>
+    <string name="share_save_failed">今はオフですが、設定を端末に保存できませんでした。アプリが再起動するとオンに戻ることがあります。空き容量を確かめて、一度オンにしてからオフにし直してください</string>
 
     <string name="history">再生履歴も送る</string>
     <string name="history_enable_title">先に Pano の同期を止めてください</string>
@@ -19,12 +28,14 @@
     <string name="history_pending">未送信の履歴 %1$d 件</string>
     <string name="history_paused">未送信の履歴 %1$d 件。共有を始めると送ります</string>
     <string name="history_upload_failed">履歴を送信できませんでした。再試行します（未送信 %1$d 件）</string>
+    <string name="history_held">オフのアプリの未送信の履歴 %1$d 件は、送らずに端末に残しています</string>
     <string name="history_clearing">未送信の履歴を消しています</string>
     <string name="history_clear_failed">未送信の履歴を消せませんでした。再試行します。空き容量を確かめてください</string>
     <string name="history_storage_failed">履歴を端末に保存できませんでした。空き容量を確かめてください</string>
 
     <string name="status_off">共有していません</string>
     <string name="status_rejected">トークンが無効になったため、共有を止めました</string>
+    <string name="status_no_players">共有するアプリがすべてオフです</string>
     <string name="status_needs_access">通知へのアクセスを許可すると共有が始まります</string>
     <string name="status_connecting">再生情報に接続しています</string>
     <string name="status_waiting">再生を待っています</string>

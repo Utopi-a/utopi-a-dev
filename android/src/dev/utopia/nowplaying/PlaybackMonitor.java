@@ -13,26 +13,19 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 /**
  * 対象アプリの再生状態を見張って送る。状態の読み取りも再生状態の通信も 1 本のスレッドで順に行う。
  * サービスの終了後に停止を送り切れるよう、サービスではなくプロセスに持たせる。
  */
 final class PlaybackMonitor {
-    private static final Set<String> ALLOWED_PACKAGES =
-            Collections.unmodifiableSet(
-                    new HashSet<>(
-                            Arrays.asList(
-                                    "com.maxmpz.audioplayer", "app.morphe.android.apps.youtube.music")));
-
     private static PlaybackMonitor instance;
 
     private final Settings settings;
+    private final PlayerSharing sharing;
     private final MusicApi api = new MusicApi();
     private final PlaybackReporter reporter = new PlaybackReporter();
     private final ListenHistory history;
@@ -80,6 +73,7 @@ final class PlaybackMonitor {
 
     private PlaybackMonitor(Context context) {
         settings = new Settings(context);
+        sharing = new PlayerSharing(settings.sharedPlayers());
         sessions = context.getSystemService(MediaSessionManager.class);
         notifications = context.getSystemService(NotificationManager.class);
         listener = new ComponentName(context, MediaListenerService.class);
@@ -90,6 +84,7 @@ final class PlaybackMonitor {
                 new ListenHistory(
                         context,
                         settings,
+                        sharing,
                         api,
                         worker,
                         this::notifyStatus,
@@ -107,6 +102,29 @@ final class PlaybackMonitor {
 
     int pendingListens() {
         return history.pending();
+    }
+
+    int sendableListens() {
+        return history.sendable();
+    }
+
+    boolean shares(Player player) {
+        return sharing.grants().containsKey(player);
+    }
+
+    boolean sharesNothing() {
+        return sharing.grants().isEmpty();
+    }
+
+    /** main スレッドで呼ぶ。すぐに反映する。オフを端末に保存できず、次の起動でオンに戻りうるなら false を返す。 */
+    boolean setShared(Player player, boolean shared) {
+        sharing.set(player, shared);
+        boolean saved = true;
+        if (shared) settings.sharePlayer(player);
+        else saved = settings.unsharePlayer(player);
+        worker.post(this::syncSessions);
+        if (shared) worker.post(history::resume);
+        return saved;
     }
 
     ListenHistory.Problem historyProblem() {
@@ -204,8 +222,9 @@ final class PlaybackMonitor {
 
         for (MediaController controller : controllers) controller.unregisterCallback(controllerCallback);
         controllers.clear();
+        Map<Player, Long> grants = sharing.grants();
         for (MediaController controller : active) {
-            if (!ALLOWED_PACKAGES.contains(controller.getPackageName())) continue;
+            if (!grants.containsKey(Player.fromPackage(controller.getPackageName()))) continue;
             controller.registerCallback(controllerCallback, worker);
             controllers.add(controller);
         }
@@ -217,24 +236,25 @@ final class PlaybackMonitor {
         schedule();
     }
 
-    private void observe(long now) {
-        MediaController controller = null;
+    /** 観測に使った許可を返す。 */
+    private Map<Player, Long> observe(long now) {
+        Player player = null;
         Playback playback = null;
-        // 停止の操作より前に予約された送信が、操作の後に曲を送らないようにする。
+        Map<Player, Long> grants = sharing.grants();
+        // 停止の操作やアプリのオフより前に予約された送信が、操作の後に曲を送らないようにする。
         if (settings.mode() == Settings.Mode.ON) {
             for (MediaController candidate : controllers) {
+                Player candidatePlayer = Player.fromPackage(candidate.getPackageName());
+                if (!grants.containsKey(candidatePlayer)) continue;
                 playback = readPlaying(candidate);
                 if (playback == null) continue;
-                controller = candidate;
+                player = candidatePlayer;
                 break;
             }
         }
         reporter.observe(playback, now);
-        history.observe(
-                playback,
-                controller == null ? null : controller.getPackageName(),
-                now,
-                System.currentTimeMillis());
+        history.observe(playback, player, grants, now, System.currentTimeMillis());
+        return grants;
     }
 
     private void schedule() {
@@ -258,8 +278,9 @@ final class PlaybackMonitor {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
-        observe(now);
-        if (now >= reporter.nextAttemptAt()) send(now);
+        Map<Player, Long> grants = observe(now);
+        // 観測は MediaSession や DB を待つことがある。その間にオフにされていたら送らず、schedule ですぐに観測し直す。
+        if (now >= reporter.nextAttemptAt() && sharing.stillGrants(grants)) send(now);
         schedule();
     }
 

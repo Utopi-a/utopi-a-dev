@@ -11,6 +11,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.util.EnumMap;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private Settings settings;
@@ -20,6 +22,7 @@ public final class MainActivity extends Activity {
     private EditText tokenInput;
     private Button enable;
     private Button disable;
+    private final Map<Player, Switch> players = new EnumMap<>(Player.class);
     private Switch history;
     private TextView historyStatus;
 
@@ -43,7 +46,21 @@ public final class MainActivity extends Activity {
                     monitor.turnOff();
                     render();
                 });
-        history.setOnClickListener(view -> confirmHistoryChange());
+        players.put(Player.POWERAMP, findViewById(R.id.share_poweramp));
+        players.put(Player.YOUTUBE_MUSIC, findViewById(R.id.share_youtube_music));
+        // つまみのドラッグはクリックとして届かないため、表示の切り替わりを受け取る。
+        // render() などで表示を設定に合わせたときは、設定と一致するので何もしない。
+        players.forEach(
+                (player, view) ->
+                        view.setOnCheckedChangeListener(
+                                (button, checked) -> {
+                                    if (checked != monitor.shares(player)) changeSharing(player);
+                                }));
+        history.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    boolean enabled = monitor.historyState() == ListenConsent.State.ON;
+                    if (checked != enabled) confirmHistoryChange();
+                });
         findViewById(R.id.access).setOnClickListener(view -> openAccessSettings());
     }
 
@@ -76,6 +93,35 @@ public final class MainActivity extends Activity {
         tokenInput.setError(null);
         monitor.turnOn(token);
         render();
+    }
+
+    private void changeSharing(Player player) {
+        boolean sharing = !monitor.shares(player);
+        // 未送信の件数は DB エラーで実際とずれうるため、0 件でも確認を省かない。
+        if (!sharing || monitor.historyState() != ListenConsent.State.ON) {
+            setShared(player, sharing);
+            return;
+        }
+        Switch view = players.get(player);
+        // 確認を取り消したときに表示だけが切り替わったままにならないよう、いったん戻す。
+        view.setChecked(false);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.share_pending_title)
+                .setMessage(getString(R.string.share_pending_message, view.getText()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(
+                        R.string.share_pending_confirm, (dialog, which) -> setShared(player, true))
+                .show();
+    }
+
+    private void setShared(Player player, boolean shared) {
+        boolean saved = monitor.setShared(player, shared);
+        render();
+        if (saved) return;
+        new AlertDialog.Builder(this)
+                .setMessage(R.string.share_save_failed)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void confirmHistoryChange() {
@@ -122,6 +168,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         status.setText(statusText());
+        players.forEach((player, view) -> view.setChecked(monitor.shares(player)));
         renderHistory();
         boolean on = settings.mode() == Settings.Mode.ON;
         if (on) tokenInput.setText("");
@@ -147,7 +194,8 @@ public final class MainActivity extends Activity {
         boolean storageFailed = monitor.historyProblem() == ListenHistory.Problem.STORAGE;
         history.setChecked(enabled);
         history.setEnabled(state != ListenConsent.State.CLEARING);
-        int pending = monitor.pendingListens();
+        int pending = monitor.sendableListens();
+        int held = monitor.pendingListens() - pending;
         String text = "";
         if (state == ListenConsent.State.CLEARING) {
             text =
@@ -165,6 +213,9 @@ public final class MainActivity extends Activity {
             }
             text = getString(format, pending);
         }
+        if (enabled && held > 0) {
+            text += (text.isEmpty() ? "" : "\n") + getString(R.string.history_held, held);
+        }
         historyStatus.setText(text);
         historyStatus.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -178,6 +229,10 @@ public final class MainActivity extends Activity {
                 return R.string.status_rejected;
             default:
                 break;
+        }
+        // オフにする前の曲の停止を送れていない間は、下でその失敗を伝える。
+        if (monitor.sharesNothing() && monitor.delivery() != PlaybackReporter.Delivery.FAILING) {
+            return R.string.status_no_players;
         }
         if (!monitor.hasAccess()) return R.string.status_needs_access;
         if (!monitor.connected()) return R.string.status_connecting;

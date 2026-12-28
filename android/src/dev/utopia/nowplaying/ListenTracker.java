@@ -93,6 +93,16 @@ final class ListenTracker {
         return Base64.getEncoder().encodeToString(fields.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** 今の再生回のアプリのパッケージ名。まだ何も聴いていなければ null。 */
+    String player() {
+        return player;
+    }
+
+    /** 共有をオフにした後の再生を数えないよう、最後に観測した時点で止まったとみなす。 */
+    void interrupt() {
+        playing = false;
+    }
+
     /**
      * 今の再生状態を伝える。再生していなければ playback と player は null。
      * 聴いたと数える長さに達したときだけ、送信待ちに入れる記録 1 件を返す。
@@ -216,7 +226,11 @@ final class ListenTracker {
                 + ",\"track_metadata\":{\"track_name\":" + Playback.quote(title)
                 + ",\"artist_name\":" + Playback.quote(artist)
                 + ",\"additional_info\":{\"duration_ms\":" + durationMs
-                + ",\"media_player\":" + Playback.quote(player)
-                + "}}}";
+                + itemEnding(player);
+    }
+
+    /** 記録の末尾。未送信の記録をアプリごとに見分けるためにも使うので、形を変えると保存済みの記録を送れなくなる。 */
+    static String itemEnding(String player) {
+        return ",\"media_player\":" + Playback.quote(player) + "}}}";
     }
 }

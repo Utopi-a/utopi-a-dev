@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { isArtworkLookupEnabled } from "@/features/music/artwork-cache";
 import { LIVE_PLAYBACK_TTL_MS } from "@/features/music/live-playback";
 import { findMusicAuthorizationError } from "@/features/music/submit-listens/authorize-music-request";
 import { milliseconds, requiredText } from "@/features/music/submit-listens/listen-submission";
 import { readLimitedJson } from "@/features/music/submit-listens/read-limited-json";
 import { saveNowPlaying } from "@/features/music/submit-listens/save-now-playing";
 import { scheduleArtworkRefresh } from "@/features/music/submit-listens/schedule-artwork-refresh";
+import { createArtworkUrlFinder } from "@/features/music/track-artwork";
+import { buildListenKeys } from "@/features/music/track-identity";
 
 const MAX_BODY_BYTES = 16 * 1024;
 
@@ -46,13 +49,22 @@ export async function submitPlayback({ request }: { request: Request }) {
     releaseMbid: null,
     expiresAt: new Date(now.getTime() + LIVE_PLAYBACK_TTL_MS),
   };
+  const artworkTrackKey =
+    isArtworkLookupEnabled() && !createArtworkUrlFinder()(nowPlaying)
+      ? buildListenKeys(nowPlaying).trackKey
+      : undefined;
+  let isArtworkCached: boolean;
   try {
-    await saveNowPlaying({ nowPlaying, now });
+    isArtworkCached = await saveNowPlaying({ nowPlaying, now, artworkTrackKey }).catch((error) => {
+      if (!artworkTrackKey) throw error;
+      // 画像の保存先だけが使えないときも、再生状態は保存する
+      return saveNowPlaying({ nowPlaying, now });
+    });
   } catch {
     // Drizzle のエラーは曲名を含む SQL の引数を持つので、中身はログに出さない
     console.error("[music] failed to save playback");
     return playbackResponse({ code: 503, error: "Storage unavailable" });
   }
-  scheduleArtworkRefresh({ tracks: [nowPlaying] });
+  if (artworkTrackKey && !isArtworkCached) scheduleArtworkRefresh({ tracks: [nowPlaying] });
   return playbackResponse({ code: 200 });
 }

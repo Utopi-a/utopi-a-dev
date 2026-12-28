@@ -169,6 +169,23 @@ async function play(input?: ListenInput) {
   await runScheduled();
 }
 
+async function sendPlayback({ title = "夜の歌", positionMs = 0 } = {}) {
+  const response = await submitPlayback(
+    new Request("http://localhost/api/music/1/playback", {
+      method: "POST",
+      headers: { Authorization: `token ${TOKEN}` },
+      body: JSON.stringify({ title, artist: "Example", durationMs: 180_000, positionMs, speed: 1 }),
+    }),
+  );
+  expect(response.status).toBe(200);
+}
+
+/** Drizzle が DB へ送る SQL を、実行は止めずに数える。 */
+function spyOnQueries() {
+  if (!getDb) throw new Error("database is not ready");
+  return vi.spyOn(getDb().$client, "unsafe");
+}
+
 async function readMusic() {
   return (await getMusic(new Request("http://localhost/api/music?period=all"))).json();
 }
@@ -204,26 +221,55 @@ it.each([
   ["見つからない", deezerMissed, undefined],
 ])("再生状態が繰り返し届いても、画像が%s曲の検索は 1 回だけにする", async (_name, respond, url) => {
   searchDeezer.mockImplementation(respond);
+  const queries = spyOnQueries();
   for (let sent = 0; sent < 5; sent += 1) {
     vi.setSystemTime(NOW.getTime() + sent * 30_000);
-    const response = await submitPlayback(
-      new Request("http://localhost/api/music/1/playback", {
-        method: "POST",
-        headers: { Authorization: `token ${TOKEN}` },
-        body: JSON.stringify({
-          title: "夜の歌",
-          artist: "Example",
-          durationMs: 180_000,
-          positionMs: sent * 30_000,
-          speed: 1,
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
+    queries.mockClear();
+    await sendPlayback({ positionMs: sent * 30_000 });
+    expect(scheduled).toHaveLength(sent === 0 ? 1 : 0);
     await runScheduled();
+    // 初回は保存・確認・検索権の取得・結果の保存、以後は保存だけ
+    expect(queries).toHaveBeenCalledTimes(sent === 0 ? 4 : 1);
   }
   expect(searchDeezer).toHaveBeenCalledTimes(1);
+  expect((await readMusic()).nowPlaying).toMatchObject({ playback: { positionMs: 120_000 } });
   expect((await readMusic()).nowPlaying.artworkUrl).toBe(url);
+});
+
+it("検索中の曲の再生状態では応答後の処理を予約せず、期限が来たら予約する", async () => {
+  const { trackKey } = buildListenKeys({ title: "夜の歌", artist: "Example" });
+  const expiresAt = new Date(NOW.getTime() + 2 * MINUTE);
+  await sql`insert into music_artwork (track_key, url, expires_at) values (${trackKey}, null, ${expiresAt})`;
+
+  vi.setSystemTime(expiresAt.getTime() - 1);
+  await sendPlayback();
+  expect(scheduled).toHaveLength(0);
+  await sendPlayback({ title: "朝の歌" });
+  expect(scheduled.splice(0)).toHaveLength(1);
+
+  vi.setSystemTime(expiresAt);
+  await sendPlayback();
+  expect(scheduled).toHaveLength(1);
+  await runScheduled();
+  expect(searchDeezer.mock.calls).toEqual([["夜の歌 Example"]]);
+});
+
+it.each([
+  ["非公開", "MUSIC_PUBLIC", "false"],
+  ["検索が無効", "MUSIC_ARTWORK_LOOKUP", "false"],
+  [
+    "画像を手で指定済み",
+    "MUSIC_YOUTUBE_COVERS",
+    JSON.stringify([{ artist: "Example", title: "夜の歌", videoId: "AAAAAAAAAAA" }]),
+  ],
+])("%sなら、再生状態の受信で画像の保存先を使わない", async (_name, key, value) => {
+  vi.stubEnv(key, value);
+  const queries = spyOnQueries();
+  await sendPlayback();
+  await runScheduled();
+  expect(queries).toHaveBeenCalledTimes(1);
+  expect(queries.mock.calls[0]?.[0]).not.toContain("music_artwork");
+  expect(fetchStub).not.toHaveBeenCalled();
 });
 
 it("どの検索先にも、アルバム名・再生アプリ・曲の長さ・トークンを送らない", async () => {
@@ -366,11 +412,14 @@ it("止まった検索は 2 分後に引き継ぎ、遅れて届いた古い結�
   expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
 });
 
-it("画像の保存先が使えなくても受信は成功し、曲名をログに出さない", async () => {
+it.each([
+  ["曲の始まり", () => play()],
+  ["再生状態", () => sendPlayback().then(runScheduled)],
+])("画像の保存先が使えなくても%sの受信は成功し、曲名をログに出さない", async (_name, receive) => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   await sql`alter table music_artwork rename to music_artwork_hidden`;
   try {
-    await play();
+    await receive();
   } finally {
     await sql`alter table music_artwork_hidden rename to music_artwork`;
   }

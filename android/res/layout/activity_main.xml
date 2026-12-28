@@ -48,23 +48,18 @@
             android:text="@string/share_heading"
             android:textAppearance="@android:style/TextAppearance.Material.Subhead" />
 
-        <Switch
-            android:id="@+id/share_poweramp"
+        <LinearLayout
+            android:id="@+id/players"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:saveEnabled="false"
-            android:text="@string/share_poweramp"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:orientation="vertical" />
 
-        <Switch
-            android:id="@+id/share_youtube_music"
+        <Button
+            android:id="@+id/add_player"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:saveEnabled="false"
-            android:text="@string/share_youtube_music"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:layout_marginTop="8dp"
+            android:text="@string/share_add" />
 
         <TextView
             android:layout_width="match_parent"

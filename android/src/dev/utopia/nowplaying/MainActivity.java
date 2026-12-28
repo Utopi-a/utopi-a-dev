@@ -9,10 +9,14 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
-import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.SortedMap;
 
 public final class MainActivity extends Activity {
     private Settings settings;
@@ -22,7 +26,9 @@ public final class MainActivity extends Activity {
     private EditText tokenInput;
     private Button enable;
     private Button disable;
-    private final Map<Player, Switch> players = new EnumMap<>(Player.class);
+    private final Map<Player, Switch> players = new HashMap<>();
+    private LinearLayout playerList;
+    private MediaApps mediaApps;
     private Switch artwork;
     private Switch history;
     private TextView historyStatus;
@@ -38,6 +44,8 @@ public final class MainActivity extends Activity {
         tokenInput = findViewById(R.id.token);
         enable = findViewById(R.id.enable);
         disable = findViewById(R.id.disable);
+        playerList = findViewById(R.id.players);
+        mediaApps = new MediaApps(this);
         artwork = findViewById(R.id.artwork);
         history = findViewById(R.id.history);
         historyStatus = findViewById(R.id.history_status);
@@ -48,16 +56,9 @@ public final class MainActivity extends Activity {
                     monitor.turnOff();
                     render();
                 });
-        players.put(Player.POWERAMP, findViewById(R.id.share_poweramp));
-        players.put(Player.YOUTUBE_MUSIC, findViewById(R.id.share_youtube_music));
-        // つまみのドラッグはクリックとして届かないため、表示の切り替わりを受け取る。
-        // render() などで表示を設定に合わせたときは、設定と一致するので何もしない。
-        players.forEach(
-                (player, view) ->
-                        view.setOnCheckedChangeListener(
-                                (button, checked) -> {
-                                    if (checked != monitor.shares(player)) changeSharing(player);
-                                }));
+        addPlayer(Player.POWERAMP);
+        addPlayer(Player.YOUTUBE_MUSIC);
+        findViewById(R.id.add_player).setOnClickListener(view -> chooseNewPlayer());
         artwork.setOnCheckedChangeListener(
                 (button, checked) -> {
                     if (checked == settings.artworkEnabled()) return;
@@ -102,6 +103,20 @@ public final class MainActivity extends Activity {
         render();
     }
 
+    private void addPlayer(Player player) {
+        Switch view =
+                (Switch) getLayoutInflater().inflate(R.layout.player_switch, playerList, false);
+        view.setText(mediaApps.describe(player));
+        // つまみのドラッグはクリックとして届かないため、表示の切り替わりを受け取る。
+        // render() などで表示を設定に合わせたときは、設定と一致するので何もしない。
+        view.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (checked != monitor.shares(player)) changeSharing(player);
+                });
+        players.put(player, view);
+        playerList.addView(view);
+    }
+
     private void changeSharing(Player player) {
         boolean sharing = !monitor.shares(player);
         // 未送信の件数は DB エラーで実際とずれうるため、0 件でも確認を省かない。
@@ -109,15 +124,44 @@ public final class MainActivity extends Activity {
             setShared(player, sharing);
             return;
         }
-        Switch view = players.get(player);
         // 確認を取り消したときに表示だけが切り替わったままにならないよう、いったん戻す。
-        view.setChecked(false);
+        players.get(player).setChecked(false);
+        confirmSharing(player);
+    }
+
+    private void chooseNewPlayer() {
+        Set<Player> found = mediaApps.find(listener);
+        found.removeAll(monitor.knownPlayers());
+        SortedMap<String, Player> choices = mediaApps.describe(found);
+        boolean hasAccess = monitor.hasAccess();
+        AlertDialog.Builder dialog =
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.share_add_title)
+                        .setNegativeButton(android.R.string.cancel, null);
+        if (choices.isEmpty()) {
+            dialog.setMessage(
+                    hasAccess ? R.string.share_add_empty : R.string.share_add_empty_needs_access);
+        } else {
+            String[] names = choices.keySet().toArray(new String[0]);
+            dialog.setItems(names, (view, which) -> confirmSharing(choices.get(names[which])));
+        }
+        if (!hasAccess) {
+            dialog.setNeutralButton(R.string.access, (view, which) -> openAccessSettings());
+        }
+        dialog.show();
+    }
+
+    private void confirmSharing(Player player) {
+        String message = getString(R.string.share_confirm_message, mediaApps.describe(player));
+        if (monitor.historyState() == ListenConsent.State.ON) {
+            message += "\n\n" + getString(R.string.share_confirm_history);
+        }
         new AlertDialog.Builder(this)
-                .setTitle(R.string.share_pending_title)
-                .setMessage(getString(R.string.share_pending_message, view.getText()))
+                .setTitle(R.string.share_confirm_title)
+                .setMessage(message)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(
-                        R.string.share_pending_confirm, (dialog, which) -> setShared(player, true))
+                        R.string.share_confirm, (dialog, which) -> setShared(player, true))
                 .show();
     }
 
@@ -178,6 +222,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         status.setText(statusText());
+        renderNewPlayers();
         players.forEach((player, view) -> view.setChecked(monitor.shares(player)));
         artwork.setChecked(settings.artworkEnabled());
         renderHistory();
@@ -197,6 +242,13 @@ public final class MainActivity extends Activity {
                                 ? R.string.token_invalid
                                 : R.string.token_unreachable));
         tokenInput.requestFocus();
+    }
+
+    /** 操作中の行を作り直さないよう、増えたアプリの行だけを足す。 */
+    private void renderNewPlayers() {
+        Set<Player> added = new HashSet<>(monitor.knownPlayers());
+        added.removeAll(players.keySet());
+        mediaApps.describe(added).values().forEach(this::addPlayer);
     }
 
     private void renderHistory() {

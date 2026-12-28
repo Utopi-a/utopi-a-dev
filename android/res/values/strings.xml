@@ -12,10 +12,15 @@
     <string name="share_heading">共有するアプリ</string>
     <string name="share_poweramp">Poweramp</string>
     <string name="share_youtube_music">YouTube Music（Morphe）</string>
-    <string name="share_scope">YouTube Music 内で再生した動画も対象です。通常の YouTube は、Morphe 版も含めて共有しません。</string>
-    <string name="share_pending_title">このアプリの共有を再開しますか</string>
-    <string name="share_pending_message">%1$s の再生状況と履歴を共有します。未送信の履歴があれば、あわせて送ります。</string>
-    <string name="share_pending_confirm">オンにして送る</string>
+    <string name="share_scope">オンにしたアプリでは、動画も共有の対象です。YouTube をオンにすると、見ている動画のタイトルなどもサイトに表示します。自動で一覧に加わったアプリは、オンにするまで共有しません。</string>
+    <string name="share_add">アプリを追加</string>
+    <string name="share_add_title">共有するアプリを選択</string>
+    <string name="share_add_empty">追加できるアプリが見つかりませんでした。追加したいアプリで再生を始めてから、もう一度お試しください。</string>
+    <string name="share_add_empty_needs_access">追加できるアプリが見つかりませんでした。通知へのアクセスを許可すると、再生中のアプリも候補に表示します。</string>
+    <string name="share_confirm_title">このアプリの共有をオンにしますか</string>
+    <string name="share_confirm_message">%1$s\n\nこのアプリで再生中の曲名などをサイトに表示します。動画も対象です。</string>
+    <string name="share_confirm_history">再生履歴も送ります。このアプリの未送信の履歴があれば、あわせて送ります。</string>
+    <string name="share_confirm">オンにする</string>
     <string name="share_save_failed">今はオフですが、設定を端末に保存できませんでした。アプリが再起動するとオンに戻ることがあります。空き容量を確かめて、一度オンにしてからオフにし直してください</string>
 
     <string name="artwork">ジャケットも送る</string>

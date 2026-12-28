@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { artworkArtistName } from "@/features/music/artwork-artist";
+import { lookupMusicBrainzArtwork } from "@/features/music/musicbrainz-artwork";
 import { lookupNicoArtwork } from "@/features/music/nico-artwork";
 import { cleanTrackTitle, normalizeName } from "@/features/music/track-identity";
 
@@ -231,13 +233,24 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
   return videoId && videoIds.size === 1 ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
 }
 
+function lookupMusicBrainzWithArtistName(track: ArtworkInput) {
+  // メンバー一覧を外した名前は同名の別人と紛れるため、再生時間で録音を確かめられる曲にだけ使う
+  const artist = track.durationMs === null ? track.artist : artworkArtistName(track.artist);
+  return lookupMusicBrainzArtwork({ ...track, artist });
+}
+
 /**
  * 曲名とアーティスト名だけを外部の検索に送り、同じ録音と確かめられた画像の URL を返す。
  * どこにも一致が無ければ null を返す。障害で調べきれなかったときは、「画像なし」と取り違えないよう例外を投げる。
  */
 export async function lookupArtwork(track: ArtworkInput): Promise<string | null> {
   const failures: unknown[] = [];
-  for (const lookup of [lookupDeezerArtwork, lookupNicoArtwork, lookupYoutubeArtwork]) {
+  for (const lookup of [
+    lookupDeezerArtwork,
+    lookupNicoArtwork,
+    lookupYoutubeArtwork,
+    lookupMusicBrainzWithArtistName,
+  ]) {
     try {
       const url = await lookup(track);
       if (url) return url;

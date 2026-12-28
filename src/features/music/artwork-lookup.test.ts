@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { lookupArtwork } from "@/features/music/artwork-lookup";
 
 const track = { title: "Paper Comet", artist: "Test Singer", durationMs: 200_400 };
@@ -41,6 +41,7 @@ const video = ({ id = "abcdefghijk", title = track.title, author = track.artist 
 });
 
 const NICO = "snapshot.search.nicovideo.jp/api/v2/snapshot/video/contents/search?Paper Comet";
+const MUSICBRAINZ = "musicbrainz.org/ws/2/recording/";
 const requests: { url: URL; init: RequestInit | undefined }[] = [];
 
 /** 送信先と検索語ごとに応答を決める。用意していない送信は失敗させる。 */
@@ -48,9 +49,12 @@ function respondWith(replies: Record<string, unknown>) {
   vi.stubGlobal("fetch", async (input: URL, init?: RequestInit) => {
     const url = new URL(input);
     requests.push({ url, init });
-    const reply = replies[`${url.host}${url.pathname}?${url.searchParams.get("q")}`];
+    const query = url.searchParams.get("q") ?? url.searchParams.get("query");
+    const reply = replies[`${url.host}${url.pathname}?${query}`];
     if (reply === undefined && url.hostname === "snapshot.search.nicovideo.jp")
       return Response.json({ data: [] });
+    if (reply === undefined && `${url.host}${url.pathname}` === MUSICBRAINZ)
+      return Response.json({ recordings: [], count: 0 });
     if (reply instanceof Error) throw reply;
     if (reply instanceof Response) return reply;
     if (reply === undefined) throw new Error(`unexpected request: ${url}`);
@@ -62,6 +66,14 @@ const COMBINED = "api.deezer.com/search?Paper Comet Test Singer";
 const ARTIST_ONLY = "api.deezer.com/search/artist?Test Singer";
 const YOUTUBE = "www.googleapis.com/youtube/v3/search?Paper Comet Test Singer";
 
+// MusicBrainz への送信間隔はテストをまたいで数えるので、時計を巻き戻さず待ち時間だけを飛ばす
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  vi.setTimerTickMode("nextTimerAsync");
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 beforeEach(() => {
   requests.length = 0;
   vi.stubEnv("YOUTUBE_API_KEY", "");
@@ -267,4 +279,123 @@ test.each([
   const error = await lookupArtwork(track).catch((reason: unknown) => reason);
   expect(error).toEqual(new Error("YouTube search failed"));
   expect((error as Error).cause).toBeUndefined();
+});
+
+const GROUP_ID = "22222222-2222-4222-8222-222222222222";
+const GROUP_COVER = `https://coverartarchive.org/release-group/${GROUP_ID}/front-250`;
+const RECORDING_SEARCH = `${MUSICBRAINZ}?recording:"Paper Comet" AND artist:"Test Singer"`;
+
+function recording({
+  id = "33333333-3333-4333-8333-333333333333",
+  title = track.title,
+  length = 200_000,
+  groupId = GROUP_ID,
+} = {}) {
+  const credit = [
+    {
+      name: track.artist,
+      artist: { id: "44444444-4444-4444-8444-444444444444", name: track.artist },
+    },
+  ];
+  return {
+    id,
+    score: 100,
+    title,
+    length,
+    video: null,
+    "artist-credit": credit,
+    releases: [
+      {
+        id: "55555555-5555-4555-8555-555555555555",
+        title: "First Album",
+        status: "Official",
+        "artist-credit": credit,
+        "release-group": { id: groupId, title: "First Album", "primary-type": "Album" },
+      },
+    ],
+  };
+}
+
+const recordings = (...found: ReturnType<typeof recording>[]) => ({
+  count: found.length,
+  offset: 0,
+  recordings: found,
+});
+const coverRedirect = () =>
+  new Response(null, {
+    status: 307,
+    headers: { location: `https://archive.org/download/mbid-${GROUP_ID}/front.jpg` },
+  });
+
+function sentTo(host: string) {
+  return requests.filter(({ url }) => url.host === host);
+}
+
+test("ほかの検索先に無ければ、MusicBrainz で一致した録音の作品の画像を使う", async () => {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({
+    [COMBINED]: songs(),
+    [YOUTUBE]: { items: [] },
+    [RECORDING_SEARCH]: recordings(
+      recording({
+        id: "66666666-6666-4666-8666-666666666666",
+        title: "Paper Comet (Live)",
+        length: 260_000,
+        groupId: "77777777-7777-4777-8777-777777777777",
+      }),
+      recording(),
+    ),
+    [`coverartarchive.org/release-group/${GROUP_ID}/front-250?null`]: coverRedirect(),
+  });
+
+  expect(await lookupArtwork(track)).toBe(GROUP_COVER);
+  expect(requests.map(({ url }) => url.host)).toEqual([
+    "api.deezer.com",
+    "snapshot.search.nicovideo.jp",
+    "www.googleapis.com",
+    "musicbrainz.org",
+    "coverartarchive.org",
+  ]);
+  expect(requests.at(-1)?.init?.method).toBe("HEAD");
+  expect(JSON.stringify([sentTo("musicbrainz.org"), sentTo("coverartarchive.org")])).not.toContain(
+    "test-key",
+  );
+});
+
+test("Deezer が障害でも、MusicBrainz で見つかれば画像を返す", async () => {
+  respondWith({
+    [COMBINED]: new TypeError("network down"),
+    [RECORDING_SEARCH]: recordings(recording()),
+    [`coverartarchive.org/release-group/${GROUP_ID}/front-250?null`]: coverRedirect(),
+  });
+  expect(await lookupArtwork(track)).toBe(GROUP_COVER);
+});
+
+test("MusicBrainz だけが障害で、ほかに一致が無ければ例外にする", async () => {
+  respondWith({ [COMBINED]: songs(), [RECORDING_SEARCH]: new TypeError("network down") });
+  await expect(lookupArtwork(track)).rejects.toThrow();
+});
+
+const withMembers = { ...track, artist: "Test Singer (Alice, Bob, Carol)" };
+const MEMBERS_COMBINED = `api.deezer.com/search?Paper Comet ${withMembers.artist}`;
+
+test("メンバー一覧を外した名前は、MusicBrainz にだけ送る", async () => {
+  respondWith({
+    [MEMBERS_COMBINED]: songs(),
+    [RECORDING_SEARCH]: recordings(recording()),
+    [`coverartarchive.org/release-group/${GROUP_ID}/front-250?null`]: coverRedirect(),
+  });
+  expect(await lookupArtwork(withMembers)).toBe(GROUP_COVER);
+  expect(sentTo("api.deezer.com").map(({ url }) => url.searchParams.get("q"))).toEqual([
+    `Paper Comet ${withMembers.artist}`,
+  ]);
+});
+
+test("再生時間が分からなければ、メンバー一覧を外した名前では探さない", async () => {
+  respondWith({
+    [MEMBERS_COMBINED]: songs(),
+    [RECORDING_SEARCH]: recordings(recording()),
+    [`coverartarchive.org/release-group/${GROUP_ID}/front-250?null`]: coverRedirect(),
+  });
+  expect(await lookupArtwork({ ...withMembers, durationMs: null })).toBeNull();
 });

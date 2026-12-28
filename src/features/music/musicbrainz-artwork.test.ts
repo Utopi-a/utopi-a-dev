@@ -134,7 +134,7 @@ describe("lookupMusicBrainzArtwork", () => {
     ["別のアーティスト", { "artist-credit": [{ name: "別の歌手" }] }],
     ["共演者がいる", { "artist-credit": [{ name: TRACK.artist }, { name: "別の歌手" }] }],
     ["別の曲名", { title: `${TRACK.title} II` }],
-    ["長さの差が 3 秒を超える", { length: TRACK.durationMs! + 3_001 }],
+    ["長さの差が 3 秒を超える", { length: 282_533 + 3_001 }],
     ["長さが不明", { length: null }],
     ["映像", { video: true }],
     ["ライブ録音", { disambiguation: "live, 2018-02-25" }],
@@ -233,12 +233,10 @@ describe("lookupMusicBrainzArtwork", () => {
   });
 
   it("検索の開始を 1 秒以上空け、待ちが長くなる分は通信せずに失敗させる", async () => {
-    respond({ recordings: [] });
     const startedAt: number[] = [];
-    const reply = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((...args) => {
+    fetchMock.mockImplementation(async () => {
       startedAt.push(performance.now());
-      return reply(...args);
+      return Response.json({ recordings: [] });
     });
 
     const accepted = [lookup(TRACK), lookup(TRACK), lookup(TRACK)];

@@ -17,7 +17,8 @@ const text = z
   .trim()
   .max(500)
   .refine((value) => !value.includes("\0"));
-const requiredText = text.min(1);
+export const requiredText = text.min(1);
+export const milliseconds = z.number().int().min(0).max(POSTGRES_INTEGER_MAX);
 const optionalText = text.nullish().transform((value) => value || null);
 
 const trackMetadata = z
@@ -27,7 +28,7 @@ const trackMetadata = z
     release_name: optionalText,
     additional_info: z
       .object({
-        duration_ms: z.number().int().min(0).max(POSTGRES_INTEGER_MAX).nullish(),
+        duration_ms: milliseconds.nullish(),
         media_player: optionalText,
         // 画像にしか使わないので、形が違っても記録そのものは受け取る
         release_mbid: z.uuid().nullish().catch(null),
@@ -82,6 +83,8 @@ export function parseListenSubmission({ body, now }: { body: unknown; now: Date 
       kind: "playing" as const,
       nowPlaying: {
         ...track,
+        positionMs: null,
+        playbackSpeed: null,
         expiresAt: computeExpiresAt({ now, durationMs: track.durationMs }),
       },
     };

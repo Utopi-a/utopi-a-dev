@@ -41,6 +41,9 @@ export const musicNowPlaying = pgTable("music_now_playing", {
   positionMs: integer("position_ms"),
   // null でない行だけが、端末から定期的に届く再生状態を表す
   playbackSpeed: doublePrecision("playback_speed"),
+  // 端末が送った今の曲だけの画像（Base64 の JPEG）。id は公開 URL に使い、画像が変わるたびに変える
+  artworkId: uuid("artwork_id"),
+  artworkJpeg: text("artwork_jpeg"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 

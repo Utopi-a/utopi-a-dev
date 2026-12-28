@@ -169,6 +169,13 @@
       "when": 1798472555951,
       "tag": "0023_music_playback",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798476090955,
+      "tag": "0024_music_now_playing_artwork",
+      "breakpoints": true
     }
   ]
 }

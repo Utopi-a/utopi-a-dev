@@ -18,6 +18,9 @@
     <string name="share_pending_confirm">オンにして送る</string>
     <string name="share_save_failed">今はオフですが、設定を端末に保存できませんでした。アプリが再起動するとオンに戻ることがあります。空き容量を確かめて、一度オンにしてからオフにし直してください</string>
 
+    <string name="artwork">ジャケットも送る</string>
+    <string name="artwork_scope">再生中の曲のジャケットを縮小して送り、再生中だけサイトで公開します。曲の開始や再開のたびに、通信量が最大約 10 KB 増えます。</string>
+
     <string name="history">再生履歴も送る</string>
     <string name="history_enable_title">先に Pano の同期を止めてください</string>
     <string name="history_enable_message">Pano Scrobbler で、このサイトへの ListenBrainz の同期をオフにしてください。オンのままだと、同じ再生が二重に記録されます。\n\n共有中に聴いた曲の曲名・アーティスト名・長さ・再生アプリ・聴き始めた時刻を送ります。通信できないときは端末に保存し、後で送ります。</string>

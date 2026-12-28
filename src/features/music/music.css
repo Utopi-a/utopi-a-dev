@@ -59,12 +59,38 @@
   margin-block-start: 0.3125rem;
 }
 
+.music-now .music-track {
+  align-items: center;
+  gap: 1rem;
+}
+
+.music-now .music-track-text {
+  flex: 1;
+}
+
 .music-now .music-artwork {
   --music-artwork-size: 4rem;
+
+  align-self: center;
+}
+
+/* 画像が無い曲や読み込めなかった曲では、代わりのレコードを大きく見せない */
+.music-now .music-artwork:has(> .music-artwork-cover) {
+  --music-artwork-size: 6rem;
+}
+
+@media (min-width: 40rem) {
+  .music-now .music-track {
+    gap: 1.5rem;
+  }
+
+  .music-now .music-artwork:has(> .music-artwork-cover) {
+    --music-artwork-size: 8rem;
+  }
 }
 
 .music-home-link .music-artwork {
-  --music-artwork-size: 1.5rem;
+  --music-artwork-size: 2.5rem;
 
   align-self: center;
 }
@@ -221,14 +247,15 @@
   outline-offset: 2px;
 }
 
-/* 取得を待つ間も 1 行分の高さを取り、曲が出たときに名前や SNS が動かないようにする */
+/* 取得を待つ間もジャケットの高さを取り、曲が出たときに名前や SNS が動かないようにする */
 .music-home {
-  min-block-size: 1.8em;
+  min-block-size: 2.5rem;
   font-size: var(--site-step--1);
 }
 
 .music-home-link {
   display: flex;
+  align-items: center;
   gap: 0.75rem;
   inline-size: fit-content;
   max-inline-size: 100%;

@@ -72,6 +72,22 @@
             android:text="@string/share_scope"
             android:textAppearance="@android:style/TextAppearance.Material.Body1" />
 
+        <Switch
+            android:id="@+id/artwork"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            android:text="@string/artwork"
+            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/artwork_scope"
+            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+
         <EditText
             android:id="@+id/token"
             android:layout_width="match_parent"

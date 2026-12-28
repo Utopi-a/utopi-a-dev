@@ -3,6 +3,7 @@ import { alias, unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { musicArtwork, musicListen, musicNowPlaying, musicTrackWork } from "@/db/schema/music";
 import { hasCoverLabel } from "@/features/music/cover-label";
+import { buildPhoneArtworkUrl } from "@/features/music/find-phone-artwork";
 import { computePeriodStart } from "@/features/music/listening-summary/compute-period-start";
 import {
   type ListeningNow,
@@ -91,6 +92,7 @@ function selectCurrentAndRecent({ now, recentLimit }: { now: Date; recentLimit: 
       positionMs: musicNowPlaying.positionMs,
       playbackSpeed: musicNowPlaying.playbackSpeed,
       expiresAt: musicNowPlaying.expiresAt,
+      artworkId: musicNowPlaying.artworkId,
     })
     .from(musicNowPlaying)
     .where(gt(musicNowPlaying.expiresAt, now))
@@ -156,6 +158,9 @@ export async function queryListeningNow({
       (await findTrackDetails({ trackKey, now }));
     return {
       ...toPublicTrack({ ...playing, work, artwork }),
+      ...(playing.artworkId && {
+        artworkUrl: buildPhoneArtworkUrl({ artworkId: playing.artworkId }),
+      }),
       expiresInMs: playing.expiresAt.getTime() - now.getTime(),
       ...describePlayback({ playing, now }),
     };

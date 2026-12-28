@@ -22,12 +22,27 @@ import java.util.Map;
  * サービスの終了後に停止を送り切れるよう、サービスではなくプロセスに持たせる。
  */
 final class PlaybackMonitor {
+    /** 1 回の観測で読んだ内容と、そのときの許可。 */
+    private static final class Observation {
+        final Playback playback;
+        final Artwork artwork;
+        final Map<Player, Long> grants;
+
+        Observation(Playback playback, Artwork artwork, Map<Player, Long> grants) {
+            this.playback = playback;
+            this.artwork = artwork;
+            this.grants = grants;
+        }
+    }
+
     private static PlaybackMonitor instance;
 
     private final Settings settings;
     private final PlayerSharing sharing;
     private final MusicApi api = new MusicApi();
     private final PlaybackReporter reporter = new PlaybackReporter();
+    private final ArtworkReader artworkReader = new ArtworkReader();
+    private final ArtworkMatcher artworkMatcher = new ArtworkMatcher();
     private final ListenHistory history;
     private final MediaSessionManager sessions;
     private final NotificationManager notifications;
@@ -124,6 +139,15 @@ final class PlaybackMonitor {
         else saved = settings.unsharePlayer(player);
         worker.post(this::syncSessions);
         if (shared) worker.post(history::resume);
+        return saved;
+    }
+
+    /** main スレッドで呼ぶ。戻り値は setShared と同じ。 */
+    boolean setArtworkEnabled(boolean enabled) {
+        boolean saved = true;
+        if (enabled) settings.enableArtwork();
+        else saved = settings.disableArtwork();
+        worker.post(this::refresh);
         return saved;
     }
 
@@ -236,30 +260,49 @@ final class PlaybackMonitor {
         schedule();
     }
 
-    /** 観測に使った許可を返す。 */
-    private Map<Player, Long> observe(long now) {
+    private boolean canShare() {
+        return connected && settings.mode() == Settings.Mode.ON && hasAccess();
+    }
+
+    private Observation observe(long now) {
+        // 画像の縮小にかかる時間で now とずれないよう、先に読む。
+        long wallMs = System.currentTimeMillis();
         Player player = null;
         Playback playback = null;
+        String jpeg = null;
         Map<Player, Long> grants = sharing.grants();
         // 停止の操作やアプリのオフより前に予約された送信が、操作の後に曲を送らないようにする。
-        if (settings.mode() == Settings.Mode.ON) {
+        if (canShare()) {
             for (MediaController candidate : controllers) {
                 Player candidatePlayer = Player.fromPackage(candidate.getPackageName());
                 if (!grants.containsKey(candidatePlayer)) continue;
-                playback = readPlaying(candidate);
+                PlaybackState state = candidate.getPlaybackState();
+                if (state == null || state.getState() != PlaybackState.STATE_PLAYING) continue;
+                MediaMetadata metadata = candidate.getMetadata();
+                if (metadata == null) continue;
+                playback = toPlayback(state, metadata);
                 if (playback == null) continue;
                 player = candidatePlayer;
+                if (settings.artworkEnabled()) jpeg = artworkReader.read(metadata);
                 break;
             }
         }
-        reporter.observe(playback, now);
-        history.observe(playback, player, grants, now, System.currentTimeMillis());
-        return grants;
+        Artwork artwork = artworkMatcher.match(player, playback, jpeg, now);
+        reporter.observe(playback, artwork, now);
+        history.observe(playback, player, grants, now, wallMs);
+        return new Observation(playback, artwork, grants);
+    }
+
+    /** 観測した内容を今も送ってよいか。 */
+    private boolean stillAllows(Observation observation) {
+        return sharing.stillGrants(observation.grants)
+                && (observation.playback == null || canShare())
+                && (observation.artwork == null || settings.artworkEnabled());
     }
 
     private void schedule() {
         worker.removeCallbacks(tick);
-        long at = reporter.nextAttemptAt();
+        long at = Math.min(reporter.nextAttemptAt(), artworkMatcher.recheckAt());
         if (at != PlaybackReporter.NEVER) {
             worker.postDelayed(tick, Math.max(0, at - SystemClock.elapsedRealtime()));
         }
@@ -278,21 +321,22 @@ final class PlaybackMonitor {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
-        Map<Player, Long> grants = observe(now);
-        // 観測は MediaSession や DB を待つことがある。その間にオフにされていたら送らず、schedule ですぐに観測し直す。
-        if (now >= reporter.nextAttemptAt() && sharing.stillGrants(grants)) send(now);
+        Observation observation = observe(now);
+        // 観測は MediaSession や DB、画像の縮小を待つことがある。その間にオフにされていたら送らず、schedule ですぐに観測し直す。
+        if (now >= reporter.nextAttemptAt() && stillAllows(observation)) send(now);
         schedule();
     }
 
     private void send(long now) {
         String token = settings.token();
         Playback playback = reporter.beginAttempt(now);
-        int status =
+        MusicApi.Response response =
                 playback == null
                         ? api.sendStop(token)
-                        : api.sendPlayback(token, playback.toJson(now));
-        reporter.finishAttempt(status == MusicApi.OK);
-        if (status == MusicApi.UNAUTHORIZED) rejectToken(token);
+                        : api.sendPlayback(
+                                token, playback.toJson(now, reporter.artworkToSend()));
+        reporter.finishAttempt(response.status == MusicApi.OK, response.artworkMissing);
+        if (response.status == MusicApi.UNAUTHORIZED) rejectToken(token);
     }
 
     private void rejectToken(String token) {
@@ -303,12 +347,7 @@ final class PlaybackMonitor {
         notifyStatus();
     }
 
-    /** 再生していなければ null。 */
-    private static Playback readPlaying(MediaController controller) {
-        PlaybackState state = controller.getPlaybackState();
-        if (state == null || state.getState() != PlaybackState.STATE_PLAYING) return null;
-        MediaMetadata metadata = controller.getMetadata();
-        if (metadata == null) return null;
+    private static Playback toPlayback(PlaybackState state, MediaMetadata metadata) {
         return Playback.fromPlayer(
                 metadata.getString(MediaMetadata.METADATA_KEY_TITLE),
                 metadata.getString(MediaMetadata.METADATA_KEY_ARTIST),

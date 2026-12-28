@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { buildListenKeys } from "@/features/music/track-identity";
 
@@ -169,15 +170,31 @@ async function play(input?: ListenInput) {
   await runScheduled();
 }
 
-async function sendPlayback({ title = "夜の歌", positionMs = 0 } = {}) {
+async function sendPlayback({
+  title = "夜の歌",
+  positionMs = 0,
+  artworkJpeg,
+}: {
+  title?: string;
+  positionMs?: number;
+  artworkJpeg?: string;
+} = {}) {
   const response = await submitPlayback(
     new Request("http://localhost/api/music/1/playback", {
       method: "POST",
       headers: { Authorization: `token ${TOKEN}` },
-      body: JSON.stringify({ title, artist: "Example", durationMs: 180_000, positionMs, speed: 1 }),
+      body: JSON.stringify({
+        title,
+        artist: "Example",
+        durationMs: 180_000,
+        positionMs,
+        speed: 1,
+        artworkJpeg,
+      }),
     }),
   );
   expect(response.status).toBe(200);
+  return response.headers.get("x-music-artwork");
 }
 
 /** Drizzle が DB へ送る SQL を、実行は止めずに数える。 */
@@ -234,6 +251,57 @@ it.each([
   expect(searchDeezer).toHaveBeenCalledTimes(1);
   expect((await readMusic()).nowPlaying).toMatchObject({ playback: { positionMs: 120_000 } });
   expect((await readMusic()).nowPlaying.artworkUrl).toBe(url);
+});
+
+it("端末の画像があっても検索は続けて履歴に使い、画像は検索先にも検索結果にも渡さない", async () => {
+  const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } })
+    .jpeg()
+    .toBuffer();
+  const artworkJpeg = jpeg.toString("base64");
+  await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+  scheduled.length = 0;
+  await sendPlayback({ artworkJpeg });
+  await runScheduled();
+  expect(searchDeezer.mock.calls).toEqual([["夜の歌 Example"]]);
+  expect(JSON.stringify(fetchStub.mock.calls)).not.toContain(artworkJpeg.slice(0, 40));
+  expect([...(await sql`select url from music_artwork`)]).toEqual([{ url: COVER_URL }]);
+
+  const withPhoneArtwork = await readMusic();
+  expect(withPhoneArtwork.nowPlaying.artworkUrl).toMatch(/^\/api\/music\/artwork\//);
+  for (const [shown] of [withPhoneArtwork.recent, withPhoneArtwork.topTracks]) {
+    expect(shown.artworkUrl).toBe(COVER_URL);
+  }
+
+  await sendPlayback();
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
+});
+
+it("検索結果の画像があっても、端末の画像が残らなければ、SQL を増やさず missing を返す", async () => {
+  await sendPlayback();
+  await runScheduled();
+  const queries = spyOnQueries();
+  expect(await sendPlayback({ artworkJpeg: "keep" })).toBe("missing");
+  expect(queries).toHaveBeenCalledTimes(1);
+  expect(scheduled).toHaveLength(0);
+  expect((await readMusic()).nowPlaying.artworkUrl).toBe(COVER_URL);
+});
+
+it("画像の保存先だけが使えなくても、端末の画像と再生状態を保存し、keep で引き継ぐ", async () => {
+  const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } })
+    .jpeg()
+    .toBuffer();
+  await sql`alter table music_artwork rename to music_artwork_unavailable`;
+  try {
+    expect(await sendPlayback({ artworkJpeg: "keep" })).toBe("missing");
+    expect(await sendPlayback({ artworkJpeg: jpeg.toString("base64") })).toBeNull();
+    expect(await sendPlayback({ positionMs: 30_000, artworkJpeg: "keep" })).toBeNull();
+  } finally {
+    await sql`alter table music_artwork_unavailable rename to music_artwork`;
+  }
+  expect((await readMusic()).nowPlaying).toMatchObject({
+    artworkUrl: expect.stringMatching(/^\/api\/music\/artwork\//),
+    playback: { positionMs: 30_000 },
+  });
 });
 
 it("検索中の曲の再生状態では応答後の処理を予約せず、期限が来たら予約する", async () => {

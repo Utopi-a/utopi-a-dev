@@ -23,6 +23,7 @@ public final class MainActivity extends Activity {
     private Button enable;
     private Button disable;
     private final Map<Player, Switch> players = new EnumMap<>(Player.class);
+    private Switch artwork;
     private Switch history;
     private TextView historyStatus;
 
@@ -37,6 +38,7 @@ public final class MainActivity extends Activity {
         tokenInput = findViewById(R.id.token);
         enable = findViewById(R.id.enable);
         disable = findViewById(R.id.disable);
+        artwork = findViewById(R.id.artwork);
         history = findViewById(R.id.history);
         historyStatus = findViewById(R.id.history_status);
 
@@ -56,6 +58,11 @@ public final class MainActivity extends Activity {
                                 (button, checked) -> {
                                     if (checked != monitor.shares(player)) changeSharing(player);
                                 }));
+        artwork.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    if (checked == settings.artworkEnabled()) return;
+                    if (!monitor.setArtworkEnabled(checked)) showSaveFailure();
+                });
         history.setOnCheckedChangeListener(
                 (button, checked) -> {
                     boolean enabled = monitor.historyState() == ListenConsent.State.ON;
@@ -117,7 +124,10 @@ public final class MainActivity extends Activity {
     private void setShared(Player player, boolean shared) {
         boolean saved = monitor.setShared(player, shared);
         render();
-        if (saved) return;
+        if (!saved) showSaveFailure();
+    }
+
+    private void showSaveFailure() {
         new AlertDialog.Builder(this)
                 .setMessage(R.string.share_save_failed)
                 .setPositiveButton(android.R.string.ok, null)
@@ -169,6 +179,7 @@ public final class MainActivity extends Activity {
     private void render() {
         status.setText(statusText());
         players.forEach((player, view) -> view.setChecked(monitor.shares(player)));
+        artwork.setChecked(settings.artworkEnabled());
         renderHistory();
         boolean on = settings.mode() == Settings.Mode.ON;
         if (on) tokenInput.setText("");

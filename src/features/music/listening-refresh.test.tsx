@@ -252,6 +252,62 @@ it("音楽ページでは、曲の行だけにジャケットを付ける", asyn
   expect(artistRow?.querySelector("img, svg")).toBeNull();
 });
 
+const phoneArtworkUrl = "/api/music/artwork/11111111-1111-4111-8111-111111111111";
+const nextPhoneArtworkUrl = "/api/music/artwork/22222222-2222-4222-8222-222222222222";
+
+it.each([
+  { page: "ホーム", View: HomeListening, view: "home" },
+  { page: "音楽ページ", View: MusicView, view: "now" },
+])("$pageの再生中のジャケットは、遅れて届けば現れ、曲が変われば残らず、取り下げれば消える", async ({
+  View,
+  view,
+}) => {
+  const respondPlaying = (playing: { title: string; artist: string; artworkUrl?: string }) => {
+    respond = () => summary({ nowPlaying: { ...playing, playback, expiresInMs: 75_000 } });
+  };
+  const countRequests = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => url === `/api/music?view=${view}`).length;
+  const nextTrack = { ...track, title: "朝の歌" };
+
+  respondPlaying(track);
+  const { container } = await renderFresh(<View />);
+  const findCover = () => container.querySelector("img");
+  expect(findCover()).toBeNull();
+
+  respondPlaying({ ...track, artworkUrl: phoneArtworkUrl });
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(findCover()).toHaveAttribute("src", phoneArtworkUrl);
+  expect(findCover()).toHaveAttribute("loading", "eager");
+
+  respondPlaying(nextTrack);
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(container).toHaveTextContent("朝の歌");
+  expect(findCover()).toBeNull();
+
+  respondPlaying({ ...nextTrack, artworkUrl: nextPhoneArtworkUrl });
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(findCover()).toHaveAttribute("src", nextPhoneArtworkUrl);
+
+  respondPlaying(nextTrack);
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(container).toHaveTextContent("朝の歌");
+  expect(findCover()).toBeNull();
+  expect(countRequests()).toBe(5);
+});
+
+it("再生中のジャケットを読み込めなくても、同じ曲に別の画像が届けば読み直す", async () => {
+  const playing = { ...track, playback, expiresInMs: 75_000 };
+  respond = () => summary({ nowPlaying: { ...playing, artworkUrl: phoneArtworkUrl } });
+  const { container } = await renderFresh(<MusicView />);
+  fireEvent.error(container.querySelector("img") as HTMLImageElement);
+  expect(container.querySelector("img")).toBeNull();
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+
+  respond = () => summary({ nowPlaying: { ...playing, artworkUrl: nextPhoneArtworkUrl } });
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(container.querySelector("img")).toHaveAttribute("src", nextPhoneArtworkUrl);
+});
+
 it("公開停止を検知したら開いているホームと音楽ページから曲と順位を消す", async () => {
   respond = () =>
     summary({

@@ -66,11 +66,13 @@ final class Playback {
         return Math.round(Math.min(limit, positionMs + Math.max(0, now - updatedAt) * speed));
     }
 
+    boolean isSameTrack(Playback other) {
+        return other != null && title.equals(other.title) && artist.equals(other.artist);
+    }
+
     /** other から計算できる状態と同じか。異なれば、曲の切り替えかシークか速度変更があった。 */
     boolean continues(Playback other, long now) {
-        if (other == null
-                || !title.equals(other.title)
-                || !artist.equals(other.artist)
+        if (!isSameTrack(other)
                 || !Objects.equals(durationMs, other.durationMs)
                 || speed != other.speed) {
             return false;
@@ -81,12 +83,14 @@ final class Playback {
         return Math.abs(mine - theirs) <= SEEK_THRESHOLD_MS;
     }
 
-    String toJson(long now) {
+    /** artworkJpeg は画像の Base64 か PlaybackReporter.KEEP_ARTWORK。画像を送らなければ null。 */
+    String toJson(long now, String artworkJpeg) {
         return "{\"title\":" + quote(title)
                 + ",\"artist\":" + quote(artist)
                 + ",\"durationMs\":" + durationMs
                 + ",\"positionMs\":" + positionAt(now)
                 + ",\"speed\":" + speed
+                + (artworkJpeg == null ? "" : ",\"artworkJpeg\":" + quote(artworkJpeg))
                 + "}";
     }
 

@@ -14,22 +14,41 @@ final class PlaybackReporter {
     static final long RETRY_MS = 10_000;
     /** サーバーが最後の更新から表示を消すまでの時間。 */
     static final long SERVER_TTL_MS = 75_000;
+    /** 直前の成功時と同じ画像を使い続けるよう、サーバーに頼む値。 */
+    static final String KEEP_ARTWORK = "keep";
+    /** サーバーが画像を消した後に KEEP_ARTWORK が届かないよう、通信にかかる時間を SERVER_TTL_MS から除く。 */
+    private static final long KEEP_ARTWORK_MS = SERVER_TTL_MS - 20_000;
 
     private Playback current;
+    private Artwork currentArtwork;
     /** 最後に送った内容。応答を受け取れなくても届いた可能性があるため、送信前に記録する。 */
     private Playback published;
+    private Artwork publishedArtwork;
+    /** publishedArtwork がサーバーに届いたと、応答で確かめたか。 */
+    private boolean artworkConfirmed;
+    private String artworkToSend;
     private long publishedAt;
     private long changedAt = NEVER;
     private long attemptedAt = -RETRY_MS;
     private boolean failed;
 
-    /** 今の再生状態を伝える。再生していなければ null。 */
-    void observe(Playback playback, long now) {
+    /** 今の再生状態を伝える。再生していなければ playback は null。送る画像がなければ artwork は null。 */
+    void observe(Playback playback, Artwork artwork, long now) {
         current = playback;
+        currentArtwork = artwork;
         if (current == null && published != null && now >= publishedAt + SERVER_TTL_MS) forget();
-        boolean unchanged = current == null ? published == null : current.continues(published, now);
+        boolean unchanged =
+                current == null
+                        ? published == null
+                        : current.continues(published, now) && isArtworkPublished();
         if (unchanged) changedAt = NEVER;
         else if (changedAt == NEVER) changedAt = now;
+    }
+
+    private boolean isArtworkPublished() {
+        return currentArtwork == null
+                ? publishedArtwork == null
+                : currentArtwork.isSameAs(publishedArtwork);
     }
 
     /** 次に送る時刻。送るものがなければ NEVER。 */
@@ -45,20 +64,36 @@ final class PlaybackReporter {
         attemptedAt = now;
         changedAt = NEVER;
         if (current != null) {
+            boolean keepsArtwork =
+                    artworkConfirmed
+                            && isArtworkPublished()
+                            && current.isSameTrack(published)
+                            && now < publishedAt + KEEP_ARTWORK_MS;
+            if (currentArtwork == null) artworkToSend = null;
+            else artworkToSend = keepsArtwork ? KEEP_ARTWORK : currentArtwork.jpeg;
             published = current;
+            publishedArtwork = currentArtwork;
             publishedAt = now;
         }
         return current;
     }
 
+    /** beginAttempt が返した曲と一緒に送る artworkJpeg の値。なければ null。 */
+    String artworkToSend() {
+        return artworkToSend;
+    }
+
     void finishAttempt(boolean succeeded) {
         failed = !succeeded;
+        artworkConfirmed = succeeded;
         if (succeeded && current == null) forget();
     }
 
     /** サーバーに残っているものはないとみなす。 */
     void forget() {
         published = null;
+        publishedArtwork = null;
+        artworkConfirmed = false;
         failed = false;
     }
 

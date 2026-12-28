@@ -12,6 +12,7 @@ final class Settings {
     private static final String TOKEN = "token";
     private static final String MODE = "mode";
     private static final String HISTORY = "history";
+    private static final String ARTWORK = "artwork";
     private static final String SHARED_PREFIX = "shared:";
 
     private final SharedPreferences preferences;
@@ -39,6 +40,19 @@ final class Settings {
     /** 直後にプロセスが終わってもオンに戻らないよう、書き終えるまで待つ。書けなければ false。 */
     boolean disableHistory() {
         return preferences.edit().putBoolean(HISTORY, false).commit();
+    }
+
+    boolean artworkEnabled() {
+        return preferences.getBoolean(ARTWORK, false);
+    }
+
+    void enableArtwork() {
+        preferences.edit().putBoolean(ARTWORK, true).apply();
+    }
+
+    /** disableHistory と同じ理由で、書き終えるまで待つ。書けなければ false。 */
+    boolean disableArtwork() {
+        return preferences.edit().putBoolean(ARTWORK, false).commit();
     }
 
     /** 選んだことのないアプリは共有する。アプリを選べなかった版の動作を引き継ぐ。 */

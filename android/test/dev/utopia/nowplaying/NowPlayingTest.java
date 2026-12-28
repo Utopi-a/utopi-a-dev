@@ -6,6 +6,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -17,24 +18,54 @@ public final class NowPlayingTest {
     /** 実際の Handler と同じく、予定時刻になったら最新の状態を渡して送信する。 */
     private static final class Phone {
         final PlaybackReporter reporter = new PlaybackReporter();
+        final ArtworkMatcher matcher = new ArtworkMatcher();
         final List<String> sent = new ArrayList<>();
         boolean online = true;
+        Player player = Player.POWERAMP;
         Playback playing;
+        String jpeg;
         long now = 1_000_000;
 
         void set(Playback playback) {
             playing = playback;
-            reporter.observe(playing, now);
+            observe();
+        }
+
+        void show(String jpeg) {
+            this.jpeg = jpeg;
+            observe();
+        }
+
+        private void observe() {
+            reporter.observe(
+                    playing,
+                    matcher.match(player, playing, playing == null ? null : jpeg, now),
+                    now);
+        }
+
+        private long wakesAt() {
+            return Math.min(reporter.nextAttemptAt(), matcher.recheckAt());
+        }
+
+        /** 送った画像だけを順に返す。画像のない送信は "-"。 */
+        List<String> sentArtwork() {
+            List<String> artwork = new ArrayList<>();
+            for (String body : sent) {
+                String[] parts = body.split("\"artworkJpeg\":\"");
+                if (body.equals("stop")) artwork.add("stop");
+                else artwork.add(parts.length == 1 ? "-" : parts[1].replace("\"}", ""));
+            }
+            return artwork;
         }
 
         void advance(long ms) {
             long end = now + ms;
-            while (reporter.nextAttemptAt() <= end) {
-                now = Math.max(now, reporter.nextAttemptAt());
-                reporter.observe(playing, now);
+            while (wakesAt() <= end) {
+                now = Math.max(now, wakesAt());
+                observe();
                 if (now < reporter.nextAttemptAt()) continue;
                 Playback playback = reporter.beginAttempt(now);
-                sent.add(playback == null ? "stop" : playback.toJson(now));
+                sent.add(playback == null ? "stop" : playback.toJson(now, reporter.artworkToSend()));
                 reporter.finishAttempt(online);
             }
             now = end;
@@ -117,6 +148,18 @@ public final class NowPlayingTest {
         失敗したら間隔を空けて再送する();
         停止を送れなくてもサーバーの期限で諦める();
         トークンが拒否されたら停止も送らない();
+        画像は最初だけ送り続きは維持を頼む();
+        シークと一時停止の取り消しでは画像を送り直さない();
+        停止の後と別の曲では画像を送り直す();
+        送れたか分からない画像は送り直す();
+        サーバーの期限が近ければ画像を送り直す();
+        遅れて届いた画像を一度だけ送る();
+        前の曲の画像を次の曲の画像として送らない();
+        前の曲と同じ画像は猶予の後に送る();
+        同じ曲でもアプリが違えば画像を送り直す();
+        画像をオフにしたらすぐに消しオンに戻したら送り直す();
+        画像は上限に収まるまで品質と大きさを下げる();
+        最も長い曲名でも画像を含めた本文が上限に収まる();
         プレーヤーの値を契約に合わせる();
         サーバーが拒否する曲名とアーティスト名は送らない();
         範囲外の長さと位置は不明として送る();
@@ -262,6 +305,163 @@ public final class NowPlayingTest {
         equal(1, phone.sent.size());
     }
 
+    static void 画像は最初だけ送り続きは維持を頼む() {
+        Phone phone = new Phone();
+        phone.jpeg = "QQ==";
+        phone.set(phone.song("曲", 0));
+        phone.advance(61_000);
+        equal(Arrays.asList("QQ==", "keep", "keep"), phone.sentArtwork());
+        equal(
+                "{\"title\":\"曲\",\"artist\":\"歌手\",\"durationMs\":200000,\"positionMs\":1000,"
+                        + "\"speed\":1.0,\"artworkJpeg\":\"QQ==\"}",
+                phone.sent.get(0));
+    }
+
+    static void シークと一時停止の取り消しでは画像を送り直さない() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(10_000);
+        phone.set(phone.song("曲", 100_000));
+        phone.advance(5_000);
+        phone.set(null);
+        phone.advance(500);
+        phone.set(phone.song("曲", 105_000));
+        phone.advance(5_000);
+        equal(Arrays.asList("a", "keep"), phone.sentArtwork());
+    }
+
+    static void 停止の後と別の曲では画像を送り直す() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(5_000);
+        phone.set(null);
+        phone.advance(5_000);
+        phone.set(phone.song("曲", 5_000));
+        phone.advance(5_000);
+        phone.jpeg = "b";
+        phone.set(phone.song("次の曲", 0));
+        phone.advance(5_000);
+        equal(Arrays.asList("a", "stop", "a", "b"), phone.sentArtwork());
+    }
+
+    static void 送れたか分からない画像は送り直す() {
+        Phone phone = new Phone();
+        phone.online = false;
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(5_000);
+        phone.online = true;
+        phone.advance(37_000);
+        phone.online = false;
+        phone.advance(30_000);
+        phone.online = true;
+        phone.advance(10_000);
+        equal(Arrays.asList("a", "a", "keep", "keep", "a"), phone.sentArtwork());
+    }
+
+    static void サーバーの期限が近ければ画像を送り直す() {
+        for (long delay : new long[] {50_000, 60_000, 600_000}) {
+            Phone phone = new Phone();
+            phone.jpeg = "a";
+            phone.set(phone.song("曲", 0));
+            phone.advance(1_000);
+            phone.now += delay;
+            phone.advance(0);
+            equal(Arrays.asList("a", delay == 50_000 ? "keep" : "a"), phone.sentArtwork());
+        }
+    }
+
+    static void 遅れて届いた画像を一度だけ送る() {
+        Phone phone = new Phone();
+        phone.set(phone.song("曲", 0));
+        phone.advance(8_000);
+        for (int i = 0; i < 10; i++) {
+            phone.show("a");
+            phone.advance(1_000);
+        }
+        equal(Arrays.asList("-", "a"), phone.sentArtwork());
+    }
+
+    static void 前の曲の画像を次の曲の画像として送らない() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(10_000);
+        phone.set(phone.song("次の曲", 0));
+        phone.advance(1_500);
+        phone.set(phone.song("その次の曲", 0));
+        phone.advance(4_000);
+        phone.show("c");
+        phone.advance(10_000);
+        equal(Arrays.asList("a", "-", "-", "c"), phone.sentArtwork());
+    }
+
+    static void 前の曲と同じ画像は猶予の後に送る() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(10_000);
+        phone.set(phone.song("同じアルバムの曲", 0));
+        phone.advance(5_900);
+        equal(Arrays.asList("a", "-"), phone.sentArtwork());
+        phone.advance(20_000);
+        equal(Arrays.asList("a", "-", "a"), phone.sentArtwork());
+    }
+
+    static void 同じ曲でもアプリが違えば画像を送り直す() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(5_000);
+        phone.player = Player.YOUTUBE_MUSIC;
+        phone.set(phone.song("曲", 5_000));
+        phone.advance(10_000);
+        equal(Arrays.asList("a", "-", "a"), phone.sentArtwork());
+    }
+
+    static void 画像をオフにしたらすぐに消しオンに戻したら送り直す() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(10_000);
+        phone.show(null);
+        phone.advance(1_000);
+        equal(Arrays.asList("a", "-"), phone.sentArtwork());
+        equal(json("曲", 11_000), phone.sent.get(1));
+        phone.show("a");
+        phone.advance(2_000);
+        equal(Arrays.asList("a", "-", "a"), phone.sentArtwork());
+    }
+
+    static void 画像は上限に収まるまで品質と大きさを下げる() {
+        int limit = 7_680;
+        List<String> tried = new ArrayList<>();
+        String encoded =
+                Artwork.encode(
+                        (edge, quality) -> {
+                            tried.add(edge + "/" + quality);
+                            return new byte[edge == 144 && quality == 70 ? limit : limit + 1];
+                        });
+        equal(limit, Base64.getDecoder().decode(encoded).length);
+        equal(
+                Arrays.asList("192/85", "192/70", "192/55", "192/40", "144/85", "144/70"), tried);
+        equal(null, Artwork.encode((edge, quality) -> new byte[limit + 1]));
+        equal(null, Artwork.encode((edge, quality) -> null));
+    }
+
+    static void 最も長い曲名でも画像を含めた本文が上限に収まる() {
+        String jpeg = Artwork.encode((edge, quality) -> new byte[Artwork.MAX_JPEG_BYTES]);
+        long max = Integer.MAX_VALUE;
+        for (String filler : Arrays.asList("\u0001", "\"", "あ")) {
+            String longest = "a" + filler.repeat(498) + "a";
+            String body = Playback.fromPlayer(longest, longest, max, max, 1, 1.23f).toJson(1, jpeg);
+            int bytes = body.getBytes(StandardCharsets.UTF_8).length;
+            check(bytes <= 16_384, "本文が " + bytes + " バイトになった");
+        }
+    }
+
     static void プレーヤーの値を契約に合わせる() {
         equal(null, Playback.fromPlayer(" ", "歌手", 1, 0, 1, 1f));
         equal(null, Playback.fromPlayer("曲", null, 1, 0, 1, 1f));
@@ -270,12 +470,12 @@ public final class NowPlayingTest {
         equal(
                 "{\"title\":\"a\\\"b\\\\c\\u000ad\",\"artist\":\"歌手😀\",\"durationMs\":null,"
                         + "\"positionMs\":null,\"speed\":1.1}",
-                Playback.fromPlayer("a\"b\\c\nd", "歌手😀", 0, -1, 1, 1.1f).toJson(9_999));
+                Playback.fromPlayer("a\"b\\c\nd", "歌手😀", 0, -1, 1, 1.1f).toJson(9_999, null));
         Playback fast = Playback.fromPlayer("曲", "歌手", 10_000, 1_000, 100, 1.5f);
         equal(4_000L, fast.positionAt(2_100));
         equal(10_000L, fast.positionAt(999_999));
-        check(Playback.fromPlayer("曲", "歌手", 1, 0, 1, 20f).toJson(1).contains("\"speed\":8.0"), "上限");
-        check(Playback.fromPlayer("曲", "歌手", 1, 0, 1, .01f).toJson(1).contains("\"speed\":0.1"), "下限");
+        check(Playback.fromPlayer("曲", "歌手", 1, 0, 1, 20f).toJson(1, null).contains("\"speed\":8.0"), "上限");
+        check(Playback.fromPlayer("曲", "歌手", 1, 0, 1, .01f).toJson(1, null).contains("\"speed\":0.1"), "下限");
     }
 
     static void サーバーが拒否する曲名とアーティスト名は送らない() {
@@ -288,7 +488,7 @@ public final class NowPlayingTest {
         equal(
                 "{\"title\":\"" + longest + "\",\"artist\":\"" + longest
                         + "\",\"durationMs\":1,\"positionMs\":0,\"speed\":1.0}",
-                Playback.fromPlayer(padded, padded, 1, 0, 1, 1f).toJson(1));
+                Playback.fromPlayer(padded, padded, 1, 0, 1, 1f).toJson(1, null));
     }
 
     static void 範囲外の長さと位置は不明として送る() {
@@ -297,12 +497,12 @@ public final class NowPlayingTest {
             equal(
                     "{\"title\":\"曲\",\"artist\":\"歌手\",\"durationMs\":null,"
                             + "\"positionMs\":null,\"speed\":1.0}",
-                    Playback.fromPlayer("曲", "歌手", invalid, invalid, 1, 1f).toJson(1));
+                    Playback.fromPlayer("曲", "歌手", invalid, invalid, 1, 1f).toJson(1, null));
         }
         equal(
                 "{\"title\":\"曲\",\"artist\":\"歌手\",\"durationMs\":" + max
                         + ",\"positionMs\":" + max + ",\"speed\":1.0}",
-                Playback.fromPlayer("曲", "歌手", max, max, 1, 1f).toJson(1));
+                Playback.fromPlayer("曲", "歌手", max, max, 1, 1f).toJson(1, null));
     }
 
     static void 計算した位置は上限を超えない() {

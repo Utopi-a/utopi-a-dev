@@ -259,12 +259,20 @@
   color: var(--primary);
 }
 
+/* 改行しない空白で曲名の末尾とつなぎ、アイコンだけが次の行に落ちないようにする */
+.music-track-link-suffix {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.music-track-link-suffix::before {
+  content: "\00a0";
+}
+
 .music-track-link-icon {
   display: inline-block;
-  flex-shrink: 0;
   inline-size: 0.875em;
   block-size: 0.875em;
-  margin-inline-start: 0.3em;
   vertical-align: -0.05em;
   color: var(--muted-foreground);
 }

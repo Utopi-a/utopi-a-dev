@@ -16,7 +16,9 @@ export function TrackLink({ track, children }: { track: Track; children: ReactNo
       title={name}
     >
       {children}
-      <Icon className="music-track-link-icon" aria-hidden="true" />
+      <span className="music-track-link-suffix" aria-hidden="true">
+        <Icon className="music-track-link-icon" />
+      </span>
     </a>
   );
 }

@@ -580,3 +580,74 @@ it("隠れている間と圏外の間は取得せず、戻ったらすぐ取得�
   await pass(0);
   expect(takeRequests().sort()).toEqual([homeUrl, nowUrl, rankingUrl("7d")]);
 });
+
+function leaveTab() {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  return () => {
+    visibility.mockRestore();
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+}
+
+function goOffline() {
+  const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  window.dispatchEvent(new Event("offline"));
+  return () => {
+    onLine.mockRestore();
+    window.dispatchEvent(new Event("online"));
+  };
+}
+
+const absences: [string, () => () => void][] = [
+  ["タブを隠している間", leaveTab],
+  ["圏外の間", goOffline],
+];
+
+it.each(absences)("%sに記録が増えても、戻ったときの順位の取得は一度で済む", async (_, leave) => {
+  const server = serveMusic({ nowPlaying: playing });
+  await renderFresh(<MusicView />);
+  await pass(6_000);
+  const comeBack = leave();
+  await pass(60_000);
+  takeRequests();
+
+  server.recent = [morningListen, nightListen];
+  comeBack();
+  await pass(0);
+  expect(takeRequests()).toEqual([nowUrl, rankingUrl("7d")]);
+  expect(screen.getByText("2回")).toBeInTheDocument();
+  await pass(5_000);
+  expect(takeRequests()).toEqual([nowUrl]);
+});
+
+it.each(absences)("%sは失敗した順位を再試行せず、戻ったら取り直す", async (_, leave) => {
+  serveMusic();
+  const serve = respond;
+  respond = (url) => (url === nowUrl ? serve(url) : new Response(null, { status: 503 }));
+  await renderFresh(<MusicView />);
+  const comeBack = leave();
+  // 離れる前に予約された再試行だけは走る
+  await pass(60_000);
+  takeRequests();
+  await pass(10 * 60_000);
+  expect(takeRequests()).toEqual([]);
+
+  respond = serve;
+  comeBack();
+  await pass(0);
+  expect(takeRequests()).toEqual([nowUrl, rankingUrl("7d")]);
+  expect(screen.getByText("1回")).toBeInTheDocument();
+});
+
+it("戻ったときに再生中の取得が失敗しても、順位の応答で公開停止が分かる", async () => {
+  serveMusic();
+  const { container } = await renderFresh(<MusicView />);
+  await pass(6_000);
+  const comeBack = leaveTab();
+
+  respond = (url) => new Response(null, { status: url === nowUrl ? 503 : 404 });
+  comeBack();
+  await pass(0);
+  expect(container).toHaveTextContent("");
+});

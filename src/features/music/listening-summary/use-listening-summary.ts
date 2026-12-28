@@ -105,11 +105,34 @@ function buildRecentKey({ recent }: Pick<ListeningNow, "recent">) {
   return JSON.stringify(recent.map(({ title, artist, listenedOn }) => [title, artist, listenedOn]));
 }
 
-/** 順位は集計が重いので、最近の記録が変わったときにだけ、定期取得を待たずに取り直す */
+function isPageActive() {
+  return document.visibilityState !== "hidden" && navigator.onLine;
+}
+
+/** 順位は集計が重いので、最近の記録が変わったときと画面に戻ったときにだけ、定期取得を待たずに取り直す */
 export function useMusicListening({ period }: { period: ListeningPeriod }) {
   const { mutate } = useSWRConfig();
   // undefined は初回の応答待ち、null は順位と見比べられる記録がない状態
   const rankedRecentKey = useRef<string | null>(undefined);
+
+  const hasResumed = useRef(false);
+  useEffect(() => {
+    const markResumed = () => {
+      if (isPageActive()) hasResumed.current = true;
+    };
+    document.addEventListener("visibilitychange", markResumed);
+    window.addEventListener("online", markResumed);
+    return () => {
+      document.removeEventListener("visibilitychange", markResumed);
+      window.removeEventListener("online", markResumed);
+    };
+  }, []);
+
+  const refreshRankings = () => {
+    hasResumed.current = false;
+    // 表示していない期間も対象にし、記録が変わる前に始めた取得を使い回させない
+    void mutate((key) => typeof key === "string" && key.startsWith(RANKING_URL));
+  };
 
   const { isPrivate, hasError, ...now } = useListeningNow({
     view: "now",
@@ -120,18 +143,24 @@ export function useMusicListening({ period }: { period: ListeningPeriod }) {
       if (recentKey === null) return;
 
       const isChanged = previousKey !== undefined && previousKey !== recentKey;
-      if (!isChanged && ranking !== null) return;
-      // 表示していない期間も対象にし、記録が変わる前に始めた取得を使い回させない
-      void mutate((key) => typeof key === "string" && key.startsWith(RANKING_URL));
+      if (isChanged || hasResumed.current || ranking === null) refreshRankings();
     },
     onError: () => {
       rankedRecentKey.current ??= null;
+      if (hasResumed.current) refreshRankings();
     },
   });
   const { data: ranking, error: rankingError } = useSWR(
     `${RANKING_URL}&period=${period}`,
     (url: string) => fetchMusic<ListeningRanking>(url),
-    { refreshInterval: RANKING_REFRESH_MS },
+    {
+      refreshInterval: RANKING_REFRESH_MS,
+      // 復帰と同時に始めると、記録の変化が分かった時点で取り直しになるので、now の応答を待って取得する
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      // 上の 2 つを切ると、SWR は隠れている間や圏外の間も再試行を続ける
+      shouldRetryOnError: isPageActive,
+    },
   );
 
   return {

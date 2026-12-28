@@ -14,7 +14,9 @@ public final class MediaListenerService extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
-        PlaybackMonitor.get(this).setConnected(false);
+        PlaybackMonitor monitor = PlaybackMonitor.get(this);
+        monitor.setConnected(false);
+        monitor.reconnect();
     }
 
     @Override

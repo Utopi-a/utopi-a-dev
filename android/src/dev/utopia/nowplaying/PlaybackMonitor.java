@@ -1,5 +1,6 @@
 package dev.utopia.nowplaying;
 
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.media.MediaMetadata;
@@ -10,13 +11,13 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.service.notification.NotificationListenerService;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.IntConsumer;
 
 /**
  * 対象アプリの再生状態を見張って送る。状態の読み取りも通信も 1 本のスレッドで順に行う。
@@ -35,6 +36,7 @@ final class PlaybackMonitor {
     private final MusicApi api = new MusicApi();
     private final PlaybackReporter reporter = new PlaybackReporter();
     private final MediaSessionManager sessions;
+    private final NotificationManager notifications;
     private final ComponentName listener;
     private final Handler worker;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -60,11 +62,15 @@ final class PlaybackMonitor {
                 }
             };
 
-    private boolean connected;
+    private volatile boolean connected;
     private boolean watching;
     private volatile PlaybackReporter.Delivery delivery = PlaybackReporter.Delivery.WAITING;
     /** main スレッドでだけ読み書きする。 */
     private Runnable statusListener;
+    /** 進行中の確認を表す。turnOff の後に届いた結果を捨てられるよう、確認ごとに作る。main スレッドでだけ読み書きする。 */
+    private Object validation;
+    /** まだ画面に出していない確認の失敗。なければ OK。main スレッドでだけ読み書きする。 */
+    private int validationFailure = MusicApi.OK;
 
     static synchronized PlaybackMonitor get(Context context) {
         if (instance == null) instance = new PlaybackMonitor(context.getApplicationContext());
@@ -74,6 +80,7 @@ final class PlaybackMonitor {
     private PlaybackMonitor(Context context) {
         settings = new Settings(context);
         sessions = context.getSystemService(MediaSessionManager.class);
+        notifications = context.getSystemService(NotificationManager.class);
         listener = new ComponentName(context, MediaListenerService.class);
         HandlerThread thread = new HandlerThread("playback-monitor");
         thread.start();
@@ -89,28 +96,62 @@ final class PlaybackMonitor {
     }
 
     void setConnected(boolean connected) {
-        worker.post(
-                () -> {
-                    this.connected = connected;
-                    syncSessions();
-                });
+        this.connected = connected;
+        worker.post(this::syncSessions);
+        notifyStatus();
     }
 
-    /** トークンを確かめ、通ったときだけ共有を始める。結果の HTTP ステータスは main スレッドに返す。 */
-    void turnOn(String token, IntConsumer onResult) {
+    boolean connected() {
+        return connected;
+    }
+
+    boolean hasAccess() {
+        return notifications.isNotificationListenerAccessGranted(listener);
+    }
+
+    /** 許可があるのに切断されていれば、つなぎ直すようシステムに頼む。 */
+    void reconnect() {
+        if (!connected && hasAccess()) NotificationListenerService.requestRebind(listener);
+    }
+
+    boolean validating() {
+        return validation != null;
+    }
+
+    /** 確認の失敗を一度だけ返す。なければ OK。 */
+    int takeValidationFailure() {
+        int failure = validationFailure;
+        validationFailure = MusicApi.OK;
+        return failure;
+    }
+
+    /** トークンを確かめ、通ったときだけ共有を始める。 */
+    void turnOn(String token) {
+        if (validating()) return;
+        Object started = new Object();
+        validation = started;
+        validationFailure = MusicApi.OK;
         worker.post(
                 () -> {
                     int status = api.validateToken(token);
-                    if (status == MusicApi.OK) {
-                        settings.turnOn(token);
-                        syncSessions();
-                    }
-                    main.post(() -> onResult.accept(status));
-                    notifyStatus();
+                    main.post(() -> finishValidation(started, token, status));
                 });
     }
 
+    private void finishValidation(Object started, String token, int status) {
+        if (validation != started) return;
+        validation = null;
+        validationFailure = status;
+        if (status == MusicApi.OK) {
+            settings.turnOn(token);
+            worker.post(this::syncSessions);
+        }
+        notifyStatus();
+    }
+
     void turnOff() {
+        validation = null;
+        validationFailure = MusicApi.OK;
         settings.turnOff();
         worker.post(this::syncSessions);
     }
@@ -183,7 +224,8 @@ final class PlaybackMonitor {
         reporter.finishAttempt(status == MusicApi.OK);
         if (status == MusicApi.UNAUTHORIZED) {
             reporter.forget();
-            if (settings.mode() == Settings.Mode.ON) settings.reject();
+            // 応答を待つ間に、別のトークンで共有が始まっていることがある。
+            if (settings.mode() == Settings.Mode.ON && token.equals(settings.token())) settings.reject();
             syncSessions();
             notifyStatus();
         }

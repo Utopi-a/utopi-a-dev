@@ -12,6 +12,7 @@
     <string name="status_off">共有していません</string>
     <string name="status_rejected">トークンが無効になったため、共有を止めました</string>
     <string name="status_needs_access">通知へのアクセスを許可すると共有が始まります</string>
+    <string name="status_connecting">再生情報に接続しています</string>
     <string name="status_waiting">再生を待っています</string>
     <string name="status_sharing">再生中の曲を共有しています</string>
     <string name="status_failing">送信できませんでした。再試行します</string>

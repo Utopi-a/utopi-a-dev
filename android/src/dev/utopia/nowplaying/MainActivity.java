@@ -1,7 +1,6 @@
 package dev.utopia.nowplaying;
 
 import android.app.Activity;
-import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Build;
@@ -19,7 +18,6 @@ public final class MainActivity extends Activity {
     private EditText tokenInput;
     private Button enable;
     private Button disable;
-    private boolean validating;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,6 +44,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         monitor.setStatusListener(this::render);
+        monitor.reconnect();
         render();
     }
 
@@ -68,23 +67,7 @@ public final class MainActivity extends Activity {
             return;
         }
         tokenInput.setError(null);
-        validating = true;
-        render();
-        monitor.turnOn(token, this::onValidated);
-    }
-
-    private void onValidated(int result) {
-        validating = false;
-        if (result == MusicApi.OK) {
-            tokenInput.setText("");
-        } else {
-            tokenInput.setError(
-                    getString(
-                            result == MusicApi.UNAUTHORIZED
-                                    ? R.string.token_invalid
-                                    : R.string.token_unreachable));
-            tokenInput.requestFocus();
-        }
+        monitor.turnOn(token);
         render();
     }
 
@@ -103,15 +86,26 @@ public final class MainActivity extends Activity {
 
     private void render() {
         status.setText(statusText());
-        enable.setEnabled(!validating);
-        disable.setEnabled(!validating);
-        disable.setVisibility(settings.mode() == Settings.Mode.ON ? View.VISIBLE : View.GONE);
+        boolean on = settings.mode() == Settings.Mode.ON;
+        if (on) tokenInput.setText("");
+        tokenInput.setVisibility(on ? View.GONE : View.VISIBLE);
+        enable.setVisibility(on ? View.GONE : View.VISIBLE);
+        enable.setEnabled(!monitor.validating());
+        disable.setVisibility(on ? View.VISIBLE : View.GONE);
         tokenInput.setHint(
                 settings.token().isEmpty() ? R.string.token_hint : R.string.token_hint_saved);
+        int failure = monitor.takeValidationFailure();
+        if (failure == MusicApi.OK) return;
+        tokenInput.setError(
+                getString(
+                        failure == MusicApi.UNAUTHORIZED
+                                ? R.string.token_invalid
+                                : R.string.token_unreachable));
+        tokenInput.requestFocus();
     }
 
     private int statusText() {
-        if (validating) return R.string.status_validating;
+        if (monitor.validating()) return R.string.status_validating;
         switch (settings.mode()) {
             case OFF:
                 return R.string.status_off;
@@ -120,10 +114,8 @@ public final class MainActivity extends Activity {
             default:
                 break;
         }
-        if (!getSystemService(NotificationManager.class)
-                .isNotificationListenerAccessGranted(listener)) {
-            return R.string.status_needs_access;
-        }
+        if (!monitor.hasAccess()) return R.string.status_needs_access;
+        if (!monitor.connected()) return R.string.status_connecting;
         switch (monitor.delivery()) {
             case SHARING:
                 return R.string.status_sharing;

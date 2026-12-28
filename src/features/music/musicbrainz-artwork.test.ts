@@ -61,7 +61,10 @@ function respond({
 }) {
   fetchMock.mockImplementation(async (input) => {
     const url = new URL(String(input));
-    if (url.host === "musicbrainz.org") return Response.json({ recordings });
+    if (url.host === "musicbrainz.org") {
+      const limit = Number(url.searchParams.get("limit"));
+      return Response.json({ recordings: recordings.slice(0, limit) });
+    }
     const cover = covers[url.pathname.split("/")[2]] ?? 307;
     if (cover instanceof Error) throw cover;
     return new Response(null, {
@@ -105,7 +108,7 @@ describe("lookupMusicBrainzArtwork", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       query: 'recording:"絶対零度θノヴァティック" AND artist:"ワルキューレ"',
       fmt: "json",
-      limit: "5",
+      limit: "25",
     });
     expect(search[1]).toMatchObject({
       headers: { "User-Agent": "utopi-a-music/1.0 (https://www.utopi-a.dev/music)" },
@@ -160,6 +163,14 @@ describe("lookupMusicBrainzArtwork", () => {
 
     expect(await lookup(TRACK)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ライブ録音が前に多く並んでいても、1 回の検索で目的の録音を見つける", async () => {
+    const lives = Array.from({ length: 24 }, () => buildRecording({ releases: [LIVE] }));
+    respond({ recordings: [...lives, buildRecording()] });
+
+    expect(await lookup(TRACK)).toBe(coverUrl(SINGLE_ID));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("再生時間が不明でも、ライブ録音を除いて 1 件に決まれば採用する", async () => {
@@ -247,5 +258,118 @@ describe("lookupMusicBrainzArtwork", () => {
     expect(startedAt).toHaveLength(3);
     expect(startedAt[1] - startedAt[0]).toBeGreaterThanOrEqual(1_000);
     expect(startedAt[2] - startedAt[1]).toBeGreaterThanOrEqual(1_000);
+  });
+
+  describe("検索が混雑しているとき", () => {
+    const RESPONSE_MS = 300;
+    let startedAt: number[];
+
+    /** 応答を順に返し、尽きたら最後の応答を繰り返す。 */
+    function replyInOrder(...replies: (() => Response)[]) {
+      startedAt = [];
+      fetchMock.mockImplementation(async (input) => {
+        if (new URL(String(input)).host !== "musicbrainz.org") {
+          return new Response(null, { status: 307 });
+        }
+        const reply = replies[Math.min(startedAt.length, replies.length - 1)];
+        startedAt.push(performance.now());
+        await new Promise((resolve) => setTimeout(resolve, RESPONSE_MS));
+        return reply();
+      });
+    }
+
+    function busy({ status = 503, retryAfter }: { status?: number; retryAfter?: string }) {
+      return () =>
+        new Response(null, {
+          status,
+          headers: retryAfter === undefined ? {} : { "Retry-After": retryAfter },
+        });
+    }
+
+    const found = () => Response.json({ recordings: [buildRecording()] });
+
+    it.each([
+      [503, "1", 1_000],
+      [503, "2", 2_000],
+      [429, "1", 1_000],
+    ])("HTTP %i で Retry-After が %s 秒なら、応答からその時間を空けて 1 回だけ再試行する", async (status, retryAfter, delayMs) => {
+      replyInOrder(busy({ status, retryAfter }), found);
+
+      const result = lookup(TRACK);
+      await vi.advanceTimersByTimeAsync(RESPONSE_MS + delayMs - 1);
+      expect(startedAt).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1 + RESPONSE_MS);
+
+      expect(await result).toBe(coverUrl(SINGLE_ID));
+      expect(startedAt).toHaveLength(2);
+    });
+
+    it("再試行も混雑していたら、それ以上は試さず例外にする", async () => {
+      replyInOrder(busy({ retryAfter: "1" }));
+
+      const rejected = expect(lookup(TRACK)).rejects.toThrow(/^MusicBrainz search failed$/);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      await rejected;
+      expect(startedAt).toHaveLength(2);
+    });
+
+    it("再試行も、ほかの検索と 1 秒以上空ける", async () => {
+      replyInOrder(busy({ retryAfter: "1" }), found);
+
+      const results = [lookup(TRACK), lookup(TRACK)];
+      // 再試行の順番が決まった後、待ちの上限に収まる時点で次の検索を始める
+      await vi.advanceTimersByTimeAsync(1_000);
+      results.push(lookup(TRACK));
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(await Promise.all(results)).toEqual(Array(3).fill(coverUrl(SINGLE_ID)));
+      expect(startedAt).toHaveLength(4);
+      for (const [index, time] of startedAt.slice(1).entries()) {
+        expect(time - startedAt[index]).toBeGreaterThanOrEqual(1_000);
+      }
+    });
+
+    it("順番待ちが長く再試行が遅れるなら、待たずに例外にする", async () => {
+      replyInOrder(busy({ retryAfter: "1" }), found);
+
+      const rejected = expect(lookup(TRACK)).rejects.toThrow(/^MusicBrainz search failed$/);
+      const queued = [lookup(TRACK), lookup(TRACK)];
+      await vi.advanceTimersByTimeAsync(RESPONSE_MS);
+      await rejected;
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(await Promise.all(queued)).toEqual(Array(2).fill(coverUrl(SINGLE_ID)));
+      expect(startedAt).toHaveLength(3);
+    });
+
+    it.each([
+      ["Retry-After がない 503", { status: 503 }],
+      ["Retry-After が 0 秒", { retryAfter: "0" }],
+      ["Retry-After が 3 秒", { retryAfter: "3" }],
+      ["Retry-After が 60 秒", { retryAfter: "60" }],
+      ["Retry-After が負", { retryAfter: "-1" }],
+      ["Retry-After が小数", { retryAfter: "1.5" }],
+      ["Retry-After が数値でない", { retryAfter: "soon" }],
+      ["Retry-After が日時", { retryAfter: "Tue, 29 Dec 2026 00:00:01 GMT" }],
+      ["HTTP 400", { status: 400, retryAfter: "1" }],
+      ["HTTP 500", { status: 500, retryAfter: "1" }],
+    ])("%sなら再試行しない", async (_, reply) => {
+      replyInOrder(busy(reply), found);
+
+      const rejected = expect(lookup(TRACK)).rejects.toThrow(/^MusicBrainz search failed$/);
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      await rejected;
+      expect(startedAt).toHaveLength(1);
+    });
+
+    it("時間切れは再試行しない", async () => {
+      fetchMock.mockRejectedValue(new DOMException("timeout", "TimeoutError"));
+
+      await expect(lookup(TRACK)).rejects.toThrow(/^MusicBrainz search failed$/);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

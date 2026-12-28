@@ -20,8 +20,17 @@ final class ArtworkReader {
     private Bitmap lastThumbnail;
     private String lastJpeg;
 
-    /** 縮小した JPEG を Base64 で返す。画像がなければ null。 */
+    /** 縮小した JPEG を Base64 で返す。画像がないか、読めなければ null。 */
     String read(MediaMetadata metadata) {
+        try {
+            return readJpeg(metadata);
+        } catch (RuntimeException e) {
+            // 画像はほかのアプリが作ったもので、破棄済みや扱えない形式のことがある。曲の共有は画像なしで続ける。
+            return null;
+        }
+    }
+
+    private String readJpeg(MediaMetadata metadata) {
         Bitmap source = findBitmap(metadata);
         if (source == null) return null;
         Bitmap thumbnail = shrink(source, Artwork.MAX_EDGE);

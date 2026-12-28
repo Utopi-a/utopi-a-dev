@@ -29,8 +29,13 @@ final class Settings {
         return preferences.getBoolean(HISTORY, false);
     }
 
-    void setHistoryEnabled(boolean enabled) {
-        preferences.edit().putBoolean(HISTORY, enabled).apply();
+    void enableHistory() {
+        preferences.edit().putBoolean(HISTORY, true).apply();
+    }
+
+    /** 直後にプロセスが終わってもオンに戻らないよう、書き終えるまで待つ。書けなければ false。 */
+    boolean disableHistory() {
+        return preferences.edit().putBoolean(HISTORY, false).commit();
     }
 
     void turnOn(String token) {

@@ -17,13 +17,17 @@ final class ListenHistory {
 
     private static final long CHECKPOINT_INTERVAL_MS = 30_000;
     private static final long CHANGE_INTERVAL_MS = 2_000;
+    private static final long CLEAR_RETRY_MS = 30_000;
 
     private final Settings settings;
     private final MusicApi api;
     private final ListenQueue queue;
+    private final ListenConsent consent;
+    private final Handler worker;
     private final Runnable onStatusChanged;
     private final Consumer<String> onUnauthorized;
     private final Runnable upload = this::upload;
+    private final Runnable clear = this::clear;
 
     private ListenTracker tracker;
     private Playback lastPlayback;
@@ -40,13 +44,36 @@ final class ListenHistory {
             Context context,
             Settings settings,
             MusicApi api,
+            Handler worker,
             Runnable onStatusChanged,
             Consumer<String> onUnauthorized) {
         this.settings = settings;
         this.api = api;
+        this.worker = worker;
         this.onStatusChanged = onStatusChanged;
         this.onUnauthorized = onUnauthorized;
         queue = new ListenQueue(context);
+        consent = new ListenConsent(settings.historyEnabled(), queue.exists());
+    }
+
+    /** どのスレッドからでも呼べる。 */
+    ListenConsent.State state() {
+        return consent.state();
+    }
+
+    /** main スレッドで呼ぶ。前にオフにしたときの履歴を消し終えていなければ、何もせず false を返す。 */
+    boolean enable() {
+        if (!consent.enable()) return false;
+        settings.enableHistory();
+        return true;
+    }
+
+    /** main スレッドで呼ぶ。記録と送信をすぐに止め、残った履歴を後で消す。 */
+    void disable() {
+        if (!consent.disable()) return;
+        storageFailed = false;
+        settings.disableHistory();
+        worker.post(clear);
     }
 
     /** どのスレッドからでも呼べる。 */
@@ -60,12 +87,10 @@ final class ListenHistory {
         return uploadFailed && pending > 0 ? Problem.UPLOAD : Problem.NONE;
     }
 
-    /** 残っている記録の送信を再開する。設定がオフなら、消し終える前にプロセスが終わった分を消す。 */
+    /** 残っている記録の送信を再開する。オフなら、消し終える前にプロセスが終わった分を消す。 */
     void resume() {
-        if (!settings.historyEnabled()) {
-            if (queue.exists()) clear();
-            return;
-        }
+        clear();
+        if (consent.state() != ListenConsent.State.ON) return;
         try {
             updatePending();
             requestUpload();
@@ -74,21 +99,30 @@ final class ListenHistory {
         }
     }
 
-    void clear() {
+    /** オフにした後の履歴を消す。消せるまで繰り返し、それまではオンに戻させない。 */
+    private void clear() {
+        worker.removeCallbacks(clear);
+        if (consent.state() != ListenConsent.State.CLEARING) return;
         tracker = null;
         lastPlayback = null;
+        boolean cleared = false;
         try {
             queue.clear();
             updatePending();
-            reportStorage(false);
+            // オフを書けていなければ、次の起動でオンに戻ってしまう。
+            cleared = settings.disableHistory();
         } catch (SQLException e) {
-            reportStorage(true);
+            // 下で再試行する。
         }
+        if (cleared) consent.finishClearing();
+        else worker.postDelayed(clear, CLEAR_RETRY_MS);
+        storageFailed = !cleared;
+        onStatusChanged.run();
     }
 
     /** 今の再生状態を伝える。再生していなければ playback と player は null。 */
     void observe(Playback playback, String player, long elapsedMs, long wallMs) {
-        if (!settings.historyEnabled()) {
+        if (consent.state() != ListenConsent.State.ON) {
             tracker = null;
             return;
         }
@@ -122,7 +156,7 @@ final class ListenHistory {
     }
 
     private void requestUpload() {
-        if (pending == 0 || !canUpload()) return;
+        if (pending == 0 || !canUpload(consent.generation())) return;
         if (uploader == null) {
             HandlerThread thread = new HandlerThread("listen-upload");
             thread.start();
@@ -132,8 +166,8 @@ final class ListenHistory {
         uploader.post(upload);
     }
 
-    private boolean canUpload() {
-        return settings.historyEnabled() && settings.mode() == Settings.Mode.ON;
+    private boolean canUpload(long generation) {
+        return consent.allows(generation) && settings.mode() == Settings.Mode.ON;
     }
 
     /** uploader のスレッドで動く。 */
@@ -144,10 +178,11 @@ final class ListenHistory {
             uploader.postDelayed(upload, wait);
             return;
         }
+        long generation = consent.generation();
         try {
             List<ListenQueue.Entry> batch = queue.nextBatch(policy.batchLimit());
             String token = settings.token();
-            if (batch.isEmpty() || !canUpload()) return;
+            if (batch.isEmpty() || !canUpload(generation)) return;
             int status = api.sendListens(token, toJson(batch));
             // 応答を待つ間に設定が切られて記録が消えていても、同じ ID の行は二度と現れない。
             switch (policy.finish(status, batch.size(), SystemClock.elapsedRealtime())) {

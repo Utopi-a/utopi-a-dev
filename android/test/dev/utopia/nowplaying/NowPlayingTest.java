@@ -143,6 +143,9 @@ public final class NowPlayingTest {
         断られた履歴を半分ずつに分け送信できたら上限を戻す();
         履歴を送れなければ間隔を15分まで延ばす();
         履歴のトークンが拒否されたら再送を予定しない();
+        履歴をオフにしたら消し終えるまでオンに戻せない();
+        オフにする前に読み出した履歴はオンに戻しても送らない();
+        消し残しがあれば起動後も消し終えるまでオンにできない();
         サーバーへの要求が契約どおりになる();
         System.out.println("OK");
     }
@@ -650,6 +653,40 @@ public final class NowPlayingTest {
         check(policy.nextAttemptAt() <= 1_000, "トークンを直してもすぐに送れない");
         policy.finish(500, 25, 1_000);
         equal(61_000L, policy.nextAttemptAt());
+    }
+
+    static void 履歴をオフにしたら消し終えるまでオンに戻せない() {
+        ListenConsent consent = new ListenConsent(true, true);
+        check(consent.allows(consent.generation()), "オンのまま起動したのに送れない");
+        check(consent.disable(), "オフにできない");
+        check(!consent.allows(consent.generation()), "オフにした直後に送れてしまう");
+        check(!consent.enable(), "消し終える前にオンへ戻せてしまう");
+        check(!consent.disable(), "オフの操作が重複して受け付けられる");
+        equal(ListenConsent.State.CLEARING, consent.state());
+        consent.finishClearing();
+        check(consent.enable(), "消し終えてもオンに戻せない");
+        check(consent.allows(consent.generation()), "オンに戻しても送れない");
+        consent.finishClearing();
+        equal(ListenConsent.State.ON, consent.state());
+    }
+
+    static void オフにする前に読み出した履歴はオンに戻しても送らない() {
+        ListenConsent consent = new ListenConsent(true, true);
+        long beforeDisable = consent.generation();
+        consent.disable();
+        long whileClearing = consent.generation();
+        consent.finishClearing();
+        consent.enable();
+        check(!consent.allows(beforeDisable), "オフにする前の履歴を送れてしまう");
+        check(!consent.allows(whileClearing), "消している間に読み出した履歴を送れてしまう");
+    }
+
+    static void 消し残しがあれば起動後も消し終えるまでオンにできない() {
+        ListenConsent leftover = new ListenConsent(false, true);
+        check(!leftover.enable(), "消し残しがあるのにオンにできてしまう");
+        leftover.finishClearing();
+        check(leftover.enable(), "消し終えてもオンにできない");
+        check(new ListenConsent(false, false).enable(), "初回にオンにできない");
     }
 
     static void サーバーへの要求が契約どおりになる() throws Exception {

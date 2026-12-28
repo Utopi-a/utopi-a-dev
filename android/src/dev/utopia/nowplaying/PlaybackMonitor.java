@@ -91,6 +91,7 @@ final class PlaybackMonitor {
                         context,
                         settings,
                         api,
+                        worker,
                         this::notifyStatus,
                         token -> worker.post(() -> rejectToken(token)));
         worker.post(history::resume);
@@ -98,6 +99,10 @@ final class PlaybackMonitor {
 
     PlaybackReporter.Delivery delivery() {
         return delivery;
+    }
+
+    ListenConsent.State historyState() {
+        return history.state();
     }
 
     int pendingListens() {
@@ -108,11 +113,10 @@ final class PlaybackMonitor {
         return history.problem();
     }
 
-    /** オフにすると、未送信の記録も消す。 */
+    /** オフにすると、未送信の記録も消す。消し終えるまではオンにできない。 */
     void setHistoryEnabled(boolean enabled) {
-        settings.setHistoryEnabled(enabled);
-        // 直後にオンへ戻されても消し漏らさないよう、消す処理は設定を見ずに必ず行う。
-        worker.post(enabled ? this::refresh : history::clear);
+        if (!enabled) history.disable();
+        else if (history.enable()) worker.post(this::refresh);
     }
 
     void setStatusListener(Runnable listener) {

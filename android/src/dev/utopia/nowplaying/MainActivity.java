@@ -79,7 +79,12 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmHistoryChange() {
-        boolean enabling = !settings.historyEnabled();
+        ListenConsent.State state = monitor.historyState();
+        if (state == ListenConsent.State.CLEARING) {
+            render();
+            return;
+        }
+        boolean enabling = state == ListenConsent.State.OFF;
         // 確認を取り消したときに表示だけが切り替わったままにならないよう、いったん戻す。
         history.setChecked(!enabling);
         String message =
@@ -137,11 +142,20 @@ public final class MainActivity extends Activity {
     }
 
     private void renderHistory() {
-        boolean enabled = settings.historyEnabled();
+        ListenConsent.State state = monitor.historyState();
+        boolean enabled = state == ListenConsent.State.ON;
+        boolean storageFailed = monitor.historyProblem() == ListenHistory.Problem.STORAGE;
         history.setChecked(enabled);
+        history.setEnabled(state != ListenConsent.State.CLEARING);
         int pending = monitor.pendingListens();
         String text = "";
-        if (enabled && monitor.historyProblem() == ListenHistory.Problem.STORAGE) {
+        if (state == ListenConsent.State.CLEARING) {
+            text =
+                    getString(
+                            storageFailed
+                                    ? R.string.history_clear_failed
+                                    : R.string.history_clearing);
+        } else if (enabled && storageFailed) {
             text = getString(R.string.history_storage_failed);
         } else if (enabled && pending > 0) {
             int format = R.string.history_pending;

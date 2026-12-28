@@ -48,8 +48,19 @@ public final class MainActivity extends Activity {
                 });
         players.put(Player.POWERAMP, findViewById(R.id.share_poweramp));
         players.put(Player.YOUTUBE_MUSIC, findViewById(R.id.share_youtube_music));
-        players.forEach((player, view) -> view.setOnClickListener(clicked -> changeSharing(player)));
-        history.setOnClickListener(view -> confirmHistoryChange());
+        // つまみのドラッグはクリックとして届かないため、表示の切り替わりを受け取る。
+        // render() などで表示を設定に合わせたときは、設定と一致するので何もしない。
+        players.forEach(
+                (player, view) ->
+                        view.setOnCheckedChangeListener(
+                                (button, checked) -> {
+                                    if (checked != monitor.shares(player)) changeSharing(player);
+                                }));
+        history.setOnCheckedChangeListener(
+                (button, checked) -> {
+                    boolean enabled = monitor.historyState() == ListenConsent.State.ON;
+                    if (checked != enabled) confirmHistoryChange();
+                });
         findViewById(R.id.access).setOnClickListener(view -> openAccessSettings());
     }
 

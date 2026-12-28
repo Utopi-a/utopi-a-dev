@@ -240,7 +240,8 @@ final class PlaybackMonitor {
         schedule();
     }
 
-    private void observe(long now) {
+    /** 観測に使った許可を返す。 */
+    private Map<Player, Long> observe(long now) {
         Player player = null;
         Playback playback = null;
         Map<Player, Long> grants = sharing.grants();
@@ -257,6 +258,7 @@ final class PlaybackMonitor {
         }
         reporter.observe(playback, now);
         history.observe(playback, player, grants, now, System.currentTimeMillis());
+        return grants;
     }
 
     private void schedule() {
@@ -280,8 +282,9 @@ final class PlaybackMonitor {
 
     private void tick() {
         long now = SystemClock.elapsedRealtime();
-        observe(now);
-        if (now >= reporter.nextAttemptAt()) send(now);
+        Map<Player, Long> grants = observe(now);
+        // 観測は MediaSession や DB を待つことがある。その間にオフにされていたら送らず、schedule ですぐに観測し直す。
+        if (now >= reporter.nextAttemptAt() && sharing.stillGrants(grants)) send(now);
         schedule();
     }
 

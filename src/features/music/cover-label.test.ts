@@ -39,6 +39,8 @@ describe("hasCoverLabel", () => {
     "Run for Cover",
     "Night (Under Cover)",
     "Night (Not a Cover)",
+    "Night - Not a Cover",
+    "夜の歌【歌ってみたではありません】",
     "Nightcover",
     "カバー",
     "歌ってみた",

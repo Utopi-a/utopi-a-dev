@@ -2,8 +2,8 @@ import { normalizeName } from "@/features/music/track-identity";
 
 const BRACKETED = /\(([^()]*)\)|\[([^[\]]*)\]|【([^【】]*)】/g;
 const COVER_LABEL =
-  /^(?:cover|covered|cover ver\.?|cover version|カバー|カヴァー)$|^cover(?:ed)? by \S|歌ってみた/;
-const SEPARATED_COVER = /^(.+?) [/|–—-] (?:.* )?cover$/;
+  /^(?:cover|covered|cover ver\.?|cover version|カバー|カヴァー|歌ってみた)$|^cover(?:ed)? by \S/;
+const SEPARATED_COVER = /^(.+?) (?:[/|–—-] |[/] \S+ )cover$/;
 const NAME_CHARACTER = /[\p{L}\p{N}]/u;
 
 /**

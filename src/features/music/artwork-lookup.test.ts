@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { lookupArtwork } from "@/features/music/artwork-lookup";
-import { lookupNicoArtwork } from "@/features/music/nico-artwork";
-
-vi.mock("@/features/music/nico-artwork", () => ({ lookupNicoArtwork: vi.fn() }));
 
 const track = { title: "Paper Comet", artist: "Test Singer", durationMs: 200_400 };
 const cover = (digit: string) =>
@@ -43,6 +40,7 @@ const video = ({ id = "abcdefghijk", title = track.title, author = track.artist 
   snippet: { title, channelTitle: author },
 });
 
+const NICO = "snapshot.search.nicovideo.jp/api/v2/snapshot/video/contents/search?Paper Comet";
 const requests: { url: URL; init: RequestInit | undefined }[] = [];
 
 /** 送信先と検索語ごとに応答を決める。用意していない送信は失敗させる。 */
@@ -51,6 +49,8 @@ function respondWith(replies: Record<string, unknown>) {
     const url = new URL(input);
     requests.push({ url, init });
     const reply = replies[`${url.host}${url.pathname}?${url.searchParams.get("q")}`];
+    if (reply === undefined && url.hostname === "snapshot.search.nicovideo.jp")
+      return Response.json({ data: [] });
     if (reply instanceof Error) throw reply;
     if (reply instanceof Response) return reply;
     if (reply === undefined) throw new Error(`unexpected request: ${url}`);
@@ -65,7 +65,6 @@ const YOUTUBE = "www.googleapis.com/youtube/v3/search?Paper Comet Test Singer";
 beforeEach(() => {
   requests.length = 0;
   vi.stubEnv("YOUTUBE_API_KEY", "");
-  vi.mocked(lookupNicoArtwork).mockReset().mockResolvedValue(null);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,7 +78,7 @@ test("曲名とアーティスト名が一致した曲の画像を返し、そ�
   expect(requests.map(({ url }) => url.href)).toEqual([
     "https://api.deezer.com/search?q=Paper+Comet+Test+Singer&limit=10",
   ]);
-  expect(lookupNicoArtwork).not.toHaveBeenCalled();
+  expect(requests.some(({ url }) => url.hostname === "snapshot.search.nicovideo.jp")).toBe(false);
 });
 
 test("同じ録音が複数の作品にあれば、検索で上位の作品の画像を返す", async () => {
@@ -183,24 +182,36 @@ test.each([
 
 test("Deezer に無ければニコニコの画像を使い、YouTube には送らない", async () => {
   vi.stubEnv("YOUTUBE_API_KEY", "test-key");
-  vi.mocked(lookupNicoArtwork).mockResolvedValue("https://nico.example/thumbnail.jpg");
-  respondWith({ [COMBINED]: songs() });
-
-  expect(await lookupArtwork(track)).toBe("https://nico.example/thumbnail.jpg");
-  expect(lookupNicoArtwork).toHaveBeenCalledWith(track);
-  expect(requests).toHaveLength(1);
+  const thumbnailUrl = "https://nicovideo.cdn.nimg.jp/thumbnails/123/123.456";
+  respondWith({
+    [COMBINED]: songs(),
+    [NICO]: {
+      data: [{ contentId: "sm123", title: track.title, lengthSeconds: 200, thumbnailUrl }],
+    },
+    "ext.nicovideo.jp/api/getthumbinfo/sm123?null": new Response(
+      `<nicovideo_thumb_response status="ok"><user_nickname>Test Singer</user_nickname></nicovideo_thumb_response>`,
+    ),
+  });
+  expect(await lookupArtwork(track)).toBe(thumbnailUrl);
+  expect(requests.map(({ url }) => url.host)).toEqual([
+    "api.deezer.com",
+    "snapshot.search.nicovideo.jp",
+    "ext.nicovideo.jp",
+  ]);
 });
 
 test("Deezer とニコニコが障害でも、次の検索先で見つかれば画像を返す", async () => {
   vi.stubEnv("YOUTUBE_API_KEY", "test-key");
-  vi.mocked(lookupNicoArtwork).mockRejectedValue(new Error("Nico search failed"));
-  respondWith({ [COMBINED]: new TypeError("network down"), [YOUTUBE]: { items: [video()] } });
+  respondWith({
+    [NICO]: new Error("Nico search failed"),
+    [COMBINED]: new TypeError("network down"),
+    [YOUTUBE]: { items: [video()] },
+  });
   expect(await lookupArtwork(track)).toBe("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
 });
 
 test("ニコニコだけが障害で、ほかに一致が無ければ例外にする", async () => {
-  vi.mocked(lookupNicoArtwork).mockRejectedValue(new Error("Nico search failed"));
-  respondWith({ [COMBINED]: songs() });
+  respondWith({ [NICO]: new Error("Nico search failed"), [COMBINED]: songs() });
   await expect(lookupArtwork(track)).rejects.toThrow("Nico search failed");
 });
 

@@ -167,7 +167,7 @@ public final class MainActivity extends Activity {
         AlertDialog.Builder dialog =
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.share_add_title)
-                        .setNegativeButton(R.string.share_cancel, null);
+                        .setNegativeButton(R.string.cancel, null);
         if (choices.isEmpty()) {
             dialog.setMessage(
                     hasAccess ? R.string.share_add_empty : R.string.share_add_empty_needs_access);
@@ -199,7 +199,7 @@ public final class MainActivity extends Activity {
                 .setIcon(mediaApps.icon(player))
                 .setTitle(R.string.share_confirm_title)
                 .setMessage(message)
-                .setNegativeButton(R.string.share_cancel, null)
+                .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(
                         R.string.share_confirm, (dialog, which) -> setShared(player, true))
                 .show();
@@ -235,7 +235,7 @@ public final class MainActivity extends Activity {
                 .setTitle(
                         enabling ? R.string.history_enable_title : R.string.history_disable_title)
                 .setMessage(message)
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(
                         enabling
                                 ? R.string.history_enable_confirm

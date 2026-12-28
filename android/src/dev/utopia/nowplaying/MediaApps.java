@@ -85,8 +85,9 @@ final class MediaApps {
         if (player.equals(Player.POWERAMP)) name = context.getString(R.string.share_poweramp);
         else if (player.equals(Player.YOUTUBE_MUSIC)) {
             name = context.getString(R.string.share_youtube_music);
-        } else if (player.packageName.equals(MORPHE_YOUTUBE)) name = "YouTube（Morphe）";
-        else name = name(player.packageName);
+        } else if (player.packageName.equals(MORPHE_YOUTUBE)) {
+            name = context.getString(R.string.share_youtube_morphe);
+        } else name = name(player.packageName);
         return name == null ? player.packageName : name + "\n" + player.packageName;
     }
 

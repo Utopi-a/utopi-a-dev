@@ -9,7 +9,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="16dp">
 
         <TextView
             android:layout_width="match_parent"
@@ -22,7 +23,7 @@
             android:id="@+id/status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="8dp"
             android:accessibilityLiveRegion="polite"
             android:textAppearance="@android:style/TextAppearance.Material.Title" />
 
@@ -36,36 +37,53 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="12dp"
             android:text="@string/disclosure"
             android:textAppearance="@android:style/TextAppearance.Material.Body1" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:accessibilityHeading="true"
-            android:text="@string/share_heading"
-            android:textAppearance="@android:style/TextAppearance.Material.Subhead" />
-
         <LinearLayout
-            android:id="@+id/players"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:layout_marginTop="12dp"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/add_player"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/share_add" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:accessibilityHeading="true"
+                android:text="@string/share_heading"
+                android:textAppearance="@style/SectionHeading" />
+
+            <!-- 文字を大きくしても見出しの幅が残るように、ボタンの幅を抑えて折り返す。 -->
+            <Button
+                android:id="@+id/add_player"
+                style="@android:style/Widget.Material.Button.Borderless.Colored"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/share_add"
+                android:gravity="end|center_vertical"
+                android:maxWidth="168dp"
+                android:minHeight="48dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp"
+                android:text="@string/share_add_label" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/share_scope"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:textAppearance="@style/SupportingText" />
+
+        <LinearLayout
+            android:id="@+id/players"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
 
         <Switch
             android:id="@+id/artwork"
@@ -75,13 +93,13 @@
             android:minHeight="48dp"
             android:saveEnabled="false"
             android:text="@string/artwork"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:textAppearance="@android:style/TextAppearance.Material.Subhead" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/artwork_scope"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:textAppearance="@style/SupportingText" />
 
         <EditText
             android:id="@+id/token"
@@ -110,14 +128,14 @@
             android:minHeight="48dp"
             android:saveEnabled="false"
             android:text="@string/history"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:textAppearance="@android:style/TextAppearance.Material.Subhead" />
 
         <TextView
             android:id="@+id/history_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:accessibilityLiveRegion="polite"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1"
+            android:textAppearance="@style/SupportingText"
             android:visibility="gone" />
 
         <TextView
@@ -125,7 +143,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="32dp"
             android:text="@string/access_reason"
-            android:textAppearance="@android:style/TextAppearance.Material.Body1" />
+            android:textAppearance="@style/SupportingText" />
 
         <Button
             android:id="@+id/access"

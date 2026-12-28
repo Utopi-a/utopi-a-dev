@@ -140,6 +140,9 @@ public final class NowPlayingTest {
         時間を空けた聴き直しは別の再生にする();
         読めない保存値は捨てる();
         記録の文字列をエスケープする();
+        断られた履歴を半分ずつに分け送信できたら上限を戻す();
+        履歴を送れなければ間隔を15分まで延ばす();
+        履歴のトークンが拒否されたら再送を予定しない();
         サーバーへの要求が契約どおりになる();
         System.out.println("OK");
     }
@@ -597,6 +600,58 @@ public final class NowPlayingTest {
                 listener.listens);
     }
 
+    static void 断られた履歴を半分ずつに分け送信できたら上限を戻す() {
+        for (int status : new int[] {400, 413}) {
+            ListenUploadPolicy policy = new ListenUploadPolicy();
+            equal(25, policy.batchLimit());
+            for (int half : new int[] {12, 6, 3, 1}) {
+                equal(
+                        ListenUploadPolicy.Outcome.SPLIT,
+                        policy.finish(status, policy.batchLimit(), 1_000));
+                equal(half, policy.batchLimit());
+                check(policy.nextAttemptAt() <= 1_000, "分けた残りをすぐに送れない");
+            }
+            equal(ListenUploadPolicy.Outcome.REJECTED, policy.finish(status, 1, 1_000));
+            equal(1, policy.batchLimit());
+            equal(61_000L, policy.nextAttemptAt());
+            equal(ListenUploadPolicy.Outcome.SENT, policy.finish(200, 1, 61_000));
+            equal(25, policy.batchLimit());
+            check(policy.nextAttemptAt() <= 61_000, "残りの履歴をすぐに送れない");
+        }
+        ListenUploadPolicy partial = new ListenUploadPolicy();
+        partial.finish(400, 5, 1_000);
+        equal(2, partial.batchLimit());
+    }
+
+    static void 履歴を送れなければ間隔を15分まで延ばす() {
+        for (int status : new int[] {MusicApi.UNREACHABLE, 302, 429, 500}) {
+            ListenUploadPolicy policy = new ListenUploadPolicy();
+            long now = 1_000;
+            for (int minutes : new int[] {1, 2, 4, 8, 15, 15}) {
+                equal(ListenUploadPolicy.Outcome.RETRY, policy.finish(status, 25, now));
+                equal(now + minutes * 60_000L, policy.nextAttemptAt());
+                now = policy.nextAttemptAt();
+            }
+            for (int i = 0; i < 100; i++) {
+                policy.finish(status, 25, now);
+                equal(now + 900_000, policy.nextAttemptAt());
+            }
+            equal(25, policy.batchLimit());
+            policy.finish(200, 25, now);
+            policy.finish(status, 25, now);
+            equal(now + 60_000, policy.nextAttemptAt());
+        }
+    }
+
+    static void 履歴のトークンが拒否されたら再送を予定しない() {
+        ListenUploadPolicy policy = new ListenUploadPolicy();
+        equal(ListenUploadPolicy.Outcome.UNAUTHORIZED, policy.finish(401, 25, 1_000));
+        equal(25, policy.batchLimit());
+        check(policy.nextAttemptAt() <= 1_000, "トークンを直してもすぐに送れない");
+        policy.finish(500, 25, 1_000);
+        equal(61_000L, policy.nextAttemptAt());
+    }
+
     static void サーバーへの要求が契約どおりになる() throws Exception {
         List<String> requests = Collections.synchronizedList(new ArrayList<>());
         HttpServer server =
@@ -633,17 +688,25 @@ public final class NowPlayingTest {
                         status = 302;
                     } else if (path.startsWith("/denied/")) {
                         status = 401;
+                    } else if (path.startsWith("/invalid/")) {
+                        status = 400;
                     }
                     exchange.sendResponseHeaders(status, -1);
                     exchange.close();
                 });
         server.start();
         String origin = "http://127.0.0.1:" + server.getAddress().getPort();
+        String listens =
+                "{\"listen_type\":\"import\",\"payload\":["
+                        + listen(1_700_000_000, "曲", 200_000L, Listener.POWERAMP) + "]}";
         try {
             MusicApi api = new MusicApi(origin + "/api/", 2_000);
             equal(200, api.validateToken("t"));
             equal(200, api.sendPlayback("t", "{\"title\":\"曲\"}"));
             equal(200, api.sendStop("t"));
+            equal(200, api.sendListens("t", listens));
+            equal(401, new MusicApi(origin + "/denied/", 2_000).sendListens("t", listens));
+            equal(400, new MusicApi(origin + "/invalid/", 2_000).sendListens("t", listens));
             equal(401, new MusicApi(origin + "/denied/", 2_000).validateToken("t"));
             equal(302, new MusicApi(origin + "/moved/", 2_000).validateToken("t"));
             equal(302, new MusicApi(origin + "/moved/", 2_000).sendStop("t"));
@@ -658,6 +721,9 @@ public final class NowPlayingTest {
                         "GET /api/validate-token" + auth,
                         "POST /api/playback" + auth + "{\"title\":\"曲\"}",
                         "POST /api/stop" + auth,
+                        "POST /api/submit-listens" + auth + listens,
+                        "POST /denied/submit-listens" + auth + listens,
+                        "POST /invalid/submit-listens" + auth + listens,
                         "GET /denied/validate-token" + auth,
                         "GET /moved/validate-token" + auth,
                         "POST /moved/stop" + auth,

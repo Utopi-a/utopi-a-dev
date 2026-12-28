@@ -6,7 +6,6 @@ const THUMB_INFO_URL = "https://ext.nicovideo.jp/api/getthumbinfo/";
 const TIMEOUT_MS = 3_000;
 const DURATION_TOLERANCE_MS = 2_000;
 
-const VIDEO_ID = /^sm(\d+)$/;
 const THUMBNAIL_URL = /^https:\/\/nicovideo\.cdn\.nimg\.jp\/thumbnails\/(\d+)\/(\d+)\.\d+$/;
 
 const searchResponse = z.object({
@@ -42,13 +41,17 @@ export async function lookupNicoArtwork({
   if (matches.length !== 1) return null;
 
   const [{ contentId, thumbnailUrl }] = matches;
-  const videoNumber = VIDEO_ID.exec(contentId)?.[1];
-  const thumbnail = THUMBNAIL_URL.exec(thumbnailUrl ?? "");
-  if (!videoNumber || thumbnail?.[1] !== videoNumber || thumbnail[2] !== videoNumber) return null;
+  if (!thumbnailUrl || findNicoVideoId({ thumbnailUrl }) !== contentId) return null;
 
   const uploader = await fetchUploaderName(contentId);
   if (uploader === null || normalizeName(uploader) !== normalizeName(artist)) return null;
-  return thumbnail[0];
+  return thumbnailUrl;
+}
+
+/** サムネイルの URL にある 2 つの番号が一致するときだけ、動画の ID を返す。 */
+export function findNicoVideoId({ thumbnailUrl }: { thumbnailUrl: string }) {
+  const [, directory, file] = THUMBNAIL_URL.exec(thumbnailUrl) ?? [];
+  return directory && directory === file ? `sm${directory}` : null;
 }
 
 async function searchVideos(title: string) {

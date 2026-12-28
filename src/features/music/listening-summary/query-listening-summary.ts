@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { musicArtwork, musicListen, musicNowPlaying, musicTrackWork } from "@/db/schema/music";
 import { hasCoverLabel } from "@/features/music/cover-label";
 import { buildPhoneArtworkUrl } from "@/features/music/find-phone-artwork";
+import { findTrackVideo } from "@/features/music/find-track-video";
 import { computePeriodStart } from "@/features/music/listening-summary/compute-period-start";
 import {
   type ListeningNow,
@@ -49,10 +50,13 @@ function createPublicTrackBuilder() {
   const findArtworkUrl = createArtworkUrlFinder();
   return (track: StoredTrack) => {
     const title = cleanTrackTitle(track);
+    const artworkUrl = findArtworkUrl(track) ?? track.artwork?.url ?? undefined;
+    const video = findTrackVideo({ artworkUrl });
     return {
       title,
       artist: track.artist,
-      artworkUrl: findArtworkUrl(track) ?? track.artwork?.url ?? undefined,
+      artworkUrl,
+      ...(video && { video }),
       ...describeCover({ work: track.work, title }),
     };
   };

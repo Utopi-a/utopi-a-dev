@@ -5,7 +5,10 @@ import android.database.SQLException;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -20,6 +23,7 @@ final class ListenHistory {
     private static final long CLEAR_RETRY_MS = 30_000;
 
     private final Settings settings;
+    private final PlayerSharing sharing;
     private final MusicApi api;
     private final ListenQueue queue;
     private final ListenConsent consent;
@@ -31,23 +35,28 @@ final class ListenHistory {
 
     private ListenTracker tracker;
     private Playback lastPlayback;
+    private Map<Player, Long> lastGrants;
     private long savedAt;
     private Handler uploader;
     /** uploader のスレッドでだけ使う。 */
     private final ListenUploadPolicy policy = new ListenUploadPolicy();
 
-    private volatile int pending;
+    /** アプリごとの未送信の件数。まだ数えていなければ空。 */
+    private volatile Map<Player, Integer> pending = Collections.emptyMap();
     private volatile boolean storageFailed;
     private volatile boolean uploadFailed;
 
     ListenHistory(
             Context context,
             Settings settings,
+            PlayerSharing sharing,
             MusicApi api,
             Handler worker,
             Runnable onStatusChanged,
             Consumer<String> onUnauthorized) {
         this.settings = settings;
+        this.sharing = sharing;
+        lastGrants = sharing.grants();
         this.api = api;
         this.worker = worker;
         this.onStatusChanged = onStatusChanged;
@@ -78,13 +87,27 @@ final class ListenHistory {
 
     /** どのスレッドからでも呼べる。 */
     int pending() {
-        return pending;
+        int total = 0;
+        for (int count : pending.values()) total += count;
+        return total;
+    }
+
+    /** pending のうち、共有がオンのアプリの件数。どのスレッドからでも呼べる。 */
+    int sendable() {
+        int total = 0;
+        for (Player player : sharing.grants().keySet()) total += pending.getOrDefault(player, 0);
+        return total;
+    }
+
+    /** player の未送信の履歴がないと確かめられているか。どのスレッドからでも呼べる。 */
+    boolean hasNoPending(Player player) {
+        return consent.state() != ListenConsent.State.ON || pending.getOrDefault(player, -1) == 0;
     }
 
     /** どのスレッドからでも呼べる。 */
     Problem problem() {
         if (storageFailed) return Problem.STORAGE;
-        return uploadFailed && pending > 0 ? Problem.UPLOAD : Problem.NONE;
+        return uploadFailed && sendable() > 0 ? Problem.UPLOAD : Problem.NONE;
     }
 
     /** 残っている記録の送信を再開する。オフなら、消し終える前にプロセスが終わった分を消す。 */
@@ -120,8 +143,13 @@ final class ListenHistory {
         onStatusChanged.run();
     }
 
-    /** 今の再生状態を伝える。再生していなければ playback と player は null。 */
-    void observe(Playback playback, String player, long elapsedMs, long wallMs) {
+    /** 今の再生状態を伝える。再生していなければ playback と player は null。player は grants に含まれるものに限る。 */
+    void observe(
+            Playback playback,
+            Player player,
+            Map<Player, Long> grants,
+            long elapsedMs,
+            long wallMs) {
         if (consent.state() != ListenConsent.State.ON) {
             tracker = null;
             return;
@@ -131,13 +159,19 @@ final class ListenHistory {
                 tracker = ListenTracker.restore(queue.checkpoint());
                 savedAt = elapsedMs - CHECKPOINT_INTERVAL_MS;
             }
-            String item = tracker.observe(playback, player, elapsedMs, wallMs);
+            Player tracked = Player.fromPackage(tracker.player());
+            Long grant = grants.get(tracked);
+            if (grant == null || !grant.equals(lastGrants.get(tracked))) tracker.interrupt();
+            String item =
+                    tracker.observe(
+                            playback, player == null ? null : player.packageName, elapsedMs, wallMs);
             if (item != null || shouldSave(playback, elapsedMs)) {
                 queue.save(item, tracker.checkpoint());
                 savedAt = elapsedMs;
                 reportStorage(false);
             }
             lastPlayback = playback;
+            lastGrants = grants;
             if (item != null) {
                 updatePending();
                 requestUpload();
@@ -156,7 +190,7 @@ final class ListenHistory {
     }
 
     private void requestUpload() {
-        if (pending == 0 || !canUpload(consent.generation())) return;
+        if (sendable() == 0 || !canUpload(consent.generation())) return;
         if (uploader == null) {
             HandlerThread thread = new HandlerThread("listen-upload");
             thread.start();
@@ -179,10 +213,16 @@ final class ListenHistory {
             return;
         }
         long generation = consent.generation();
+        Map<Player, Long> grants = sharing.grants();
         try {
-            List<ListenQueue.Entry> batch = queue.nextBatch(policy.batchLimit());
+            List<ListenQueue.Entry> batch = queue.nextBatch(policy.batchLimit(), grants.keySet());
             String token = settings.token();
             if (batch.isEmpty() || !canUpload(generation)) return;
+            // 読み出した後にオフにされたアプリの履歴を含むかもしれないので、選び直す。
+            if (!sharing.stillGrants(grants)) {
+                uploader.post(upload);
+                return;
+            }
             int status = api.sendListens(token, toJson(batch));
             // 応答を待つ間に設定が切られて記録が消えていても、同じ ID の行は二度と現れない。
             switch (policy.finish(status, batch.size(), SystemClock.elapsedRealtime())) {
@@ -222,7 +262,9 @@ final class ListenHistory {
 
     /** 記録と送信の両方のスレッドから呼ぶため、数えてから代入するまでを分けない。 */
     private synchronized void updatePending() {
-        pending = queue.count();
+        Map<Player, Integer> counts = new EnumMap<>(Player.class);
+        for (Player player : Player.values()) counts.put(player, queue.count(player));
+        pending = counts;
         onStatusChanged.run();
     }
 

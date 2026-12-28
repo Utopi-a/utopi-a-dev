@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 
@@ -146,6 +148,11 @@ public final class NowPlayingTest {
         履歴をオフにしたら消し終えるまでオンに戻せない();
         オフにする前に読み出した履歴はオンに戻しても送らない();
         消し残しがあれば起動後も消し終えるまでオンにできない();
+        共有できるアプリは2つの完全一致だけにする();
+        オフを挟んだ許可は元に戻しても続きとみなさない();
+        片方をオフにしてももう片方の許可は続く();
+        未送信の記録をアプリごとに見分ける();
+        オフにした後の再生は数えない();
         サーバーへの要求が契約どおりになる();
         System.out.println("OK");
     }
@@ -687,6 +694,95 @@ public final class NowPlayingTest {
         leftover.finishClearing();
         check(leftover.enable(), "消し終えてもオンにできない");
         check(new ListenConsent(false, false).enable(), "初回にオンにできない");
+    }
+
+    static void 共有できるアプリは2つの完全一致だけにする() {
+        equal(2, Player.values().length);
+        equal(Player.POWERAMP, Player.fromPackage("com.maxmpz.audioplayer"));
+        equal(Player.YOUTUBE_MUSIC, Player.fromPackage("app.morphe.android.apps.youtube.music"));
+        for (String other :
+                Arrays.asList(
+                        "app.morphe.android.youtube",
+                        "com.google.android.youtube",
+                        "com.google.android.apps.youtube.music",
+                        "app.morphe.android.apps.youtube.music.debug",
+                        "APP.MORPHE.ANDROID.APPS.YOUTUBE.MUSIC",
+                        "")) {
+            equal(null, Player.fromPackage(other));
+        }
+        equal(null, Player.fromPackage(null));
+    }
+
+    static void オフを挟んだ許可は元に戻しても続きとみなさない() {
+        PlayerSharing sharing = new PlayerSharing(EnumSet.allOf(Player.class));
+        Map<Player, Long> before = sharing.grants();
+        sharing.set(Player.YOUTUBE_MUSIC, true);
+        check(sharing.stillGrants(before), "変わっていないのに許可が切れた");
+        sharing.set(Player.YOUTUBE_MUSIC, false);
+        equal(Collections.singleton(Player.POWERAMP), sharing.grants().keySet());
+        check(!sharing.stillGrants(before), "オフにする前に読み出した履歴を送れてしまう");
+        sharing.set(Player.YOUTUBE_MUSIC, true);
+        check(!sharing.stillGrants(before), "オフを挟んだ履歴を選び直さずに送れてしまう");
+        check(sharing.stillGrants(sharing.grants()), "オンに戻しても送れない");
+    }
+
+    static void 片方をオフにしてももう片方の許可は続く() {
+        PlayerSharing sharing = new PlayerSharing(EnumSet.of(Player.POWERAMP));
+        Map<Player, Long> powerampOnly = sharing.grants();
+        sharing.set(Player.YOUTUBE_MUSIC, true);
+        sharing.set(Player.YOUTUBE_MUSIC, false);
+        check(sharing.stillGrants(powerampOnly), "無関係なアプリの操作で送信が止まる");
+        sharing.set(Player.POWERAMP, false);
+        equal(Collections.emptySet(), sharing.grants().keySet());
+    }
+
+    static void 未送信の記録をアプリごとに見分ける() {
+        String poweramp = ListenTracker.itemEnding(Player.POWERAMP.packageName);
+        String music = ListenTracker.itemEnding(Player.YOUTUBE_MUSIC.packageName);
+        // 1.1 が保存した形。
+        check(listen(1, "曲", 200_000L, "com.maxmpz.audioplayer").endsWith(poweramp), "Poweramp");
+        check(
+                listen(1, "曲", null, "app.morphe.android.apps.youtube.music").endsWith(music),
+                "YouTube Music");
+
+        Listener listener = new Listener();
+        listener.title = "曲" + poweramp;
+        listener.player = Player.YOUTUBE_MUSIC.packageName;
+        listener.listen(100_000, 30_000);
+        check(listener.listens.get(0).endsWith(music), "聴いたアプリの記録と見分けられない");
+        check(!listener.listens.get(0).endsWith(poweramp), "曲名で別のアプリの記録に見えてしまう");
+    }
+
+    static void オフにした後の再生は数えない() {
+        for (boolean restarted : new boolean[] {false, true}) {
+            Listener switched = new Listener();
+            switched.listen(90_000, 30_000);
+            if (restarted) switched.restart();
+            switched.pass(20_000);
+            switched.tracker.interrupt();
+            switched.title = "別のアプリの曲";
+            switched.player = "other";
+            switched.position = 0;
+            switched.observe();
+            equal(0, switched.listens.size());
+
+            Listener resumed = new Listener();
+            resumed.listen(90_000, 30_000);
+            if (restarted) resumed.restart();
+            resumed.pass(20_000);
+            resumed.tracker.interrupt();
+            resumed.listen(9_000, 1_000);
+            equal(0, resumed.listens.size());
+            resumed.listen(1_000, 1_000);
+            equal(1, resumed.listens.size());
+        }
+
+        Listener counted = new Listener();
+        counted.duration = 1_200_000;
+        counted.listen(300_000, 30_000);
+        counted.tracker.interrupt();
+        counted.listen(500_000, 30_000);
+        equal(1, counted.listens.size());
     }
 
     static void サーバーへの要求が契約どおりになる() throws Exception {

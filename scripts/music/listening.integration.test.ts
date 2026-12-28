@@ -789,6 +789,11 @@ describe("端末が送った画像", () => {
     );
     await play({ artworkJpeg: await createJpeg() });
     await requireUrl();
+    // 表示が端末の画像に替わっても、曲の動画は変わらない
+    expect((await readMusic("?view=now")).body.nowPlaying.video).toEqual({
+      provider: "youtube",
+      id: "AAAAAAAAAAA",
+    });
     expect(await play()).toBeNull();
     expect(await readUrl()).toBe("https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg");
   });
@@ -1150,6 +1155,45 @@ describe("画面ごとの取得", () => {
     expect(await readPlaying()).toBe(expected);
     const { recent, topTracks, topWorks } = (await readMusic()).body;
     for (const [track] of [recent, topTracks, topWorks]) expect(track.artworkUrl).toBe(expected);
+  });
+
+  it.each([
+    [
+      "YouTube の画像",
+      "https://i.ytimg.com/vi/aB3_-xyz012/hqdefault.jpg",
+      { provider: "youtube", id: "aB3_-xyz012" },
+    ],
+    [
+      "ニコニコの画像",
+      "https://nicovideo.cdn.nimg.jp/thumbnails/100/100.200",
+      { provider: "niconico", id: "sm100" },
+    ],
+    ["番号の食い違う画像", "https://nicovideo.cdn.nimg.jp/thumbnails/100/101.200", undefined],
+    ["動画のものではない画像", "https://example.com/a.jpg", undefined],
+    ["画像なし", null, undefined],
+  ])("%sから特定できる動画だけを、どの表示にも同じ形で出す", async (_name, url, expected) => {
+    await sql`insert into music_artwork ${sql({
+      track_key: trackKey,
+      url,
+      expires_at: new Date(NOW.getTime() + 1),
+    })}`;
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    await submit({ type: "playing_now", payload: [listen()] });
+
+    const home = (await readMusic("?view=home")).body;
+    const { nowPlaying, recent, topTracks, topWorks } = (await readMusic()).body;
+    for (const track of [
+      home.nowPlaying,
+      home.recent[0],
+      nowPlaying,
+      recent[0],
+      topTracks[0],
+      topWorks[0],
+    ]) {
+      expect(track.title).toBe("夜の歌");
+      if (expected) expect(track.video).toEqual(expected);
+      else expect(track).not.toHaveProperty("video");
+    }
   });
 });
 

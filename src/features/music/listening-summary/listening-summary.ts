@@ -10,6 +10,8 @@ export type Track = {
   title: string;
   artist: string;
   artworkUrl?: string | null;
+  /** 同じ曲と確かめた動画。特定できなければキーごと省く */
+  video?: { provider: "youtube" | "niconico"; id: string };
   /** 無ければ通常の曲か不明、null は曲名からカバーとだけ分かり原曲は不明 */
   cover?: { originalTitle: string; originalArtist: string } | null;
 };

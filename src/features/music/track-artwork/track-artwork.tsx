@@ -1,8 +1,10 @@
 import Image from "next/image";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import type { Track } from "@/features/music/listening-summary/listening-summary";
 
 const NICO_THUMBNAIL_PREFIX = "https://nicovideo.cdn.nimg.jp/thumbnails/";
+const PHONE_ARTWORK_PREFIX = "/api/music/artwork/";
+const PHONE_ARTWORK_RETRY_DELAYS_MS = [2_000, 10_000];
 
 /** 曲名とアーティスト名は必ず隣に文字で出すので、ジャケットは装飾として扱う。 */
 export function TrackArtwork({ track, isCurrent = false }: { track: Track; isCurrent?: boolean }) {
@@ -36,6 +38,24 @@ export function TrackArtwork({ track, isCurrent = false }: { track: Track; isCur
 
 function CoverImage({ src, isCurrent }: { src: string; isCurrent: boolean }) {
   const [hasFailed, setHasFailed] = useState(false);
+  const [failureCount, setFailureCount] = useState(0);
+  // 再生中の曲は次の曲まで URL が変わらないので、一時的な失敗ならここで読み直す
+  const retryDelay =
+    isCurrent && hasFailed && src.startsWith(PHONE_ARTWORK_PREFIX)
+      ? PHONE_ARTWORK_RETRY_DELAYS_MS[failureCount - 1]
+      : undefined;
+
+  useEffect(() => {
+    if (retryDelay === undefined) return;
+    const timer = setTimeout(() => setHasFailed(false), retryDelay);
+    return () => clearTimeout(timer);
+  }, [retryDelay]);
+
+  function handleError() {
+    setHasFailed(true);
+    setFailureCount((count) => count + 1);
+  }
+
   const loading = isCurrent ? "eager" : "lazy";
   // 表示の大きさは CSS で決まる。横長の画像を正方形に切り抜いてもぼやけない幅を指定する
   const optimizedSize = isCurrent ? 256 : 128;
@@ -51,7 +71,7 @@ function CoverImage({ src, isCurrent }: { src: string; isCurrent: boolean }) {
         width={optimizedSize}
         height={optimizedSize}
         src={src}
-        onError={() => setHasFailed(true)}
+        onError={handleError}
       />
     );
   }
@@ -67,7 +87,7 @@ function CoverImage({ src, isCurrent }: { src: string; isCurrent: boolean }) {
       crossOrigin="anonymous"
       referrerPolicy="no-referrer"
       src={src}
-      onError={() => setHasFailed(true)}
+      onError={handleError}
     />
   );
 }

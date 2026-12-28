@@ -1,5 +1,5 @@
-import { fireEvent, render } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { act, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 
 const track = { title: "夜の歌", artist: "Example" };
@@ -59,4 +59,88 @@ it("CORS を許可しない配信元の画像は同一オリジン経由で読�
   fireEvent.error(image);
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("svg")).toBeInTheDocument();
+});
+
+describe("端末から届いたジャケットの読み直し", () => {
+  const phoneCovered = {
+    ...track,
+    artworkUrl: "/api/music/artwork/11111111-1111-4111-8111-111111111111",
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function failImage(container: HTMLElement) {
+    fireEvent.error(container.querySelector("img") as HTMLImageElement);
+    expect(container.querySelector("img")).toBeNull();
+  }
+
+  function advance(milliseconds: number) {
+    act(() => {
+      vi.advanceTimersByTime(milliseconds);
+    });
+  }
+
+  it("再生中の曲は失敗の 2 秒後と、次の失敗の 10 秒後にだけ読み直す", () => {
+    const { container } = render(<TrackArtwork track={phoneCovered} isCurrent />);
+
+    failImage(container);
+    advance(1_999);
+    expect(container.querySelector("img")).toBeNull();
+    advance(1);
+    expect(container.querySelector("img")).toHaveAttribute("src", phoneCovered.artworkUrl);
+
+    failImage(container);
+    advance(9_999);
+    expect(container.querySelector("img")).toBeNull();
+    advance(1);
+    expect(container.querySelector("img")).toHaveAttribute("src", phoneCovered.artworkUrl);
+
+    failImage(container);
+    advance(60_000);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("読み込めた画像は、時間が経っても読み込み直さない", () => {
+    const { container } = render(<TrackArtwork track={phoneCovered} isCurrent />);
+    failImage(container);
+    advance(2_000);
+    const image = container.querySelector("img") as HTMLImageElement;
+    fireEvent.load(image);
+
+    advance(60_000);
+    expect(container.querySelector("img")).toBe(image);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    { name: "配信元の画像", artworkUrl: "https://example.com/night.jpg", isCurrent: true },
+    { name: "再生中でない曲", artworkUrl: phoneCovered.artworkUrl, isCurrent: false },
+  ])("$nameは読み直さない", ({ artworkUrl, isCurrent }) => {
+    const { container } = render(
+      <TrackArtwork track={{ ...track, artworkUrl }} isCurrent={isCurrent} />,
+    );
+    failImage(container);
+    advance(60_000);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("曲が変わるか表示をやめたら、待っている読み直しを取り消す", () => {
+    const { container, rerender, unmount } = render(
+      <TrackArtwork track={phoneCovered} isCurrent />,
+    );
+    failImage(container);
+    rerender(<TrackArtwork track={{ ...phoneCovered, title: "朝の歌" }} isCurrent />);
+    expect(vi.getTimerCount()).toBe(0);
+
+    failImage(container);
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -6,7 +6,7 @@ export const listeningPeriods = [
 
 export type ListeningPeriod = (typeof listeningPeriods)[number]["id"];
 
-type Track = { title: string; artist: string; artworkUrl?: string | null };
+export type Track = { title: string; artist: string; artworkUrl?: string | null };
 
 /*
  * 誰でも読める応答の形。再生アプリ・端末・正確な時刻は生活の様子が分かるので、ここに足さない

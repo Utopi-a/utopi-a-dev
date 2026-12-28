@@ -1,13 +1,8 @@
 import { type CSSProperties, useState } from "react";
-
-export type ArtworkTrack = {
-  title: string;
-  artist: string;
-  artworkUrl?: string | null;
-};
+import type { Track } from "@/features/music/listening-summary/listening-summary";
 
 /** 曲名とアーティスト名は必ず隣に文字で出すので、ジャケットは装飾として扱う。 */
-export function TrackArtwork({ track }: { track: ArtworkTrack }) {
+export function TrackArtwork({ track }: { track: Track }) {
   const { title, artist, artworkUrl } = track;
 
   return (

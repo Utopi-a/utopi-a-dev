@@ -4,12 +4,13 @@ import { useState } from "react";
 import {
   type ListeningPeriod,
   listeningPeriods,
+  type Track,
 } from "@/features/music/listening-summary/listening-summary";
 import {
   useListeningNow,
   useListeningRanking,
 } from "@/features/music/listening-summary/use-listening-summary";
-import { type ArtworkTrack, TrackArtwork } from "@/features/music/track-artwork/track-artwork";
+import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 import "@/features/music/music.css";
 
 export function MusicView() {
@@ -112,7 +113,7 @@ function PendingNote({ hasError }: { hasError: boolean }) {
   return <p className="music-note">{hasError ? "いまは表示できません" : "読み込み中"}</p>;
 }
 
-function TrackName({ track }: { track: ArtworkTrack }) {
+function TrackName({ track }: { track: Track }) {
   return (
     <div className="music-track">
       <TrackArtwork track={track} />

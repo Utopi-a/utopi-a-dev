@@ -74,7 +74,11 @@ Pano Scrobbler で通知へのアクセスを許可し、記録対象に Poweram
 
 ## Android から再生位置と停止を送る
 
-Poweramp と YouTube Music Morphe の再生状態は [Android アプリ](../android/) が送ります。履歴の送信元は Pano とこのアプリのどちらか一つを選びます。アプリを有効にすると、公開中のサイトでは再生位置、曲の長さ、再生速度も誰でも確認できます。
+[Android アプリ](../android/) の「共有するアプリ」で、Poweramp と YouTube Music Morphe を個別に選べます。初期設定では両方がオンです。サイトを公開すると、選んだアプリで再生中の曲名や再生位置、曲の長さ、再生速度が誰でも見られます。
+
+通常の YouTube アプリは Morphe 版も含めて対象外です。YouTube Music Morphe 内の動画は曲と同じ扱いになるので、共有を避けるには YouTube Music Morphe をオフにします。選択はこのアプリから送る再生履歴にも適用されます。
+
+Pano は独立して送信するため、この設定は反映されません。履歴の送信元は Pano とこのアプリのどちらか一つを選びます。
 
 1. スマホで署名済みの APK を開いて「再生中の曲を共有」をインストールします。サイトの `MUSIC_TOKEN` を貼り付け、「確認して共有を始める」を押します。
 2. 「通知へのアクセスを設定」を押し、Android の「通知へのアクセス」を許可します。アプリは [MediaSession](https://developer.android.com/reference/android/media/session/MediaSessionManager) から再生状態を取得します。通知の本文は使いません。許可できない場合は、[Android アプリの初期設定](../android/README.md#初期設定) を確認してください。

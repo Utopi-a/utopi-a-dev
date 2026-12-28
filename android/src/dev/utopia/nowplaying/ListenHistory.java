@@ -99,7 +99,7 @@ final class ListenHistory {
         return total;
     }
 
-    /** player の未送信の履歴がないと確かめられているか。どのスレッドからでも呼べる。 */
+    /** 再度オンにしたときに送る履歴がないか。履歴がオフか消去中なら送らない。 */
     boolean hasNoPending(Player player) {
         return consent.state() != ListenConsent.State.ON || pending.getOrDefault(player, -1) == 0;
     }

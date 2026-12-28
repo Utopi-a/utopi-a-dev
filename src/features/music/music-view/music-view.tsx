@@ -7,8 +7,10 @@ import {
   type Track,
 } from "@/features/music/listening-summary/listening-summary";
 import {
+  type LivePlayback,
   useListeningNow,
   useListeningRanking,
+  usePlaybackPosition,
 } from "@/features/music/listening-summary/use-listening-summary";
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
 import "@/features/music/music.css";
@@ -40,9 +42,14 @@ export function MusicView() {
 
       {nowPlaying ? (
         <section className="pf-section">
-          <h2 className="site-heading">直近の再生</h2>
+          <h2 className="site-heading">{nowPlaying.playback ? "再生中" : "直近の再生"}</h2>
           <div className="pf-section-body music-now">
             <TrackName track={nowPlaying} />
+            {nowPlaying.playback ? (
+              <PlaybackPosition
+                playback={{ ...nowPlaying.playback, receivedAt: nowPlaying.receivedAt }}
+              />
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -141,6 +148,46 @@ export function MusicView() {
 
 function PendingNote({ hasError }: { hasError: boolean }) {
   return <p className="music-note">{hasError ? "いまは表示できません" : "読み込み中"}</p>;
+}
+
+function PlaybackPosition({ playback }: { playback: LivePlayback }) {
+  const position = usePlaybackPosition(playback);
+  if (position === null) return null;
+
+  const elapsed = formatPlaybackTime(position);
+  if (!playback.durationMs) {
+    return (
+      <p className="music-playback music-meta">
+        <span className="sr-only">再生位置 </span>
+        {elapsed}
+      </p>
+    );
+  }
+
+  const total = formatPlaybackTime(playback.durationMs);
+  return (
+    <div className="music-playback music-meta">
+      <span aria-hidden="true">{elapsed}</span>
+      <progress
+        className="music-progress"
+        aria-label="再生位置"
+        aria-valuetext={`${elapsed} / ${total}`}
+        max={playback.durationMs}
+        value={position}
+      />
+      <span aria-hidden="true">{total}</span>
+    </div>
+  );
+}
+
+function formatPlaybackTime(ms: number) {
+  const totalSeconds = Math.floor(ms / 1_000);
+  const hours = Math.floor(totalSeconds / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
 }
 
 function TrackName({ track }: { track: Track }) {

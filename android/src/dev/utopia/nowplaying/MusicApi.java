@@ -6,8 +6,19 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/** 各メソッドは HTTP ステータスを返す。応答を受け取れなければ UNREACHABLE。 */
+/** ステータスは HTTP のもの。応答を受け取れなければ UNREACHABLE。 */
 final class MusicApi {
+    static final class Response {
+        final int status;
+        /** 再生状態は保存できたが、送るか維持を頼んだ画像がサーバーにない。 */
+        final boolean artworkMissing;
+
+        Response(int status, boolean artworkMissing) {
+            this.status = status;
+            this.artworkMissing = artworkMissing;
+        }
+    }
+
     static final int UNREACHABLE = -1;
     static final int OK = 200;
     static final int UNAUTHORIZED = 401;
@@ -28,22 +39,22 @@ final class MusicApi {
     }
 
     int validateToken(String token) {
-        return request("GET", "validate-token", token, null);
+        return request("GET", "validate-token", token, null).status;
     }
 
-    int sendPlayback(String token, String json) {
+    Response sendPlayback(String token, String json) {
         return request("POST", "playback", token, json);
     }
 
-    int sendStop(String token) {
+    Response sendStop(String token) {
         return request("POST", "stop", token, "");
     }
 
     int sendListens(String token, String json) {
-        return request("POST", "submit-listens", token, json);
+        return request("POST", "submit-listens", token, json).status;
     }
 
-    private int request(String method, String path, String token, String body) {
+    private Response request(String method, String path, String token, String body) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(baseUrl + path).openConnection();
@@ -64,9 +75,13 @@ final class MusicApi {
                     output.write(bytes);
                 }
             }
-            return connection.getResponseCode();
+            int status = connection.getResponseCode();
+            return new Response(
+                    status,
+                    status == OK
+                            && "missing".equals(connection.getHeaderField("X-Music-Artwork")));
         } catch (IOException e) {
-            return UNREACHABLE;
+            return new Response(UNREACHABLE, false);
         } finally {
             if (connection != null) connection.disconnect();
         }

@@ -24,8 +24,10 @@ final class PlaybackReporter {
     /** 最後に送った内容。応答を受け取れなくても届いた可能性があるため、送信前に記録する。 */
     private Playback published;
     private Artwork publishedArtwork;
-    /** publishedArtwork がサーバーに届いたと、応答で確かめたか。 */
-    private boolean artworkConfirmed;
+    /** 次も同じ画像なら、送り直さずに KEEP_ARTWORK で済ませるか。 */
+    private boolean artworkSettled;
+    /** サーバーにないと分かった publishedArtwork を、もう送り直すと決めたか。サーバーが扱えない画像を送り続けないために使う。 */
+    private boolean artworkRetried;
     private String artworkToSend;
     private long publishedAt;
     private long changedAt = NEVER;
@@ -64,11 +66,10 @@ final class PlaybackReporter {
         attemptedAt = now;
         changedAt = NEVER;
         if (current != null) {
+            boolean sameArtwork = isArtworkPublished() && current.isSameTrack(published);
+            if (!sameArtwork) artworkRetried = false;
             boolean keepsArtwork =
-                    artworkConfirmed
-                            && isArtworkPublished()
-                            && current.isSameTrack(published)
-                            && now < publishedAt + KEEP_ARTWORK_MS;
+                    artworkSettled && sameArtwork && now < publishedAt + KEEP_ARTWORK_MS;
             if (currentArtwork == null) artworkToSend = null;
             else artworkToSend = keepsArtwork ? KEEP_ARTWORK : currentArtwork.jpeg;
             published = current;
@@ -83,9 +84,11 @@ final class PlaybackReporter {
         return artworkToSend;
     }
 
-    void finishAttempt(boolean succeeded) {
+    /** artworkMissing は、再生状態は届いたが画像がサーバーにないとき true。次の定期送信かシークで一度だけ送り直す。 */
+    void finishAttempt(boolean succeeded, boolean artworkMissing) {
         failed = !succeeded;
-        artworkConfirmed = succeeded;
+        artworkSettled = succeeded && (!artworkMissing || artworkRetried);
+        if (succeeded) artworkRetried = artworkMissing;
         if (succeeded && current == null) forget();
     }
 
@@ -93,7 +96,7 @@ final class PlaybackReporter {
     void forget() {
         published = null;
         publishedArtwork = null;
-        artworkConfirmed = false;
+        artworkSettled = false;
         failed = false;
     }
 

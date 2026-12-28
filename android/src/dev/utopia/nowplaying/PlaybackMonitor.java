@@ -330,13 +330,13 @@ final class PlaybackMonitor {
     private void send(long now) {
         String token = settings.token();
         Playback playback = reporter.beginAttempt(now);
-        int status =
+        MusicApi.Response response =
                 playback == null
                         ? api.sendStop(token)
                         : api.sendPlayback(
                                 token, playback.toJson(now, reporter.artworkToSend()));
-        reporter.finishAttempt(status == MusicApi.OK);
-        if (status == MusicApi.UNAUTHORIZED) rejectToken(token);
+        reporter.finishAttempt(response.status == MusicApi.OK, response.artworkMissing);
+        if (response.status == MusicApi.UNAUTHORIZED) rejectToken(token);
     }
 
     private void rejectToken(String token) {

@@ -21,6 +21,8 @@ public final class NowPlayingTest {
         final ArtworkMatcher matcher = new ArtworkMatcher();
         final List<String> sent = new ArrayList<>();
         boolean online = true;
+        /** サーバーが応答で、画像がないと伝えるか。 */
+        boolean artworkMissing;
         Player player = Player.POWERAMP;
         Playback playing;
         String jpeg;
@@ -66,7 +68,7 @@ public final class NowPlayingTest {
                 if (now < reporter.nextAttemptAt()) continue;
                 Playback playback = reporter.beginAttempt(now);
                 sent.add(playback == null ? "stop" : playback.toJson(now, reporter.artworkToSend()));
-                reporter.finishAttempt(online);
+                reporter.finishAttempt(online, online && artworkMissing);
             }
             now = end;
         }
@@ -359,6 +361,69 @@ public final class NowPlayingTest {
         phone.online = true;
         phone.advance(10_000);
         equal(Arrays.asList("a", "a", "keep", "keep", "a"), phone.sentArtwork());
+    }
+
+    static void サーバーから消えた画像は次の定期送信で一度だけ送り直す() {
+        Phone phone = new Phone();
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(1_000);
+        phone.artworkMissing = true;
+        phone.advance(30_000);
+        equal(PlaybackReporter.Delivery.SHARING, phone.reporter.delivery());
+        phone.artworkMissing = false;
+        phone.advance(29_999);
+        equal(Arrays.asList("a", "keep"), phone.sentArtwork());
+        phone.advance(1);
+        phone.advance(30_000);
+        equal(Arrays.asList("a", "keep", "a", "keep"), phone.sentArtwork());
+
+        phone.artworkMissing = true;
+        phone.advance(30_000);
+        phone.artworkMissing = false;
+        phone.advance(30_000);
+        equal(Arrays.asList("a", "keep", "a", "keep", "keep", "a"), phone.sentArtwork());
+    }
+
+    static void サーバーから消えた画像はシークでも送り直す() {
+        Phone phone = new Phone();
+        phone.artworkMissing = true;
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(10_000);
+        phone.set(phone.song("曲", 100_000));
+        phone.advance(1_000);
+        phone.set(phone.song("曲", 50_000));
+        phone.advance(5_000);
+        equal(Arrays.asList("a", "a", "keep"), phone.sentArtwork());
+    }
+
+    static void サーバーが扱えない画像は曲か画像が変わるまで送り続けない() {
+        Phone phone = new Phone();
+        phone.artworkMissing = true;
+        phone.jpeg = "a";
+        phone.set(phone.song("曲", 0));
+        phone.advance(121_000);
+        equal(Arrays.asList("a", "a", "keep", "keep", "keep"), phone.sentArtwork());
+
+        phone.sent.clear();
+        phone.show("b");
+        phone.advance(61_000);
+        equal(Arrays.asList("b", "b", "keep"), phone.sentArtwork());
+
+        phone.sent.clear();
+        phone.jpeg = "c";
+        phone.set(phone.song("次の曲", 0));
+        phone.advance(61_000);
+        equal(Arrays.asList("c", "c", "keep"), phone.sentArtwork());
+    }
+
+    static void 画像のない曲ではサーバーに画像がなくても何も足さない() {
+        Phone phone = new Phone();
+        phone.artworkMissing = true;
+        phone.set(phone.song("曲", 0));
+        phone.advance(61_000);
+        equal(Arrays.asList("-", "-", "-"), phone.sentArtwork());
     }
 
     static void サーバーの期限が近ければ画像を送り直す() {
@@ -1024,6 +1089,9 @@ public final class NowPlayingTest {
                     } else if (path.startsWith("/invalid/")) {
                         status = 400;
                     }
+                    if (path.startsWith("/missing/") || path.startsWith("/denied/")) {
+                        exchange.getResponseHeaders().set("X-Music-Artwork", "missing");
+                    }
                     exchange.sendResponseHeaders(status, -1);
                     exchange.close();
                 });
@@ -1035,24 +1103,36 @@ public final class NowPlayingTest {
         try {
             MusicApi api = new MusicApi(origin + "/api/", 2_000);
             equal(200, api.validateToken("t"));
-            equal(200, api.sendPlayback("t", "{\"title\":\"曲\"}"));
-            equal(200, api.sendStop("t"));
+            MusicApi.Response normal = api.sendPlayback("t", "{\"title\":\"曲\"}");
+            equal(200, normal.status);
+            equal(false, normal.artworkMissing);
+            MusicApi.Response missing =
+                    new MusicApi(origin + "/missing/", 2_000).sendPlayback("t", "{}");
+            equal(200, missing.status);
+            equal(true, missing.artworkMissing);
+            MusicApi.Response denied =
+                    new MusicApi(origin + "/denied/", 2_000).sendPlayback("t", "{}");
+            equal(401, denied.status);
+            equal(false, denied.artworkMissing);
+            equal(200, api.sendStop("t").status);
             equal(200, api.sendListens("t", listens));
             equal(401, new MusicApi(origin + "/denied/", 2_000).sendListens("t", listens));
             equal(400, new MusicApi(origin + "/invalid/", 2_000).sendListens("t", listens));
             equal(401, new MusicApi(origin + "/denied/", 2_000).validateToken("t"));
             equal(302, new MusicApi(origin + "/moved/", 2_000).validateToken("t"));
-            equal(302, new MusicApi(origin + "/moved/", 2_000).sendStop("t"));
+            equal(302, new MusicApi(origin + "/moved/", 2_000).sendStop("t").status);
             equal(MusicApi.UNREACHABLE, new MusicApi(origin + "/slow/", 200).validateToken("t"));
         } finally {
             server.stop(0);
         }
-        equal(MusicApi.UNREACHABLE, new MusicApi(origin + "/api/", 200).sendStop("t"));
+        equal(MusicApi.UNREACHABLE, new MusicApi(origin + "/api/", 200).sendStop("t").status);
         String auth = " token t utopi-a-now-playing ";
         equal(
                 Arrays.asList(
                         "GET /api/validate-token" + auth,
                         "POST /api/playback" + auth + "{\"title\":\"曲\"}",
+                        "POST /missing/playback" + auth + "{}",
+                        "POST /denied/playback" + auth + "{}",
                         "POST /api/stop" + auth,
                         "POST /api/submit-listens" + auth + listens,
                         "POST /denied/submit-listens" + auth + listens,

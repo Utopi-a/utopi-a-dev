@@ -5,7 +5,7 @@ import type { Track } from "@/features/music/listening-summary/listening-summary
 const NICO_THUMBNAIL_PREFIX = "https://nicovideo.cdn.nimg.jp/thumbnails/";
 
 /** 曲名とアーティスト名は必ず隣に文字で出すので、ジャケットは装飾として扱う。 */
-export function TrackArtwork({ track }: { track: Track }) {
+export function TrackArtwork({ track, isCurrent = false }: { track: Track; isCurrent?: boolean }) {
   const { title, artist, artworkUrl } = track;
 
   return (
@@ -24,14 +24,21 @@ export function TrackArtwork({ track }: { track: Track }) {
       </svg>
       {artworkUrl ? (
         // 前の曲の画像や失敗の記録を、次の曲へ持ち越さない
-        <CoverImage key={`${artist}\n${title}\n${artworkUrl}`} src={artworkUrl} />
+        <CoverImage
+          key={`${artist}\n${title}\n${artworkUrl}`}
+          src={artworkUrl}
+          isCurrent={isCurrent}
+        />
       ) : null}
     </span>
   );
 }
 
-function CoverImage({ src }: { src: string }) {
+function CoverImage({ src, isCurrent }: { src: string; isCurrent: boolean }) {
   const [hasFailed, setHasFailed] = useState(false);
+  const loading = isCurrent ? "eager" : "lazy";
+  // 表示の大きさは CSS で決まる。横長の画像を正方形に切り抜いてもぼやけない幅を指定する
+  const optimizedSize = isCurrent ? 256 : 128;
   if (hasFailed) return null;
 
   // この配信元は CORS を許可せず、下の img では読み込めないので、同一オリジンの画像最適化を通す
@@ -40,9 +47,9 @@ function CoverImage({ src }: { src: string }) {
       <Image
         className="music-artwork-cover"
         alt=""
-        // 表示の大きさは CSS で決まる。横長の画像を正方形に切り抜いてもぼやけない幅を指定する
-        width={128}
-        height={128}
+        loading={loading}
+        width={optimizedSize}
+        height={optimizedSize}
         src={src}
         onError={() => setHasFailed(true)}
       />
@@ -54,7 +61,7 @@ function CoverImage({ src }: { src: string }) {
     <img
       className="music-artwork-cover"
       alt=""
-      loading="lazy"
+      loading={loading}
       decoding="async"
       // 配信元へ Cookie と閲覧中のページを送らない。属性は順に設定されるので src より前に書く
       crossOrigin="anonymous"

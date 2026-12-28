@@ -16,7 +16,7 @@ export function HomeListening() {
           <span className="music-home-label">
             {nowPlaying?.playback ? "再生中" : nowPlaying ? "直近の再生" : "最近聴いた曲"}
           </span>
-          <TrackArtwork track={track} />
+          <TrackArtwork track={track} isCurrent={nowPlaying !== null} />
           <span className="music-home-track">
             {track.title} / {track.artist}
           </span>

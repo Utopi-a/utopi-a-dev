@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   type ListeningPeriod,
   listeningPeriods,
@@ -43,12 +43,13 @@ export function MusicView() {
         <section className="pf-section">
           <h2 className="site-heading">{nowPlaying.playback ? "再生中" : "直近の再生"}</h2>
           <div className="pf-section-body music-now">
-            <TrackName track={nowPlaying} />
-            {nowPlaying.playback ? (
-              <PlaybackPosition
-                playback={{ ...nowPlaying.playback, receivedAt: nowPlaying.receivedAt }}
-              />
-            ) : null}
+            <TrackName track={nowPlaying} isCurrent>
+              {nowPlaying.playback ? (
+                <PlaybackPosition
+                  playback={{ ...nowPlaying.playback, receivedAt: nowPlaying.receivedAt }}
+                />
+              ) : null}
+            </TrackName>
           </div>
         </section>
       ) : null}
@@ -189,10 +190,18 @@ function formatPlaybackTime(ms: number) {
     : `${minutes}:${seconds}`;
 }
 
-function TrackName({ track }: { track: Track }) {
+function TrackName({
+  track,
+  isCurrent,
+  children,
+}: {
+  track: Track;
+  isCurrent?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <div className="music-track">
-      <TrackArtwork track={track} />
+      <TrackArtwork track={track} isCurrent={isCurrent} />
       <div className="music-track-text">
         <span>
           <span className="music-title">{track.title}</span>
@@ -212,6 +221,7 @@ function TrackName({ track }: { track: Track }) {
               : `${track.cover.originalTitle} / ${track.cover.originalArtist}`}
           </span>
         ) : null}
+        {children}
       </div>
     </div>
   );

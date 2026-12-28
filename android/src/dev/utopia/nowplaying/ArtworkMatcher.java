@@ -20,7 +20,7 @@ final class ArtworkMatcher {
     Artwork match(Player player, Playback playback, String jpeg, long now) {
         recheckAt = NEVER;
         if (playback == null) return null;
-        if (player != this.player || !playback.isSameTrack(track)) {
+        if (!player.equals(this.player) || !playback.isSameTrack(track)) {
             previousTrackJpeg = lastJpeg;
             graceEndsAt = now + GRACE_MS;
         }

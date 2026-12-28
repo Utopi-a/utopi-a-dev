@@ -8,10 +8,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
-import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Executors;
 
 public final class NowPlayingTest {
@@ -159,6 +161,7 @@ public final class NowPlayingTest {
         前の曲の画像を次の曲の画像として送らない();
         前の曲と同じ画像は猶予の後に送る();
         同じ曲でもアプリが違えば画像を送り直す();
+        同じアプリを読み直しても画像を送り直さない();
         画像をオフにしたらすぐに消しオンに戻したら送り直す();
         画像は上限に収まるまで品質と大きさを下げる();
         最も長い曲名でも画像を含めた本文が上限に収まる();
@@ -193,7 +196,11 @@ public final class NowPlayingTest {
         履歴をオフにしたら消し終えるまでオンに戻せない();
         オフにする前に読み出した履歴はオンに戻しても送らない();
         消し残しがあれば起動後も消し終えるまでオンにできない();
-        共有できるアプリは2つの完全一致だけにする();
+        アプリはパッケージ名の完全一致で見分ける();
+        初めは以前から共有していた2つだけをオンにする();
+        前の版で選んだ内容を引き継ぐ();
+        見つけたアプリは選ぶまで共有しない();
+        見つけたアプリと選んだ内容は起動し直しても残る();
         オフを挟んだ許可は元に戻しても続きとみなさない();
         片方をオフにしてももう片方の許可は続く();
         未送信の記録をアプリごとに見分ける();
@@ -961,25 +968,120 @@ public final class NowPlayingTest {
         check(new ListenConsent(false, false).enable(), "初回にオンにできない");
     }
 
-    static void 共有できるアプリは2つの完全一致だけにする() {
-        equal(2, Player.values().length);
-        equal(Player.POWERAMP, Player.fromPackage("com.maxmpz.audioplayer"));
-        equal(Player.YOUTUBE_MUSIC, Player.fromPackage("app.morphe.android.apps.youtube.music"));
+    private static Player player(String packageName) {
+        return Player.fromPackage(packageName);
+    }
+
+    private static Set<Player> players(Player... players) {
+        return new HashSet<>(Arrays.asList(players));
+    }
+
+    static void アプリはパッケージ名の完全一致で見分ける() {
+        equal(Player.POWERAMP, player("com.maxmpz.audioplayer"));
+        equal(Player.YOUTUBE_MUSIC, player("app.morphe.android.apps.youtube.music"));
         for (String other :
                 Arrays.asList(
                         "app.morphe.android.youtube",
                         "com.google.android.youtube",
                         "com.google.android.apps.youtube.music",
                         "app.morphe.android.apps.youtube.music.debug",
-                        "APP.MORPHE.ANDROID.APPS.YOUTUBE.MUSIC",
-                        "")) {
-            equal(null, Player.fromPackage(other));
+                        "APP.MORPHE.ANDROID.APPS.YOUTUBE.MUSIC")) {
+            equal(other, player(other).packageName);
+            check(!Player.POWERAMP.equals(player(other)), other);
+            check(!Player.YOUTUBE_MUSIC.equals(player(other)), other);
         }
-        equal(null, Player.fromPackage(null));
+        for (String invalid :
+                Arrays.asList("", " ", "player", ".com.example", "com.example.", "com..example",
+                        "com.1example", "com.example\n", " com.example", "com.例", "com.exa\"mple")) {
+            equal(null, player(invalid));
+        }
+        equal(null, player(null));
+    }
+
+    static void 初めは以前から共有していた2つだけをオンにする() {
+        PlayerSharing sharing = PlayerSharing.restore(Collections.emptyMap());
+        equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC), sharing.grants().keySet());
+        equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC), sharing.known());
+    }
+
+    static void 前の版で選んだ内容を引き継ぐ() {
+        for (boolean poweramp : new boolean[] {false, true}) {
+            for (boolean music : new boolean[] {false, true}) {
+                // 1.3 が保存した形。
+                Map<String, Object> stored = new HashMap<>();
+                stored.put("token", "t");
+                stored.put("history", true);
+                stored.put("shared:com.maxmpz.audioplayer", poweramp);
+                stored.put("shared:app.morphe.android.apps.youtube.music", music);
+                PlayerSharing sharing = PlayerSharing.restore(stored);
+                equal(poweramp, sharing.grants().containsKey(Player.POWERAMP));
+                equal(music, sharing.grants().containsKey(Player.YOUTUBE_MUSIC));
+                equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC), sharing.known());
+                equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC), sharing.configured());
+            }
+        }
+    }
+
+    static void 見つけたアプリは選ぶまで共有しない() {
+        for (String name :
+                Arrays.asList(
+                        "com.google.android.youtube",
+                        "app.morphe.android.youtube",
+                        "com.google.android.apps.youtube.music",
+                        "com.spotify.music")) {
+            PlayerSharing sharing = PlayerSharing.restore(Collections.emptyMap());
+            Map<Player, Long> before = sharing.grants();
+            check(sharing.discover(player(name)), "新しいアプリと伝わらない");
+            check(!sharing.discover(player(name)), "見つけるたびに新しいアプリと伝わる");
+            check(sharing.known().contains(player(name)), "選べるアプリに出ない");
+            equal(before, sharing.grants());
+            check(!sharing.configured().contains(player(name)), "見つけただけで件数を数える対象になる");
+
+            sharing.set(player(name), true);
+            check(sharing.grants().containsKey(player(name)), "選んでも共有しない");
+            check(sharing.stillGrants(before), "無関係なアプリの操作で送信が止まる");
+            Map<Player, Long> selected = sharing.grants();
+            sharing.set(player(name), false);
+            equal(before, sharing.grants());
+            check(sharing.configured().contains(player(name)), "オフにすると残った履歴を数えない");
+            sharing.set(player(name), true);
+            check(!sharing.stillGrants(selected), "オフを挟んだ履歴を選び直さずに送れてしまう");
+        }
+        PlayerSharing defaults = PlayerSharing.restore(Collections.emptyMap());
+        check(!defaults.discover(Player.POWERAMP), "以前から選べるアプリが新しいアプリと伝わる");
+    }
+
+    static void 見つけたアプリと選んだ内容は起動し直しても残る() {
+        Player youtube = player("com.google.android.youtube");
+        Player spotify = player("com.spotify.music");
+        Player added = player("com.example.added");
+        equal("seen:com.google.android.youtube", PlayerSharing.seenKey(youtube));
+        equal("shared:com.spotify.music", PlayerSharing.sharedKey(spotify));
+        Map<String, Object> stored = new HashMap<>();
+        stored.put("seen:com.google.android.youtube", true);
+        stored.put("seen:com.spotify.music", true);
+        stored.put("shared:com.spotify.music", true);
+        stored.put("shared:com.example.added", false);
+        stored.put("shared:", true);
+        stored.put("seen:invalid", true);
+        PlayerSharing sharing = PlayerSharing.restore(stored);
+        equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC, youtube, spotify, added), sharing.known());
+        equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC, spotify, added), sharing.configured());
+        equal(players(Player.POWERAMP, Player.YOUTUBE_MUSIC, spotify), sharing.grants().keySet());
+        check(!sharing.discover(youtube), "起動し直すたびに新しいアプリと伝わる");
+    }
+
+    static void 同じアプリを読み直しても画像を送り直さない() {
+        Playback playback = Playback.fromPlayer("曲", "歌手", 200_000, 0, 1, 1f);
+        ArtworkMatcher matcher = new ArtworkMatcher();
+        Artwork first = matcher.match(player("com.spotify.music"), playback, "A", 0);
+        Artwork again = matcher.match(player("com.spotify.music"), playback, "A", 1_000);
+        check(again != null && again.isSameAs(first), "同じアプリの同じ画像を別のものとみなす");
+        equal(null, matcher.match(Player.POWERAMP, playback, "A", 2_000));
     }
 
     static void オフを挟んだ許可は元に戻しても続きとみなさない() {
-        PlayerSharing sharing = new PlayerSharing(EnumSet.allOf(Player.class));
+        PlayerSharing sharing = PlayerSharing.restore(Collections.emptyMap());
         Map<Player, Long> before = sharing.grants();
         sharing.set(Player.YOUTUBE_MUSIC, true);
         check(sharing.stillGrants(before), "変わっていないのに許可が切れた");
@@ -992,7 +1094,10 @@ public final class NowPlayingTest {
     }
 
     static void 片方をオフにしてももう片方の許可は続く() {
-        PlayerSharing sharing = new PlayerSharing(EnumSet.of(Player.POWERAMP));
+        PlayerSharing sharing =
+                PlayerSharing.restore(
+                        Collections.singletonMap(
+                                "shared:app.morphe.android.apps.youtube.music", false));
         Map<Player, Long> powerampOnly = sharing.grants();
         sharing.set(Player.YOUTUBE_MUSIC, true);
         sharing.set(Player.YOUTUBE_MUSIC, false);

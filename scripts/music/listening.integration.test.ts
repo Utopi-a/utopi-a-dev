@@ -76,7 +76,7 @@ beforeEach(async () => {
   vi.stubEnv("MUSIC_TOKEN", TOKEN);
   vi.stubEnv("MUSIC_PUBLIC", "true");
   vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
-  await sql`truncate music_listen, music_now_playing, music_track_work`;
+  await sql`truncate music_listen, music_now_playing, music_track_work, music_artwork`;
 });
 
 afterEach(() => {
@@ -730,6 +730,128 @@ describe("公開 API", () => {
     }
     expect(log).toHaveBeenCalled();
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/夜の歌|integration-token/);
+  });
+});
+
+describe("画面ごとの取得", () => {
+  const REGISTERED = { title: "夜の歌", artist: "Example" };
+  const { trackKey } = buildListenKeys(REGISTERED);
+
+  async function countQueries(query: string) {
+    if (!getDb) throw new Error("DB is not ready");
+    const spy = vi.spyOn(getDb().$client, "unsafe");
+    const { status, body } = await readMusic(query);
+    const queries = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(status).toBe(200);
+    return { queries, body };
+  }
+
+  const submitHistory = () =>
+    submit({
+      type: "import",
+      payload: [
+        ...Array.from({ length: 21 }, (_, index) =>
+          listen({ at: new Date(NOW.getTime() - (index + 1) * 60_000).toISOString() }),
+        ),
+        listen({ at: "2026-12-10T00:00:00Z", title: "昔の歌" }),
+      ],
+    });
+
+  it("home は now と同じ形で最近の記録だけを 1 件に絞り、再生中も期限で消す", async () => {
+    expect((await readMusic("?view=home")).body).toEqual({ nowPlaying: null, recent: [] });
+
+    await submitHistory();
+    await sendPlayback({ body: JSON.stringify({ ...PLAYBACK, title: "朝の歌" }) });
+    for (const elapsed of [0, 74_999, 75_000]) {
+      vi.setSystemTime(NOW.getTime() + elapsed);
+      const now = (await readMusic("?view=now")).body;
+      const home = await readMusic("?view=home");
+      expect(now.recent).toHaveLength(20);
+      expect(home.body).toEqual({ ...now, recent: now.recent.slice(0, 1) });
+      expect(home.body.nowPlaying?.expiresInMs ?? 0).toBe(75_000 - elapsed);
+      expect(home.cacheControl).toBe("no-store");
+    }
+  });
+
+  it("ranking は期間と 3 つの順位だけを、省略時の応答と同じ内容で返す", async () => {
+    await submitHistory();
+    await submit({ type: "playing_now", payload: [listen()] });
+    for (const [query, period] of [
+      ["", "7d"],
+      ["&period=7d", "7d"],
+      ["&period=30d", "30d"],
+      ["&period=all", "all"],
+    ]) {
+      const { body, cacheControl } = await readMusic(`?view=ranking${query}`);
+      const { nowPlaying: _, recent: __, ...ranking } = (await readMusic(`?period=${period}`)).body;
+      expect(body).toEqual(ranking);
+      expect(Object.keys(body)).toEqual(["period", "topTracks", "topWorks", "topArtists"]);
+      expect(body.period).toBe(period);
+      expect(body.topArtists).toEqual([{ artist: "Example", count: period === "7d" ? 21 : 22 }]);
+      expect(cacheControl).toBe("no-store");
+    }
+    expect((await readMusic("?view=ranking&period=1y")).status).toBe(400);
+  });
+
+  it.each(["now", "home", "ranking"])("%s も非公開なら 404、DB の障害中は 503 を返し、復旧すれば戻る", async (view) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await submitHistory();
+    vi.stubEnv("MUSIC_PUBLIC", "false");
+    expect(await readMusic(`?view=${view}`)).toEqual({
+      status: 404,
+      cacheControl: "no-store",
+      body: { error: "Not found" },
+    });
+
+    vi.stubEnv("MUSIC_PUBLIC", "true");
+    await sql`alter table music_listen rename to music_listen_unavailable`;
+    try {
+      expect(await readMusic(`?view=${view}`)).toEqual({
+        status: 503,
+        cacheControl: "no-store",
+        body: { error: "Unavailable" },
+      });
+    } finally {
+      await sql`alter table music_listen_unavailable rename to music_listen`;
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toContain("夜の歌");
+    expect((await readMusic(`?view=${view}`)).status).toBe(200);
+  });
+
+  it("停止中は 1 回、再生中でも 2 回までの SQL で now と home を返し、順位は 1 回で返す", async () => {
+    await submitHistory();
+    for (const view of ["now", "home"]) {
+      expect((await countQueries(`?view=${view}`)).queries).toBe(1);
+    }
+    await submit({ type: "playing_now", payload: [listen({ title: "初めての歌" })] });
+    for (const view of ["now", "home"]) {
+      const { queries, body } = await countQueries(`?view=${view}`);
+      expect(queries).toBeLessThanOrEqual(2);
+      expect(body.nowPlaying.title).toBe("初めての歌");
+    }
+    expect((await countQueries("?view=ranking")).queries).toBe(1);
+    expect((await countQueries("?period=all")).queries).toBeLessThanOrEqual(3);
+  });
+
+  it.each([
+    ["期限内の画像は出す", "https://example.com/a.jpg", 1, "https://example.com/a.jpg"],
+    ["期限ちょうどの画像は出さない", "https://example.com/a.jpg", 0, undefined],
+    ["画像なしの結果は出さない", null, 1, undefined],
+  ])("%s。履歴に無い再生中の曲でも同じ", async (_name, url, remainingMs, expected) => {
+    await sql`insert into music_artwork ${sql({
+      track_key: trackKey,
+      url,
+      expires_at: new Date(NOW.getTime() + remainingMs),
+    })}`;
+    await submit({ type: "playing_now", payload: [listen()] });
+    const readPlaying = async () => (await readMusic("?view=home")).body.nowPlaying.artworkUrl;
+    expect(await readPlaying()).toBe(expected);
+
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    expect(await readPlaying()).toBe(expected);
+    const { recent, topTracks, topWorks } = (await readMusic()).body;
+    for (const [track] of [recent, topTracks, topWorks]) expect(track.artworkUrl).toBe(expected);
   });
 });
 

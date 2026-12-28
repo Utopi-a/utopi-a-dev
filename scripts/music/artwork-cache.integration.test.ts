@@ -55,6 +55,9 @@ async function respondAsProvider(input: Parameters<typeof fetch>[0]) {
     return searchDeezer(searchParams.get("q") ?? "");
   }
   if (host === "snapshot.search.nicovideo.jp") return Response.json({ data: [] });
+  if (host === "musicbrainz.org" && pathname === "/ws/2/recording/") {
+    return Response.json({ recordings: [], count: 0 });
+  }
   throw new Error(`unexpected request to ${host}`);
 }
 
@@ -351,6 +354,7 @@ it("どの検索先にも、アルバム名・再生アプリ・曲の長さ・�
   expect(requests.map(({ url }) => new URL(url).host)).toEqual([
     "api.deezer.com",
     "snapshot.search.nicovideo.jp",
+    "musicbrainz.org",
   ]);
   expect(JSON.stringify(requests)).not.toMatch(/Private|180|integration-token/);
 });

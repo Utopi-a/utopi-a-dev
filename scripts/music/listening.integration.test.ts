@@ -78,6 +78,8 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.stubEnv("MUSIC_TOKEN", TOKEN);
   vi.stubEnv("MUSIC_PUBLIC", "true");
+  // ここでは Next.js のリクエスト外から呼ぶ。after を伴う外部検索は artwork-cache.integration.test.ts で検証する
+  vi.stubEnv("MUSIC_ARTWORK_LOOKUP", "false");
   vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
   await sql`truncate music_listen, music_now_playing, music_track_work, music_artwork`;
 });

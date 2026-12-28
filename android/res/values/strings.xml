@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">再生中の曲を共有</string>
-    <string name="disclosure">下でオンにしたアプリで再生中の曲名・アーティスト名・長さ・再生位置・速度を www.utopi-a.dev に送り、サイトに表示します。</string>
+    <string name="disclosure">オンにしたアプリの曲名・アーティスト名・曲の長さ・再生位置・速度を www.utopi-a.dev に公開します。</string>
     <string name="token_hint">トークン</string>
     <string name="token_hint_saved">トークン（保存済み）</string>
     <string name="enable">確認して共有を始める</string>
@@ -12,15 +12,18 @@
     <string name="share_heading">共有するアプリ</string>
     <string name="share_poweramp">Poweramp</string>
     <string name="share_youtube_music">YouTube Music（Morphe）</string>
-    <string name="share_scope">オンにしたアプリでは、動画も共有の対象です。YouTube をオンにすると、見ている動画のタイトルなどもサイトに表示します。自動で一覧に加わったアプリは、オンにするまで共有しません。</string>
+    <string name="share_youtube_morphe">YouTube（Morphe）</string>
+    <string name="share_scope">動画のタイトルも公開されます。自動で追加されたアプリは初期設定でオフです。</string>
     <string name="share_add">アプリを追加</string>
+    <string name="share_add_label">＋ アプリを追加</string>
     <string name="share_add_title">共有するアプリを選択</string>
     <string name="share_add_empty">追加できるアプリが見つかりませんでした。追加したいアプリで再生を始めてから、もう一度お試しください。</string>
     <string name="share_add_empty_needs_access">追加できるアプリが見つかりませんでした。通知へのアクセスを許可すると、再生中のアプリも候補に表示します。</string>
-    <string name="share_confirm_title">このアプリの共有をオンにしますか</string>
-    <string name="share_confirm_message">%1$s\n\nこのアプリで再生中の曲名などをサイトに表示します。動画も対象です。</string>
+    <string name="share_confirm_title">共有をオンにしますか？</string>
+    <string name="share_confirm_message">%1$s\n\n再生中の曲名や動画のタイトルがサイトに表示されます。</string>
     <string name="share_confirm_history">再生履歴も送ります。このアプリの未送信の履歴があれば、あわせて送ります。</string>
     <string name="share_confirm">オンにする</string>
+    <string name="cancel">キャンセル</string>
     <string name="share_save_failed">今はオフですが、設定を端末に保存できませんでした。アプリが再起動するとオンに戻ることがあります。空き容量を確かめて、一度オンにしてからオフにし直してください</string>
 
     <string name="artwork">ジャケットも送る</string>

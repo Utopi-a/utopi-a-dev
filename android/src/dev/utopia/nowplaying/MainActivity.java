@@ -4,21 +4,30 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.TextAppearanceSpan;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedMap;
 
 public final class MainActivity extends Activity {
+    private static final int PLAYER_ICON_DP = 40;
+
     private Settings settings;
     private PlaybackMonitor monitor;
     private ComponentName listener;
@@ -106,7 +115,7 @@ public final class MainActivity extends Activity {
     private void addPlayer(Player player) {
         Switch view =
                 (Switch) getLayoutInflater().inflate(R.layout.player_switch, playerList, false);
-        view.setText(mediaApps.describe(player));
+        showPlayer(view, player);
         // つまみのドラッグはクリックとして届かないため、表示の切り替わりを受け取る。
         // render() などで表示を設定に合わせたときは、設定と一致するので何もしない。
         view.setOnCheckedChangeListener(
@@ -117,10 +126,31 @@ public final class MainActivity extends Activity {
         playerList.addView(view);
     }
 
+    private void showPlayer(TextView row, Player player) {
+        SpannableString text = new SpannableString(mediaApps.describe(player));
+        int packageStart = text.length() - player.packageName.length();
+        if (packageStart > 0) {
+            text.setSpan(
+                    new TextAppearanceSpan(
+                            row.getContext(), android.R.style.TextAppearance_Material_Caption),
+                    packageStart,
+                    text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        row.setText(text);
+        Drawable icon = mediaApps.icon(player);
+        int size = Math.round(PLAYER_ICON_DP * getResources().getDisplayMetrics().density);
+        icon.setBounds(0, 0, size, size);
+        row.setCompoundDrawablesRelative(icon, null, null, null);
+    }
+
     private void changeSharing(Player player) {
         boolean sharing = !monitor.shares(player);
         // 未送信の件数は DB エラーで実際とずれうるため、0 件でも確認を省かない。
-        if (!sharing || monitor.historyState() != ListenConsent.State.ON) {
+        // 動画アプリは、見ている動画を誤って公開しないよう、履歴を送らないときも確認する。
+        boolean needsConfirmation =
+                monitor.historyState() == ListenConsent.State.ON || mediaApps.isVideoApp(player);
+        if (!sharing || !needsConfirmation) {
             setShared(player, sharing);
             return;
         }
@@ -132,18 +162,27 @@ public final class MainActivity extends Activity {
     private void chooseNewPlayer() {
         Set<Player> found = mediaApps.find(listener);
         found.removeAll(monitor.knownPlayers());
-        SortedMap<String, Player> choices = mediaApps.describe(found);
+        List<Player> choices = new ArrayList<>(mediaApps.describe(found).values());
         boolean hasAccess = monitor.hasAccess();
         AlertDialog.Builder dialog =
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.share_add_title)
-                        .setNegativeButton(android.R.string.cancel, null);
+                        .setNegativeButton(R.string.cancel, null);
         if (choices.isEmpty()) {
             dialog.setMessage(
                     hasAccess ? R.string.share_add_empty : R.string.share_add_empty_needs_access);
         } else {
-            String[] names = choices.keySet().toArray(new String[0]);
-            dialog.setItems(names, (view, which) -> confirmSharing(choices.get(names[which])));
+            ArrayAdapter<Player> rows =
+                    new ArrayAdapter<Player>(
+                            dialog.getContext(), R.layout.player_choice, choices) {
+                        @Override
+                        public View getView(int position, View recycled, ViewGroup parent) {
+                            TextView row = (TextView) super.getView(position, recycled, parent);
+                            showPlayer(row, getItem(position));
+                            return row;
+                        }
+                    };
+            dialog.setAdapter(rows, (view, which) -> confirmSharing(choices.get(which)));
         }
         if (!hasAccess) {
             dialog.setNeutralButton(R.string.access, (view, which) -> openAccessSettings());
@@ -157,9 +196,10 @@ public final class MainActivity extends Activity {
             message += "\n\n" + getString(R.string.share_confirm_history);
         }
         new AlertDialog.Builder(this)
+                .setIcon(mediaApps.icon(player))
                 .setTitle(R.string.share_confirm_title)
                 .setMessage(message)
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(
                         R.string.share_confirm, (dialog, which) -> setShared(player, true))
                 .show();
@@ -195,7 +235,7 @@ public final class MainActivity extends Activity {
                 .setTitle(
                         enabling ? R.string.history_enable_title : R.string.history_disable_title)
                 .setMessage(message)
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(
                         enabling
                                 ? R.string.history_enable_confirm

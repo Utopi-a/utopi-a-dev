@@ -8,6 +8,6 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 code=src/dev/utopia/nowplaying
 javac -encoding UTF-8 -d "$work" \
-  "$code/Playback.java" "$code/PlaybackReporter.java" "$code/MusicApi.java" \
+  "$code/Playback.java" "$code/ListenTracker.java" "$code/PlaybackReporter.java" "$code/MusicApi.java" \
   test/dev/utopia/nowplaying/NowPlayingTest.java
 java -cp "$work" dev.utopia.nowplaying.NowPlayingTest

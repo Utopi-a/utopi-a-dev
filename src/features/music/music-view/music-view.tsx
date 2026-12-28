@@ -15,8 +15,10 @@ import "@/features/music/music.css";
 
 export function MusicView() {
   const [period, setPeriod] = useState<ListeningPeriod>("7d");
-  const { nowPlaying, recent, hasError: hasNowError } = useListeningNow();
+  const { nowPlaying, recent, isPrivate, hasError: hasNowError } = useListeningNow();
   const { ranking, hasError: hasRankingError } = useListeningRanking({ period });
+
+  if (isPrivate || ranking === null) return null;
 
   return (
     <>

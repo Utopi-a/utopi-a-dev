@@ -13,12 +13,16 @@ const RANKING_REFRESH_MS = 60_000;
 
 async function fetchMusic<T>(url: string) {
   const response = await fetch(url);
+  // 公開停止は一時的な通信障害と区別し、SWR に残る前回の表示も取り下げる
+  if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Failed to load music: ${response.status}`);
   return (await response.json()) as T;
 }
 
 async function fetchListeningNow(url: string) {
-  const { nowPlaying, recent } = await fetchMusic<ListeningNow>(url);
+  const data = await fetchMusic<ListeningNow>(url);
+  if (data === null) return null;
+  const { nowPlaying, recent } = data;
   return {
     recent,
     nowPlaying: nowPlaying && { ...nowPlaying, clearsAt: Date.now() + nowPlaying.expiresInMs },
@@ -42,6 +46,7 @@ export function useListeningNow() {
   return {
     nowPlaying: data?.nowPlaying && data.nowPlaying.clearsAt > clearedAt ? data.nowPlaying : null,
     recent: data?.recent,
+    isPrivate: data === null,
     hasError: error !== undefined,
   };
 }

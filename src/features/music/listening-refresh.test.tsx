@@ -129,3 +129,28 @@ it("音楽ページでは、曲の行だけにジャケットを付ける", asyn
   const artistRow = screen.getByText("4回").closest("li");
   expect(artistRow?.querySelector("img, svg")).toBeNull();
 });
+
+it("公開停止を検知したら開いているホームと音楽ページから曲と順位を消す", async () => {
+  respond = () =>
+    summary({
+      nowPlaying: { ...covered, expiresInMs: 180_000 },
+      recent: [{ ...nextCovered, listenedOn: "2026-12-28" }],
+      topTracks: [{ ...covered, count: 3 }],
+      topArtists: [{ artist: "Example", count: 4 }],
+    });
+  const { container } = await renderFresh(
+    <>
+      <HomeListening />
+      <MusicView />
+    </>,
+  );
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/music");
+  expect(screen.getByText("3回")).toBeInTheDocument();
+  expect(screen.getByText("朝の歌")).toBeInTheDocument();
+
+  respond = () => new Response(null, { status: 404 });
+  await act(() => vi.advanceTimersByTimeAsync(6_000));
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(container).not.toHaveTextContent(/夜の歌|朝の歌|Example|3回|4回/);
+  expect(container.querySelector("img")).toBeNull();
+});

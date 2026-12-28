@@ -1,6 +1,7 @@
 import { count, desc, eq, gt, gte, inArray, max, type SQL, sql, sum } from "drizzle-orm";
 import { db } from "@/db";
 import { musicListen, musicNowPlaying, musicTrackWork } from "@/db/schema/music";
+import { findCachedArtworkUrls } from "@/features/music/artwork-cache";
 import { hasCoverLabel } from "@/features/music/cover-label";
 import { computePeriodStart } from "@/features/music/listening-summary/compute-period-start";
 import {
@@ -29,9 +30,8 @@ type StoredTrack = {
   releaseMbid: string | null;
 };
 
-async function findTrackWorks(tracks: StoredTrack[]) {
-  if (tracks.length === 0) return new Map<string, typeof musicTrackWork.$inferSelect>();
-  const trackKeys = [...new Set(tracks.map(({ trackKey }) => trackKey))];
+async function findTrackWorks({ trackKeys }: { trackKeys: string[] }) {
+  if (trackKeys.length === 0) return new Map<string, typeof musicTrackWork.$inferSelect>();
   const works = await db
     .select()
     .from(musicTrackWork)
@@ -39,8 +39,12 @@ async function findTrackWorks(tracks: StoredTrack[]) {
   return new Map(works.map((work) => [work.trackKey, work]));
 }
 
-async function createPublicTrackBuilder(tracks: StoredTrack[]) {
-  const works = await findTrackWorks(tracks);
+async function createPublicTrackBuilder({ tracks, now }: { tracks: StoredTrack[]; now: Date }) {
+  const trackKeys = [...new Set(tracks.map(({ trackKey }) => trackKey))];
+  const [works, cachedArtworkUrls] = await Promise.all([
+    findTrackWorks({ trackKeys }),
+    findCachedArtworkUrls({ trackKeys, now }),
+  ]);
   const findArtworkUrl = createArtworkUrlFinder();
 
   const describeCover = ({ trackKey, title }: { trackKey: string; title: string }) => {
@@ -55,7 +59,7 @@ async function createPublicTrackBuilder(tracks: StoredTrack[]) {
     return {
       title,
       artist: track.artist,
-      artworkUrl: findArtworkUrl(track),
+      artworkUrl: findArtworkUrl(track) ?? cachedArtworkUrls.get(track.trackKey),
       ...describeCover({ trackKey: track.trackKey, title }),
     };
   };
@@ -87,7 +91,10 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
   ]);
 
   const playing = current && { ...current, trackKey: buildListenKeys(current).trackKey };
-  const toPublicTrack = await createPublicTrackBuilder(playing ? [playing, ...recent] : recent);
+  const toPublicTrack = await createPublicTrackBuilder({
+    tracks: playing ? [playing, ...recent] : recent,
+    now,
+  });
   return {
     nowPlaying: playing
       ? {
@@ -166,7 +173,10 @@ export async function queryListeningRanking({
       .orderBy(desc(count()), desc(max(musicListen.listenedAt)), musicListen.artistKey)
       .limit(TOP_LIMIT),
   ]);
-  const toPublicTrack = await createPublicTrackBuilder([...topTracks, ...topWorks]);
+  const toPublicTrack = await createPublicTrackBuilder({
+    tracks: [...topTracks, ...topWorks],
+    now,
+  });
   return {
     topTracks: topTracks.map((track) => ({ ...toPublicTrack(track), count: track.count })),
     topWorks: topWorks.map((work) => ({

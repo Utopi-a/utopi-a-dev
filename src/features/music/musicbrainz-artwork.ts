@@ -10,6 +10,8 @@ const DURATION_TOLERANCE_MS = 3_000;
 // MusicBrainz の上限は 1 秒に 1 回。タイマーの誤差で下回らないよう余裕を持たせる
 const SEARCH_INTERVAL_MS = 1_100;
 const MAX_SEARCH_WAIT_MS = 2_500;
+// 同じ検索でも並び順が変わり、ライブ録音などが目的の録音より前に並ぶことがある
+const SEARCH_LIMIT = 25;
 const MAX_COVER_CHECKS = 2;
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -52,16 +54,32 @@ type Recording = z.infer<typeof searchResponse>["recordings"][number];
 let nextSearchAt = 0;
 
 /** 混雑時に呼び出し元を長く待たせないよう、上限を超える順番待ちは後の再試行に任せる。 */
-async function waitForSearchSlot() {
+async function waitForSearchSlot({ minDelayMs = 0 }: { minDelayMs?: number } = {}) {
   const now = performance.now();
-  const startAt = Math.max(now, nextSearchAt);
+  const startAt = Math.max(now + minDelayMs, nextSearchAt);
   if (startAt - now > MAX_SEARCH_WAIT_MS) throw new Error("MusicBrainz search is busy");
   nextSearchAt = startAt + SEARCH_INTERVAL_MS;
-  if (startAt > now) await new Promise((resolve) => setTimeout(resolve, startAt - now));
+  if (startAt > now) await new Promise((resolve) => setTimeout(resolve, Math.ceil(startAt - now)));
 }
 
 function quotePhrase(value: string) {
   return `"${value.replace(/["\\]/g, "\\$&")}"`;
+}
+
+function requestSearch(url: URL) {
+  return fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+/** 呼び出し元を長く待たせないよう、1〜2 秒後の再試行を指示された混雑だけを対象にする。 */
+function getRetryDelayMs({ status, headers }: Response) {
+  if (status !== 503 && status !== 429) return null;
+  const retryAfter = headers.get("Retry-After");
+  return retryAfter === "1" || retryAfter === "2" ? Number(retryAfter) * 1_000 : null;
 }
 
 async function searchRecordings({ title, artist }: ArtworkInput) {
@@ -69,18 +87,18 @@ async function searchRecordings({ title, artist }: ArtworkInput) {
   url.search = new URLSearchParams({
     query: `recording:${quotePhrase(title)} AND artist:${quotePhrase(artist)}`,
     fmt: "json",
-    limit: "5",
+    limit: String(SEARCH_LIMIT),
   }).toString();
 
   await waitForSearchSlot();
   let body: unknown;
   try {
-    const response = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT },
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    let response = await requestSearch(url);
+    const retryDelayMs = getRetryDelayMs(response);
+    if (retryDelayMs !== null) {
+      await waitForSearchSlot({ minDelayMs: retryDelayMs });
+      response = await requestSearch(url);
+    }
     if (response.ok) body = await response.json();
   } catch {
     // 元の例外は曲名を含む URL や応答の一部を持つことがあるので、cause にも残さない

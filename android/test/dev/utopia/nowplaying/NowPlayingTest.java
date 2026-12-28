@@ -60,6 +60,10 @@ public final class NowPlayingTest {
         停止を送れなくてもサーバーの期限で諦める();
         トークンが拒否されたら停止も送らない();
         プレーヤーの値を契約に合わせる();
+        サーバーが拒否する曲名とアーティスト名は送らない();
+        範囲外の長さと位置は不明として送る();
+        計算した位置は上限を超えない();
+        送れない曲に切り替わったら停止を一度だけ送る();
         サーバーへの要求が契約どおりになる();
         System.out.println("OK");
     }
@@ -183,6 +187,51 @@ public final class NowPlayingTest {
         equal(10_000L, fast.positionAt(999_999));
         check(Playback.fromPlayer("曲", "歌手", 1, 0, 1, 20f).toJson(1).contains("\"speed\":8.0"), "上限");
         check(Playback.fromPlayer("曲", "歌手", 1, 0, 1, .01f).toJson(1).contains("\"speed\":0.1"), "下限");
+    }
+
+    static void サーバーが拒否する曲名とアーティスト名は送らない() {
+        String longest = "😀".repeat(250);
+        for (String invalid : Arrays.asList("", "\u3000\u00a0\ufeff", longest + "a", "a\0b", "\0a", "a\0")) {
+            equal(null, Playback.fromPlayer(invalid, "歌手", 1, 0, 1, 1f));
+            equal(null, Playback.fromPlayer("曲", invalid, 1, 0, 1, 1f));
+        }
+        String padded = "\u3000 " + longest + "\n\u00a0";
+        equal(
+                "{\"title\":\"" + longest + "\",\"artist\":\"" + longest
+                        + "\",\"durationMs\":1,\"positionMs\":0,\"speed\":1.0}",
+                Playback.fromPlayer(padded, padded, 1, 0, 1, 1f).toJson(1));
+    }
+
+    static void 範囲外の長さと位置は不明として送る() {
+        long max = Integer.MAX_VALUE;
+        for (long invalid : new long[] {Long.MIN_VALUE, -1, max + 1, Long.MAX_VALUE}) {
+            equal(
+                    "{\"title\":\"曲\",\"artist\":\"歌手\",\"durationMs\":null,"
+                            + "\"positionMs\":null,\"speed\":1.0}",
+                    Playback.fromPlayer("曲", "歌手", invalid, invalid, 1, 1f).toJson(1));
+        }
+        equal(
+                "{\"title\":\"曲\",\"artist\":\"歌手\",\"durationMs\":" + max
+                        + ",\"positionMs\":" + max + ",\"speed\":1.0}",
+                Playback.fromPlayer("曲", "歌手", max, max, 1, 1f).toJson(1));
+    }
+
+    static void 計算した位置は上限を超えない() {
+        long max = Integer.MAX_VALUE;
+        Playback unknownDuration = Playback.fromPlayer("曲", "歌手", 0, max - 1_000, 1, 1f);
+        equal(max - 1, unknownDuration.positionAt(1_000));
+        equal(max, unknownDuration.positionAt(5_000));
+        equal(max, unknownDuration.positionAt(Long.MAX_VALUE));
+    }
+
+    static void 送れない曲に切り替わったら停止を一度だけ送る() {
+        Phone phone = new Phone();
+        phone.set(phone.song("曲", 0));
+        phone.advance(10_000);
+        phone.set(phone.song("a".repeat(501), 0));
+        phone.advance(600_000);
+        equal(Arrays.asList(json("曲", 1_000), "stop"), phone.sent);
+        equal(PlaybackReporter.Delivery.WAITING, phone.reporter.delivery());
     }
 
     static void サーバーへの要求が契約どおりになる() throws Exception {

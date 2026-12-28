@@ -38,9 +38,9 @@ beforeAll(async () => {
 
   // 音楽のテーブルは他のテーブルを参照しないので、自分の migration だけで足りる
   const migrationDirectory = path.resolve(import.meta.dirname, "../../drizzle");
-  const migrations = (await readdir(migrationDirectory)).filter((name) =>
-    name.endsWith("_music_listen.sql"),
-  );
+  const migrations = (await readdir(migrationDirectory))
+    .filter((name) => /^\d+_music_.*\.sql$/.test(name))
+    .sort();
   for (const migration of migrations) {
     const source = await readFile(path.join(migrationDirectory, migration), "utf8");
     for (const statement of source.split("--> statement-breakpoint")) {
@@ -70,6 +70,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   vi.stubEnv("MUSIC_TOKEN", TOKEN);
   vi.stubEnv("MUSIC_PUBLIC", "true");
+  vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
   await sql`truncate music_listen, music_now_playing`;
 });
 
@@ -409,6 +410,31 @@ describe("公開 API", () => {
     expect((await readMusic("?period=1y")).status).toBe(400);
   });
 
+  it("動画の題名は元のまま保存し、整形した曲名で表示と集計をまとめる", async () => {
+    const titles = ["[MV] Night / Example", "Night", "【Official Music Video】Night (Live)"];
+    await submit({
+      type: "import",
+      payload: titles.map((title, index) => listen({ at: `2026-12-28T0${index}:00:00Z`, title })),
+    });
+    await submit({ type: "playing_now", payload: [listen({ title: titles[0] })] });
+
+    const { body } = await readMusic();
+    expect(body.nowPlaying.title).toBe("Night");
+    expect(body.recent.map((track: { title: string }) => track.title)).toEqual([
+      "Night (Live)",
+      "Night",
+      "Night",
+    ]);
+    expect(body.topTracks).toEqual([
+      { title: "Night", artist: "Example", count: 2 },
+      { title: "Night (Live)", artist: "Example", count: 1 },
+    ]);
+    const stored = await sql`select title from music_listen order by listened_at`;
+    expect(stored.map(({ title }) => title)).toEqual(titles);
+    const [playing] = await sql`select title from music_now_playing`;
+    expect(playing.title).toBe(titles[0]);
+  });
+
   it("DB を使えないときは 503 を返し、曲名もトークンもログに出さない", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await sql`alter table music_listen rename to music_listen_unavailable`;
@@ -424,5 +450,111 @@ describe("公開 API", () => {
     }
     expect(log).toHaveBeenCalled();
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/夜の歌|integration-token/);
+  });
+});
+
+describe("曲の画像", () => {
+  const OLD_RELEASE = "11111111-1111-4111-8111-111111111111";
+  const NEW_RELEASE = "22222222-2222-4222-8222-222222222222";
+  const releaseUrl = (id: string) => `https://coverartarchive.org/release/${id}/front-250`;
+  const VIDEO_ID = "aB3_-xyz012";
+  const VIDEO_URL = "https://i.ytimg.com/vi/aB3_-xyz012/hqdefault.jpg";
+
+  it("リリース ID の画像を 3 つの表示に出し、順位では期間内で最後に届いた ID を使う", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await submit({
+      type: "import",
+      payload: [
+        listen({ at: "2026-12-10T00:00:00Z", info: { release_mbid: OLD_RELEASE } }),
+        listen({ at: "2026-12-28T00:00:00Z", info: { release_mbid: OLD_RELEASE } }),
+        listen({ at: "2026-12-28T01:00:00Z", info: { release_mbid: NEW_RELEASE } }),
+        listen({ at: "2026-12-28T02:00:00Z" }),
+      ],
+    });
+    await submit({
+      type: "playing_now",
+      payload: [listen({ info: { release_mbid: NEW_RELEASE.toUpperCase() } })],
+    });
+
+    const { body } = await readMusic();
+    expect(body.nowPlaying.artworkUrl).toBe(releaseUrl(NEW_RELEASE));
+    expect(body.recent.map((track: { artworkUrl?: string }) => track.artworkUrl)).toEqual([
+      undefined,
+      releaseUrl(NEW_RELEASE),
+      releaseUrl(OLD_RELEASE),
+      releaseUrl(OLD_RELEASE),
+    ]);
+    expect(body.topTracks).toEqual([
+      { title: "夜の歌", artist: "Example", artworkUrl: releaseUrl(NEW_RELEASE), count: 3 },
+    ]);
+    expect(body.topArtists).toEqual([{ artist: "Example", count: 3 }]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 次の曲に、前の曲の画像を残さない
+    await submit({ type: "playing_now", payload: [listen({ title: "朝の歌" })] });
+    expect((await readMusic()).body.nowPlaying).not.toHaveProperty("artworkUrl");
+  });
+
+  it.each([
+    "not-a-uuid",
+    "../../evil",
+    "",
+    42,
+    { id: OLD_RELEASE },
+  ])("リリース ID が %j でも記録は保存し、画像と送られた URL は出さない", async (release_mbid) => {
+    const info = { release_mbid, artwork_url: "https://evil.example/cover.jpg" };
+    const result = await submit({
+      type: "single",
+      payload: [listen({ at: "2026-12-28T02:00:00Z", info })],
+    });
+    expect(result.status).toBe(200);
+    expect((await readMusic()).body.recent).toEqual([
+      { title: "夜の歌", artist: "Example", listenedOn: "2026-12-28" },
+    ]);
+  });
+
+  it("手で指定した画像は、表記ゆれをそろえて一致した曲だけに出し、リリースの画像より優先する", async () => {
+    vi.stubEnv(
+      "MUSIC_YOUTUBE_COVERS",
+      JSON.stringify([
+        null,
+        { artist: "Example", title: "Night (Live)", videoId: "too-short" },
+        { artist: "Example", title: "Night (Live)", videoId: "aaaaaaaa/../" },
+        { artist: "ＥＸＡＭＰＬＥ", title: "night", videoId: VIDEO_ID },
+      ]),
+    );
+    const info = { release_mbid: OLD_RELEASE };
+    await submit({
+      type: "import",
+      payload: [
+        listen({ at: "2026-12-28T00:00:00Z", title: "Night", artist: "Example 2" }),
+        listen({ at: "2026-12-28T01:00:00Z", title: "Night (Live)" }),
+        listen({ at: "2026-12-28T02:00:00Z", title: "[MV] Night / Example", info }),
+      ],
+    });
+    await submit({ type: "playing_now", payload: [listen({ title: "NIGHT" })] });
+
+    const { body } = await readMusic();
+    expect(body.nowPlaying.artworkUrl).toBe(VIDEO_URL);
+    for (const tracks of [body.recent, body.topTracks]) {
+      expect(tracks.map((track: { artworkUrl?: string }) => track.artworkUrl)).toEqual([
+        VIDEO_URL,
+        undefined,
+        undefined,
+      ]);
+    }
+  });
+
+  it.each([
+    "{",
+    "null",
+    "{}",
+    '"text"',
+  ])("画像の設定が %s でも、曲は表示し続ける", async (value) => {
+    vi.stubEnv("MUSIC_YOUTUBE_COVERS", value);
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    const { status, body } = await readMusic();
+    expect(status).toBe(200);
+    expect(body.recent).toHaveLength(1);
   });
 });

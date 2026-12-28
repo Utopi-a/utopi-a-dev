@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
+import { buildListenKeys } from "@/features/music/track-identity";
 
 const MAX_LISTENS = 1000;
 // ListenBrainz と同じ下限。これより古い時刻は端末の時計の異常とみなす
@@ -29,6 +29,8 @@ const trackMetadata = z
       .object({
         duration_ms: z.number().int().min(0).max(POSTGRES_INTEGER_MAX).nullish(),
         media_player: optionalText,
+        // 画像にしか使わないので、形が違っても記録そのものは受け取る
+        release_mbid: z.uuid().nullish().catch(null),
       })
       .nullish(),
   })
@@ -38,6 +40,7 @@ const trackMetadata = z
     album: metadata.release_name,
     durationMs: metadata.additional_info?.duration_ms || null,
     mediaPlayer: metadata.additional_info?.media_player ?? null,
+    releaseMbid: metadata.additional_info?.release_mbid ?? null,
   }));
 
 function buildSubmissionSchema({ now }: { now: Date }) {
@@ -58,23 +61,6 @@ function buildSubmissionSchema({ now }: { now: Date }) {
       payload: z.array(listen).min(1).max(MAX_LISTENS),
     }),
   ]);
-}
-
-function normalizeName(name: string) {
-  return name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-function hashKey(value: string) {
-  return createHash("sha256").update(value).digest("hex");
-}
-
-/** 大文字小文字・全角半角・空白の違いだけをそろえる。「(Live)」などの版の表記は別の曲として残す。 */
-function buildListenKeys({ artist, title }: { artist: string; title: string }) {
-  const artistName = normalizeName(artist);
-  return {
-    artistKey: hashKey(artistName),
-    trackKey: hashKey(`${artistName}\n${normalizeName(title)}`),
-  };
 }
 
 function computeExpiresAt({ now, durationMs }: { now: Date; durationMs: number | null }) {

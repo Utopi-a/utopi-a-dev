@@ -8,6 +8,8 @@ import {
   type ListeningRanking,
   listeningPeriods,
 } from "@/features/music/listening-summary/listening-summary";
+import { createArtworkUrlFinder } from "@/features/music/track-artwork";
+import { cleanTrackTitle } from "@/features/music/track-identity";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 const RECENT_LIMIT = 20;
@@ -15,6 +17,20 @@ const TOP_LIMIT = 10;
 
 const latestTitle = sql<string>`(array_agg(${musicListen.title} order by ${musicListen.listenedAt} desc))[1]`;
 const latestArtist = sql<string>`(array_agg(${musicListen.artist} order by ${musicListen.listenedAt} desc))[1]`;
+const latestReleaseMbid = sql<
+  string | null
+>`(array_agg(${musicListen.releaseMbid} order by ${musicListen.listenedAt} desc) filter (where ${musicListen.releaseMbid} is not null))[1]`;
+
+type StoredTrack = { title: string; artist: string; releaseMbid: string | null };
+
+function createPublicTrackBuilder() {
+  const findArtworkUrl = createArtworkUrlFinder();
+  return (track: StoredTrack) => ({
+    title: cleanTrackTitle(track),
+    artist: track.artist,
+    artworkUrl: findArtworkUrl(track),
+  });
+}
 
 export async function queryListeningNow({ now }: { now: Date }): Promise<ListeningNow> {
   const [[playing], recent] = await Promise.all([
@@ -22,6 +38,7 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
       .select({
         title: musicNowPlaying.title,
         artist: musicNowPlaying.artist,
+        releaseMbid: musicNowPlaying.releaseMbid,
         expiresAt: musicNowPlaying.expiresAt,
       })
       .from(musicNowPlaying)
@@ -31,6 +48,7 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
       .select({
         title: musicListen.title,
         artist: musicListen.artist,
+        releaseMbid: musicListen.releaseMbid,
         listenedAt: musicListen.listenedAt,
       })
       .from(musicListen)
@@ -38,18 +56,17 @@ export async function queryListeningNow({ now }: { now: Date }): Promise<Listeni
       .limit(RECENT_LIMIT),
   ]);
 
+  const toPublicTrack = createPublicTrackBuilder();
   return {
     nowPlaying: playing
       ? {
-          title: playing.title,
-          artist: playing.artist,
+          ...toPublicTrack(playing),
           expiresInMs: playing.expiresAt.getTime() - now.getTime(),
         }
       : null,
-    recent: recent.map(({ title, artist, listenedAt }) => ({
-      title,
-      artist,
-      listenedOn: getTokyoIsoDate({ now: listenedAt }),
+    recent: recent.map((listen) => ({
+      ...toPublicTrack(listen),
+      listenedOn: getTokyoIsoDate({ now: listen.listenedAt }),
     })),
   };
 }
@@ -68,7 +85,12 @@ export async function queryListeningRanking({
 
   const [topTracks, topArtists] = await Promise.all([
     db
-      .select({ title: latestTitle, artist: latestArtist, count: count() })
+      .select({
+        title: latestTitle,
+        artist: latestArtist,
+        releaseMbid: latestReleaseMbid,
+        count: count(),
+      })
       .from(musicListen)
       .where(inPeriod)
       .groupBy(musicListen.trackKey)
@@ -82,5 +104,9 @@ export async function queryListeningRanking({
       .orderBy(desc(count()), desc(max(musicListen.listenedAt)), musicListen.artistKey)
       .limit(TOP_LIMIT),
   ]);
-  return { topTracks, topArtists };
+  const toPublicTrack = createPublicTrackBuilder();
+  return {
+    topTracks: topTracks.map((track) => ({ ...toPublicTrack(track), count: track.count })),
+    topArtists,
+  };
 }

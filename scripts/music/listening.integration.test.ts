@@ -1159,6 +1159,97 @@ describe("画面ごとの取得", () => {
     for (const [track] of [recent, topTracks, topWorks]) expect(track.artworkUrl).toBe(expected);
   });
 
+  const APPLE_URL = "https://is1-ssl.mzstatic.com/image/thumb/Music/a/b/cover.jpg/100x100bb.jpg";
+  const ITUNES_URL = "https://itunes.apple.com/jp/album/night/100?i=200&app=itunes";
+
+  it.each([
+    [
+      "組で保存した画像とリンクは両方出す",
+      { url: APPLE_URL, itunes_url: ITUNES_URL, remainingMs: 1 },
+      { artworkUrl: APPLE_URL, itunesUrl: ITUNES_URL },
+    ],
+    [
+      "期限ちょうどならどちらも出さない",
+      { url: APPLE_URL, itunes_url: ITUNES_URL, remainingMs: 0 },
+      {},
+    ],
+    [
+      "リンクの無い Apple の画像は出さない",
+      { url: APPLE_URL, itunes_url: null, remainingMs: 1 },
+      {},
+    ],
+    [
+      "Apple 以外の画像にはリンクを付けない",
+      { url: "https://example.com/a.jpg", itunes_url: ITUNES_URL, remainingMs: 1 },
+      { artworkUrl: "https://example.com/a.jpg" },
+    ],
+    [
+      "画像が無ければリンクも出さない",
+      { url: null, itunes_url: ITUNES_URL, remainingMs: 1 },
+      {},
+    ],
+  ])("Apple の画像と購入リンク: %s", async (_name, { url, itunes_url, remainingMs }, expected) => {
+    await sql`insert into music_artwork ${sql({
+      track_key: trackKey,
+      url,
+      itunes_url,
+      expires_at: new Date(NOW.getTime() + remainingMs),
+    })}`;
+    await submit({ type: "playing_now", payload: [listen()] });
+    const readArtwork = ({ artworkUrl, itunesUrl }: { artworkUrl?: string; itunesUrl?: string }) => ({
+      artworkUrl,
+      itunesUrl,
+    });
+    // 履歴に無い再生中の曲は、別の問い合わせで画像を引く
+    expect(readArtwork((await readMusic("?view=home")).body.nowPlaying)).toEqual(expected);
+
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    const { nowPlaying, recent, topTracks, topWorks } = (await readMusic()).body;
+    for (const track of [nowPlaying, recent[0], topTracks[0], topWorks[0]]) {
+      expect(readArtwork(track)).toEqual(expected);
+    }
+  });
+
+  it("端末・手動・リリースの画像を優先するときは、購入リンクを出さない", async () => {
+    await sql`insert into music_artwork ${sql({
+      track_key: trackKey,
+      url: APPLE_URL,
+      itunes_url: ITUNES_URL,
+      expires_at: new Date(NOW.getTime() + 60_000),
+    })}`;
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
+    const image = sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } });
+    const artworkJpeg = (await image.jpeg().toBuffer()).toString("base64");
+    await sendPlayback({
+      body: JSON.stringify({ ...PLAYBACK, title: "夜の歌", artist: "Example", artworkJpeg }),
+    });
+    const withPhone = (await readMusic()).body;
+    expect(withPhone.nowPlaying.artworkUrl).toMatch(/^\/api\/music\/artwork\//);
+    expect(withPhone.nowPlaying).not.toHaveProperty("itunesUrl");
+    expect(withPhone.recent[0]).toMatchObject({ artworkUrl: APPLE_URL, itunesUrl: ITUNES_URL });
+
+    const info = { release_mbid: "11111111-1111-4111-8111-111111111111" };
+    await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:30:00Z", info })] });
+    await submit({ type: "playing_now", payload: [listen({ info })] });
+    const readTracks = async () => {
+      const { nowPlaying, recent, topTracks, topWorks } = (await readMusic()).body;
+      return [nowPlaying, recent[0], topTracks[0], topWorks[0]];
+    };
+    for (const track of await readTracks()) {
+      expect(track.artworkUrl).toMatch(/^https:\/\/coverartarchive\.org\//);
+      expect(track).not.toHaveProperty("itunesUrl");
+    }
+
+    vi.stubEnv(
+      "MUSIC_YOUTUBE_COVERS",
+      JSON.stringify([{ title: "夜の歌", artist: "Example", videoId: "AAAAAAAAAAA" }]),
+    );
+    for (const track of await readTracks()) {
+      expect(track.artworkUrl).toBe("https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg");
+      expect(track).not.toHaveProperty("itunesUrl");
+    }
+  });
+
   it.each([
     [
       "YouTube の画像",

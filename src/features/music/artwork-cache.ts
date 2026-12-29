@@ -54,7 +54,7 @@ async function findLookupCandidates({ tracks }: { tracks: ArtworkTrack[] }) {
 /** 期限の切れた行か、まだ無い行だけを取る。同時に呼ばれても、期限を受け取れるのは 1 つだけ。 */
 async function claimLookup({ trackKey }: { trackKey: string }) {
   const now = new Date();
-  const lease = { url: null, expiresAt: new Date(now.getTime() + LEASE_MS) };
+  const lease = { url: null, itunesUrl: null, expiresAt: new Date(now.getTime() + LEASE_MS) };
   const claimed = await db
     .insert(musicArtwork)
     .values({ trackKey, ...lease })
@@ -69,18 +69,28 @@ async function claimLookup({ trackKey }: { trackKey: string }) {
 
 async function lookUpTrack(track: ArtworkTrack) {
   try {
-    const { url, localization } = await lookupTrackMetadata({
+    const {
+      url,
+      itunesUrl = null,
+      localization,
+    } = await lookupTrackMetadata({
       title: cleanTrackTitle(track),
       artist: track.artist,
       durationMs: track.durationMs,
     });
     return url
-      ? { outcome: "found" as const, url, localization, keepMs: FOUND_MS }
-      : { outcome: "missed" as const, url: null, localization, keepMs: MISS_RETRY_MS };
+      ? { outcome: "found" as const, url, itunesUrl, localization, keepMs: FOUND_MS }
+      : {
+          outcome: "missed" as const,
+          url: null,
+          itunesUrl: null,
+          localization,
+          keepMs: MISS_RETRY_MS,
+        };
   } catch {
     // 例外は曲名を含みうるので、中身はログに出さない
     console.error("[music] artwork lookup failed");
-    return { outcome: "failed" as const, url: null, keepMs: FAILURE_RETRY_MS };
+    return { outcome: "failed" as const, url: null, itunesUrl: null, keepMs: FAILURE_RETRY_MS };
   }
 }
 
@@ -106,16 +116,18 @@ async function saveLookup({
   trackKey,
   leaseExpiresAt,
   url,
+  itunesUrl,
   keepMs,
   localization,
 }: {
   trackKey: string;
   leaseExpiresAt: Date;
   url: string | null;
+  itunesUrl: string | null;
   keepMs: number;
   localization?: TrackLocalization;
 }) {
-  const result = { url, expiresAt: new Date(Date.now() + keepMs) };
+  const result = { url, itunesUrl, expiresAt: new Date(Date.now() + keepMs) };
   const ownLease = and(
     eq(musicArtwork.trackKey, trackKey),
     eq(musicArtwork.expiresAt, leaseExpiresAt),

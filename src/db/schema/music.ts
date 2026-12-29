@@ -64,10 +64,12 @@ export const musicTrackWork = pgTable("music_track_work", {
 /**
  * 自動検索で見つけた曲の画像。expires_at までは結果を使い、検索し直さない。
  * url が null の行は、画像なし・検索の失敗・検索中のどれか。
+ * itunes_url は Apple の画像と必ず組で出す購入リンクで、url と同時に書き換える。
  */
 export const musicArtwork = pgTable("music_artwork", {
   trackKey: text("track_key").primaryKey(),
   url: text("url"),
+  itunesUrl: text("itunes_url"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 

@@ -36,10 +36,15 @@ import { buildListenKeys, cleanArtistName, cleanTrackTitle } from "@/features/mu
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 const TOP_LIMIT = 10;
+const APPLE_ARTWORK_URL = /^https:\/\/[a-z0-9-]+\.mzstatic\.com\//;
 
 function selectLiveArtwork({ now }: { now: Date }) {
   return db
-    .select({ trackKey: musicArtwork.trackKey, url: musicArtwork.url })
+    .select({
+      trackKey: musicArtwork.trackKey,
+      url: musicArtwork.url,
+      itunesUrl: musicArtwork.itunesUrl,
+    })
     .from(musicArtwork)
     .where(gt(musicArtwork.expiresAt, now))
     .as("live_artwork");
@@ -95,7 +100,7 @@ type StoredTrack = {
   releaseMbid: string | null;
   localization: Localization;
   work: Work;
-  artwork: { url: string | null } | null;
+  artwork: Pick<typeof musicArtwork.$inferSelect, "url" | "itunesUrl"> | null;
 };
 
 function describeCover({ work, titles }: { work: Work; titles: string[] }) {
@@ -113,17 +118,26 @@ function getArtistName({ artist, localization }: Pick<StoredTrack, "artist" | "l
   return localization?.artist ?? cleanArtistName(artist);
 }
 
+/** Apple の画像は購入リンクを添えることが利用条件なので、リンクが無ければ画像も出さない。 */
+function describeFoundArtwork(artwork: StoredTrack["artwork"]) {
+  if (!artwork?.url) return {};
+  const { url: artworkUrl, itunesUrl } = artwork;
+  if (!APPLE_ARTWORK_URL.test(artworkUrl)) return { artworkUrl };
+  return itunesUrl ? { artworkUrl, itunesUrl } : {};
+}
+
 function createPublicTrackBuilder() {
   const findArtworkUrl = createArtworkUrlFinder();
   return (track: StoredTrack) => {
     const receivedTitle = cleanTrackTitle(track);
     const title = track.localization?.title ?? receivedTitle;
-    const artworkUrl = findArtworkUrl(track) ?? track.artwork?.url ?? undefined;
-    const video = findTrackVideo({ artworkUrl });
+    const knownUrl = findArtworkUrl(track);
+    const artwork = knownUrl ? { artworkUrl: knownUrl } : describeFoundArtwork(track.artwork);
+    const video = findTrackVideo({ artworkUrl: artwork.artworkUrl });
     return {
       title,
       artist: getArtistName(track),
-      artworkUrl,
+      ...artwork,
       ...(video && { video }),
       ...describeCover({ work: track.work, titles: [receivedTitle, title] }),
     };
@@ -240,6 +254,7 @@ export async function queryListeningNow({
       ...toPublicTrack({ ...playing, localization, work, artwork }),
       ...(playing.artworkId && {
         artworkUrl: buildPhoneArtworkUrl({ artworkId: playing.artworkId }),
+        itunesUrl: undefined,
       }),
       expiresInMs: playing.expiresAt.getTime() - now.getTime(),
       ...describePlayback({ playing, now }),
@@ -377,7 +392,7 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
         originalTitle: work.originalTitle,
         originalArtist: work.originalArtist,
       },
-      artwork: { url: artwork.url },
+      artwork: { url: artwork.url, itunesUrl: artwork.itunesUrl },
     })
     .from(entry)
     .innerJoin(recording, eq(recording.trackKey, entry.trackKey))

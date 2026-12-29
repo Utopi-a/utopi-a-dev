@@ -1,0 +1,1 @@
+ALTER TABLE "music_artwork" ADD COLUMN "itunes_url" text;

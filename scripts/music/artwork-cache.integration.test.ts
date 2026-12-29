@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { buildListenKeys } from "@/features/music/track-identity";
 
 const { scheduled } = vi.hoisted(() => ({ scheduled: [] as (() => Promise<void>)[] }));
+vi.mock("@/features/music/artwork-lookup", { spy: true });
 // after は Next.js のリクエストの外では使えないので、応答後の処理をテストから動かす
 vi.mock("next/server", () => ({
   after: (task: () => Promise<void>) => {
@@ -20,6 +21,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const COVER_URL =
   "https://cdn-images.dzcdn.net/images/cover/0123456789abcdef0123456789abcdef/250x250-000000-80-0-0.jpg";
+const APPLE_ARTWORK = {
+  url: "https://is1-ssl.mzstatic.com/image/thumb/Music/a/b/cover.jpg/100x100bb.jpg",
+  itunesUrl: "https://itunes.apple.com/jp/album/night/100?i=200&app=itunes",
+};
 const RELEASE_MBID = "11111111-1111-4111-8111-111111111111";
 
 const databaseName = `music_artwork_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -30,6 +35,7 @@ let getDb: typeof import("@/db").getDb | undefined;
 let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
 let submitPlayback: typeof import("@/app/api/music/1/playback/route").POST;
 let getMusic: typeof import("@/app/api/music/route").GET;
+let lookupTrackMetadata: typeof import("@/features/music/artwork-lookup").lookupTrackMetadata;
 let refreshArtwork: typeof import("@/features/music/artwork-cache").refreshArtwork;
 let backfillTrackLocalization: typeof import("@/features/music/artwork-cache").backfillTrackLocalization;
 const fetchStub = vi.fn<typeof fetch>();
@@ -63,6 +69,7 @@ async function respondAsProvider(input: Parameters<typeof fetch>[0]) {
   if (host === "api.deezer.com" && pathname === "/search/artist") {
     return Response.json({ data: [{ id: 10, name: "Example" }] });
   }
+  if (host === "itunes.apple.com") return Response.json({ resultCount: 0, results: [] });
   if (host === "snapshot.search.nicovideo.jp") return Response.json({ data: [] });
   if (host === "musicbrainz.org" && pathname === "/ws/2/recording/") {
     return Response.json({ recordings: [], count: 0 });
@@ -106,6 +113,7 @@ beforeAll(async () => {
   ({ POST: submitListens } = await import("@/app/api/music/1/submit-listens/route"));
   ({ POST: submitPlayback } = await import("@/app/api/music/1/playback/route"));
   ({ GET: getMusic } = await import("@/app/api/music/route"));
+  ({ lookupTrackMetadata } = await import("@/features/music/artwork-lookup"));
   ({ refreshArtwork, backfillTrackLocalization } = await import("@/features/music/artwork-cache"));
 });
 
@@ -530,13 +538,69 @@ it.each([
   expect(JSON.stringify(log.mock.calls)).not.toContain("夜の歌");
 });
 
-it("保存する行は曲のハッシュと画像と期限だけにする", async () => {
+it("Apple の画像と購入リンクを組で保存し、すべての曲の表示に出す", async () => {
+  vi.mocked(lookupTrackMetadata).mockResolvedValueOnce(APPLE_ARTWORK);
+  expect(await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] })).toBe(
+    200,
+  );
+  await runScheduled();
+  await play();
+  expect([...(await sql`select url, itunes_url, expires_at from music_artwork`)]).toEqual([
+    {
+      url: APPLE_ARTWORK.url,
+      itunes_url: APPLE_ARTWORK.itunesUrl,
+      expires_at: new Date(NOW.getTime() + 30 * DAY),
+    },
+  ]);
+  const body = await readMusic();
+  for (const shown of [body.nowPlaying, body.recent[0], body.topTracks[0], body.topWorks[0]]) {
+    expect(shown).toMatchObject({
+      artworkUrl: APPLE_ARTWORK.url,
+      itunesUrl: APPLE_ARTWORK.itunesUrl,
+    });
+  }
+});
+
+it.each([
+  ["別の配信元の画像が見つかった", deezerFound, COVER_URL],
+  ["画像が見つからない", deezerMissed, null],
+  ["検索に失敗した", () => new Response(null, { status: 503 }), null],
+])("期限後の検索で%sときは、Apple の画像と購入リンクをどちらも残さない", async (_name, respond, url) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(lookupTrackMetadata).mockResolvedValueOnce(APPLE_ARTWORK);
+  await play();
+  vi.setSystemTime(NOW.getTime() + 30 * DAY);
+  searchDeezer.mockImplementation(respond);
+  await play();
+  expect([...(await sql`select url, itunes_url from music_artwork`)]).toEqual([
+    { url, itunes_url: null },
+  ]);
+  const { nowPlaying } = await readMusic();
+  expect(nowPlaying.artworkUrl).toBe(url ?? undefined);
+  expect(nowPlaying).not.toHaveProperty("itunesUrl");
+});
+
+it("期限後の検索を始めた時点で、前の画像と購入リンクを一緒に消す", async () => {
+  vi.mocked(lookupTrackMetadata).mockResolvedValueOnce(APPLE_ARTWORK);
+  await refreshArtwork({ tracks: [track("夜の歌")] });
+  vi.setSystemTime(NOW.getTime() + 30 * DAY);
+  let duringLookup: unknown[] = [];
+  searchDeezer.mockImplementation(async (query) => {
+    duringLookup = [...(await sql`select url, itunes_url from music_artwork`)];
+    return deezerFound(query);
+  });
+  await refreshArtwork({ tracks: [track("夜の歌")] });
+  expect(duringLookup).toEqual([{ url: null, itunes_url: null }]);
+});
+
+it("保存する行は曲のハッシュと画像と購入リンクと期限だけにする", async () => {
   await play();
   const rows = await sql`select * from music_artwork`;
   expect([...rows]).toEqual([
     {
       track_key: buildListenKeys({ title: "夜の歌", artist: "Example" }).trackKey,
       url: COVER_URL,
+      itunes_url: null,
       expires_at: new Date(NOW.getTime() + 30 * DAY),
     },
   ]);

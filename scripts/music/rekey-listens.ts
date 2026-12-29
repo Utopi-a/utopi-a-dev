@@ -9,7 +9,7 @@ type ListenGroup = {
   artist_key: string;
   listens: number;
 };
-type ArtworkRow = { track_key: string; url: string; expires_at: Date };
+type ArtworkRow = { track_key: string; url: string; itunes_url: string | null; expires_at: Date };
 
 /** 画面にそのまま出してよい文面だけを持つ。DB の内容を含むほかの例外と区別する。 */
 class OperatorError extends Error {}
@@ -79,7 +79,7 @@ async function rekeyListens({ sql, apply }: { sql: postgres.Sql; apply: boolean 
     // 複数の旧キーが 1 曲にまとまるときは、期限の最も長い画像を使う
     const artworks = await transaction<ArtworkRow[]>`
       select distinct on (change.new_track_key)
-        change.new_track_key as track_key, artwork.url, artwork.expires_at
+        change.new_track_key as track_key, artwork.url, artwork.itunes_url, artwork.expires_at
       from ${change} join music_artwork artwork on artwork.track_key = change.track_key
       where change.track_key <> change.new_track_key
         and artwork.url is not null and artwork.expires_at > now()
@@ -99,9 +99,10 @@ async function rekeyListens({ sql, apply }: { sql: postgres.Sql; apply: boolean 
       `;
       if (artworks.length > 0) {
         await transaction`
-          insert into music_artwork ${transaction(artworks, "track_key", "url", "expires_at")}
+          insert into music_artwork
+            ${transaction(artworks, "track_key", "url", "itunes_url", "expires_at")}
           on conflict (track_key) do update
-          set url = excluded.url, expires_at = excluded.expires_at
+          set url = excluded.url, itunes_url = excluded.itunes_url, expires_at = excluded.expires_at
         `;
       }
     }

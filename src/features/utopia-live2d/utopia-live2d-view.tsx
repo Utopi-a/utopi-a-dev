@@ -1,7 +1,7 @@
 "use client";
 
 import { EyeIcon, EyeOffIcon, MicIcon, MicOffIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/features/portfolio/page-header/page-header";
 import { CompanionTalkPanel } from "@/features/utopia-companion/companion-talk-panel";
@@ -24,76 +24,59 @@ export function UtopiaLive2DView() {
   const [expression, setExpression] = useState<string>(utopiaExpressions[0].id);
   const voice = useVoiceLevel();
   const speechLevelRef = useRef(0);
-  const mouthLevelRef = useRef(0);
-  const [followsCursor, setFollowsCursor] = useState(false);
-  const followsCursorRef = useRef(followsCursor);
-  followsCursorRef.current = followsCursor;
-  const followCursorRef = useRef(false);
-
-  // 口はマイクの声と、ゆーとぴあちゃんの読み上げの大きいほうで開ける。
-  // 話している間は、カーソルを追うモードでも相手（正面）を見る
-  useEffect(() => {
-    let frame = 0;
-    const tick = () => {
-      mouthLevelRef.current = Math.max(voice.levelRef.current, speechLevelRef.current);
-      followCursorRef.current = followsCursorRef.current && speechLevelRef.current === 0;
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [voice.levelRef]);
-
-  function selectExpression(id: string) {
-    setExpression(id);
-    const preset = utopiaExpressions.find((item) => item.id === id);
-    handleRef.current?.setExpression(preset?.modelExpression ?? null);
-  }
+  const [followsCursor, setFollowsCursor] = useState(true);
+  const followCursorRef = useRef(followsCursor);
+  followCursorRef.current = followsCursor;
+  const selected = utopiaExpressions.find((item) => item.id === expression);
 
   return (
     <div className="space-y-6 sm:space-y-8">
       <PageHeader
         parent={{ href: "/lab", label: "Lab" }}
         title="ゆーとぴあちゃん"
-        description="頭をなでたり、顔をタップしたりすると反応します。"
+        description="頭をなでると照れて、顔をタップするとうなずきます。"
       />
 
       <div className="flex flex-col items-center gap-8 lg:flex-row lg:items-start">
-        {/* 話す欄に幅を残すため、横に並べるときはモデルを小さくする */}
-        <div className="w-full max-w-[min(17rem,32svh)] lg:w-80 lg:max-w-none lg:shrink-0">
+        {/* 横並びでは、話す欄をスクロールしても表情が見える位置に残す */}
+        <div className="w-full max-w-[min(21rem,34svh)] lg:sticky lg:top-16 lg:w-96 lg:max-w-[54svh] lg:shrink-0">
           <UtopiaLive2DStage
             handleRef={handleRef}
-            voiceLevelRef={mouthLevelRef}
+            voiceLevelRef={voice.levelRef}
+            speechLevelRef={speechLevelRef}
+            expression={selected?.modelExpression ?? null}
             followCursorRef={followCursorRef}
             reactionExpression="shy"
           />
         </div>
 
-        <div className="w-full max-w-md min-w-0 space-y-8 lg:max-w-none lg:flex-1">
-          <section className="space-y-3">
-            <h2 className="site-heading">話す</h2>
-            <CompanionTalkPanel
-              speechLevelRef={speechLevelRef}
-              onReply={({ expression }) => {
-                selectExpression(expression);
-                handleRef.current?.playMotion("Nod");
-              }}
-            />
-          </section>
-
+        <div className="w-full max-w-md min-w-0 space-y-6 lg:max-w-none lg:flex-1">
           <section className="space-y-3">
             <h2 className="site-heading">表情</h2>
             <div className="grid grid-cols-3 gap-2">
               {utopiaExpressions.map(({ id, label }) => (
                 <Button
                   key={id}
+                  className="min-h-10 px-2"
                   variant={expression === id ? "default" : "outline"}
                   aria-pressed={expression === id}
-                  onClick={() => selectExpression(id)}
+                  onClick={() => setExpression(id)}
                 >
                   {label}
                 </Button>
               ))}
             </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="site-heading">話す</h2>
+            <CompanionTalkPanel
+              speechLevelRef={speechLevelRef}
+              onReply={({ expression }) => {
+                setExpression(expression);
+                handleRef.current?.playMotion("Nod");
+              }}
+            />
           </section>
 
           <section className="space-y-3">
@@ -105,7 +88,7 @@ export function UtopiaLive2DView() {
               onClick={() => setFollowsCursor((prev) => !prev)}
             >
               {followsCursor ? <EyeIcon /> : <EyeOffIcon />}
-              カーソルを目で追う
+              指やカーソルを目で追う
             </Button>
           </section>
 

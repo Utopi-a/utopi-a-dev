@@ -1,5 +1,5 @@
 /**
- * ページの表情ボタン。設定資料 00 の表情バリエーション 6 種に、モデルの表情（exp3 の Name）を対応させる。
+ * ページの表情ボタン。会話用の表情に加え、手動で選べる表情をモデルの exp3 名に対応させる。
  */
 export const utopiaExpressions = [
   { id: "neutral", label: "通常", modelExpression: null },
@@ -8,4 +8,7 @@ export const utopiaExpressions = [
   { id: "surprised", label: "驚き", modelExpression: "surprised" },
   { id: "shy", label: "照れ", modelExpression: "shy" },
   { id: "pout", label: "むすっ", modelExpression: "pout" },
+  { id: "wink", label: "ウインク", modelExpression: "wink" },
+  { id: "sleepy", label: "眠そう", modelExpression: "sleepy" },
+  { id: "worried", label: "困り顔", modelExpression: "worried" },
 ] as const;

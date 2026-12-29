@@ -2,9 +2,59 @@
 	"Version": 3,
 	"Parameters": [
 		{
-			"Id": "ParamSwingtie",
+			"Id": "ParamSwingcapel",
 			"GroupId": "",
-			"Name": "tie"
+			"Name": "cape_l"
+		},
+		{
+			"Id": "ParamSwingcaper",
+			"GroupId": "",
+			"Name": "cape_r"
+		},
+		{
+			"Id": "ParamSwingbobl_2",
+			"GroupId": "",
+			"Name": "bob_l 2"
+		},
+		{
+			"Id": "ParamSwingbobl_1",
+			"GroupId": "",
+			"Name": "bob_l 1"
+		},
+		{
+			"Id": "ParamSwingbobr_2",
+			"GroupId": "",
+			"Name": "bob_r 2"
+		},
+		{
+			"Id": "ParamSwingbobr_1",
+			"GroupId": "",
+			"Name": "bob_r 1"
+		},
+		{
+			"Id": "ParamSwingribbontail",
+			"GroupId": "",
+			"Name": "ribbon_tail"
+		},
+		{
+			"Id": "ParamSwingtielong_2",
+			"GroupId": "",
+			"Name": "tie_long 2"
+		},
+		{
+			"Id": "ParamSwingtielong_1",
+			"GroupId": "",
+			"Name": "tie_long 1"
+		},
+		{
+			"Id": "ParamSwingtieshort",
+			"GroupId": "",
+			"Name": "tie_short"
+		},
+		{
+			"Id": "ParamSwingtiefront",
+			"GroupId": "",
+			"Name": "tie_front"
 		},
 		{
 			"Id": "ParamSwingsidehairl2_2",
@@ -368,6 +418,10 @@
 		},
 		{
 			"Id": "ArtMeshHeadwear3",
+			"Name": "headwear 4"
+		},
+		{
+			"Id": "ArtMeshHeadwear4",
 			"Name": "headwear 2"
 		},
 		{
@@ -376,6 +430,10 @@
 		},
 		{
 			"Id": "ArtMeshEarwearL",
+			"Name": "earwear 2-l"
+		},
+		{
+			"Id": "ArtMeshEarwearL2",
 			"Name": "earwear-l"
 		},
 		{
@@ -456,11 +514,31 @@
 		},
 		{
 			"Id": "ArtMeshNeckwear",
+			"Name": "neckwear 4"
+		},
+		{
+			"Id": "ArtMeshNeckwear2",
 			"Name": "neckwear"
 		},
 		{
+			"Id": "ArtMeshNeckwear3",
+			"Name": "neckwear 3"
+		},
+		{
+			"Id": "ArtMeshNeckwear4",
+			"Name": "neckwear 2"
+		},
+		{
 			"Id": "ArtMeshTopwear",
+			"Name": "topwear 3"
+		},
+		{
+			"Id": "ArtMeshTopwear2",
 			"Name": "topwear 2"
+		},
+		{
+			"Id": "ArtMeshTopwear3",
+			"Name": "topwear"
 		},
 		{
 			"Id": "ArtMeshHandwearL",
@@ -471,11 +549,11 @@
 			"Name": "handwear-r"
 		},
 		{
-			"Id": "ArtMeshTopwear2",
-			"Name": "topwear"
+			"Id": "ArtMeshBackHair3",
+			"Name": "back hair 4"
 		},
 		{
-			"Id": "ArtMeshBackHair3",
+			"Id": "ArtMeshBackHair4",
 			"Name": "back hair"
 		},
 		{

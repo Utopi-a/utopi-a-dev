@@ -1,0 +1,32 @@
+{
+    "Type": "Live2D Expression",
+    "FadeInTime": 0.4,
+    "FadeOutTime": 0.4,
+    "Parameters": [
+        {
+            "Id": "ParamBrowLAngle",
+            "Value": 1.0,
+            "Blend": "Add"
+        },
+        {
+            "Id": "ParamBrowRAngle",
+            "Value": 1.0,
+            "Blend": "Add"
+        },
+        {
+            "Id": "ParamEyeBallY",
+            "Value": -0.3,
+            "Blend": "Add"
+        },
+        {
+            "Id": "ParamMouthForm",
+            "Value": -0.8,
+            "Blend": "Add"
+        },
+        {
+            "Id": "ParamAngleZ",
+            "Value": 4.0,
+            "Blend": "Add"
+        }
+    ]
+}

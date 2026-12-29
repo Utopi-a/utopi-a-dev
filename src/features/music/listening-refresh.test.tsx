@@ -909,3 +909,14 @@ it("戻ったときに再生中の取得が失敗しても、順位の応答で�
   await pass(0);
   expect(container).toHaveTextContent("");
 });
+
+it("履歴の日付見出しを日ごとに1つ表示し、同じ曲のリピートも日付順に残す", async () => {
+  const first = { ...track, listenedOn: "2026-12-29" };
+  respond = () => summary({ recent: [first, first, { ...nextCovered, listenedOn: "2026-12-28" }] });
+  await renderFresh(<MusicView />);
+  expect(screen.getAllByRole("heading", { name: "2026 / 12 / 29" })).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "2026 / 12 / 28" })).toBeInTheDocument();
+  expect(screen.getAllByRole("listitem").map((row) => row.querySelector("time")?.dateTime)).toEqual(
+    ["2026-12-29", "2026-12-29", "2026-12-28"],
+  );
+});

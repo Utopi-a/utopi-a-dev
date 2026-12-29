@@ -1,5 +1,6 @@
 "use client";
 
+import { SlidersHorizontalIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function YoutubePreferences({ available }: { available: boolean }) {
@@ -25,7 +26,10 @@ export function YoutubePreferences({ available }: { available: boolean }) {
 
   return (
     <details className="music-preferences" id="youtube">
-      <summary>YouTube サムネイルの設定{enabled ? "（オン）" : "（オフ）"}</summary>
+      <summary>
+        <SlidersHorizontalIcon aria-hidden="true" />
+        YouTube サムネイルの設定{enabled ? "（オン）" : "（オフ）"}
+      </summary>
       <p>
         このサイトでは YouTube API Services
         を使い、サイト運営者が聴いた曲の曲名とアーティスト名から動画を探します。検索結果の画像 URL

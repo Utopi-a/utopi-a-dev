@@ -144,3 +144,25 @@ describe("端末から届いたジャケットの読み直し", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it("iTunes の拡大画像だけが失敗したら、元画像を使ってから代替表示に戻る", () => {
+  const artworkUrl = "https://is1-ssl.mzstatic.com/image/thumb/test/100x100bb.jpg";
+  const large = artworkUrl.replace("100x100", "300x300");
+  const { container } = render(<TrackArtwork track={{ ...track, artworkUrl }} />);
+  const image = container.querySelector("img") as HTMLImageElement;
+  expect(image).toHaveAttribute("srcset", `${artworkUrl} 100w, ${large} 300w`);
+  expect(image).toHaveAttribute("sizes", "auto, 10rem");
+  Object.defineProperty(image, "currentSrc", { value: large });
+  fireEvent.error(image);
+  const original = container.querySelector("img") as HTMLImageElement;
+  expect(original).toHaveAttribute("src", artworkUrl);
+  expect(original).not.toHaveAttribute("srcset");
+  fireEvent.error(original);
+  expect(container.querySelector("img")).toBeNull();
+});
+
+it("配信元の違う画像には iTunes のサイズ指定を足さない", () => {
+  const artworkUrl = "https://example.org/image/thumb/test/100x100bb.jpg";
+  const { container } = render(<TrackArtwork track={{ ...track, artworkUrl }} />);
+  expect(container.querySelector("img")).not.toHaveAttribute("srcset");
+});

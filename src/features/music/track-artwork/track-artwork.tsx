@@ -2,6 +2,8 @@ import Image from "next/image";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { Track } from "@/features/music/listening-summary/listening-summary";
 
+const ITUNES_THUMBNAIL =
+  /^https:\/\/is\d+-ssl\.mzstatic\.com\/image\/thumb\/[^\s?#]+\/100x100bb\.jpg$/;
 const NICO_THUMBNAIL_PREFIX = "https://nicovideo.cdn.nimg.jp/thumbnails/";
 const PHONE_ARTWORK_PREFIX = "/api/music/artwork/";
 const PHONE_ARTWORK_RETRY_DELAYS_MS = [2_000, 10_000];
@@ -37,6 +39,11 @@ export function TrackArtwork({ track, isCurrent = false }: { track: Track; isCur
 }
 
 function CoverImage({ src, isCurrent }: { src: string; isCurrent: boolean }) {
+  const [useOriginal, setUseOriginal] = useState(false);
+  const large =
+    !useOriginal && ITUNES_THUMBNAIL.test(src)
+      ? src.replace(/100x100bb\.jpg$/, "300x300bb.jpg")
+      : null;
   const [hasFailed, setHasFailed] = useState(false);
   const [failureCount, setFailureCount] = useState(0);
   // 再生中の曲は次の曲まで URL が変わらないので、一時的な失敗ならここで読み直す
@@ -86,8 +93,17 @@ function CoverImage({ src, isCurrent }: { src: string; isCurrent: boolean }) {
       // 配信元へ Cookie と閲覧中のページを送らない。属性は順に設定されるので src より前に書く
       crossOrigin="anonymous"
       referrerPolicy="no-referrer"
+      sizes={large ? (isCurrent ? "8rem" : "auto, 10rem") : undefined}
+      srcSet={large ? `${src} 100w, ${large} 300w` : undefined}
       src={src}
-      onError={handleError}
+      onError={(event) => {
+        // 拡大版は常に配信されるとは限らない。検索APIが返した元の画像を一度だけ試す。
+        if (large && event.currentTarget.currentSrc === large) {
+          setUseOriginal(true);
+          return;
+        }
+        handleError();
+      }}
     />
   );
 }

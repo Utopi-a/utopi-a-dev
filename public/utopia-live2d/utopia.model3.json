@@ -30,6 +30,18 @@
       {
         "Name": "pout",
         "File": "utopia.pout.exp3.json"
+      },
+      {
+        "Name": "wink",
+        "File": "utopia.wink.exp3.json"
+      },
+      {
+        "Name": "sleepy",
+        "File": "utopia.sleepy.exp3.json"
+      },
+      {
+        "Name": "worried",
+        "File": "utopia.worried.exp3.json"
       }
     ],
     "Motions": {

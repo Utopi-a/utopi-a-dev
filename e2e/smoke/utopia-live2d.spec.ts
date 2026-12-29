@@ -30,3 +30,18 @@ test("Lab の一覧からゆーとぴあちゃんのページへ行き、マイ�
   });
   expect(allowsMicrophone).toBe(true);
 });
+
+test("モデルの読み込みに失敗しても静止画が残り、再読み込みすると動く", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.route("**/utopia.moc3", (route) => route.abort(), { times: 1 });
+  await page.goto("/lab/utopia");
+  await expect(page.getByText(/静止画で表示しています/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('img[src*="poster"]')).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("img", { name: "ゆーとぴあちゃん" })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(errors).toEqual([]);
+});

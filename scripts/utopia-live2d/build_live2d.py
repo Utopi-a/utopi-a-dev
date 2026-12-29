@@ -2,15 +2,17 @@
 
 PSD2Live をヘッドレスの MCP サーバーとして起動しておき（README 参照）、
     python build_live2d.py <PSD の絶対パス> <書き出し先の絶対パス>
-で実行する。自動リギングに加えて、揺れもの・頬染め・設定資料の表情 6 種をここで足す。
+で実行する。自動リギングに加えて、揺れもの・頬染め・通常以外の表情 8 種をここで足す。
 """
 import json
+import shutil
 import sys
 import uuid
 from pathlib import Path
 
 import cv2
 import numpy as np
+from author_motions import main as write_motions
 
 REPO = Path(__file__).resolve().parents[2]
 # PSD2Live に同梱の MCP クライアント（README の手順で clone しておく）
@@ -22,8 +24,8 @@ SWINGS = [
     # アホ毛は右下の端（頭頂の分け目）から生えて左へ弧を描き、先が垂れる。既定ではレイヤーの下端（＝垂れた先）が
     # 固定されて付け根が動いていたので、右の端を固定して先を上下に揺らす
     {"id": "ahoge", "layer": "front hair 4", "preset": "hair", "kind": "vertical", "magnitude": 0.2, "fulcrum": "right"},
-    {"id": "ribbon", "layer": "headwear", "preset": "accessory", "kind": "lateral", "magnitude": 0.3},
-    {"id": "earring", "layer": "earwear-l", "preset": "accessory", "kind": "lateral", "magnitude": 0.45},
+    {"id": "ribbon", "layer": "headwear", "preset": "accessory", "kind": "lateral", "magnitude": 0.13},
+    {"id": "earring", "layer": "earwear 2-l", "preset": "accessory", "kind": "lateral", "magnitude": 0.41},
     # 前髪・横髪は毛束ごとに付け根（上端）を固定して揺らす。揺れは 2 段（付け根側と毛先側）に分け、
     # 束が一枚板のように回らず途中でしなるようにする（split_hair.py で分けた束）。細い束・短い束は小さく、
     # 外側の長い束は大きく。右へ払う前髪の短い束（F5）は左の付け根を固定して先を上下に揺らす
@@ -35,17 +37,23 @@ SWINGS = [
     {"id": "side_hair_r", "layer": "front hair 2", "preset": "hair", "kind": "lateral", "magnitude": 0.16, "segments": 2},
     {"id": "side_hair_l1", "layer": "back hair 2", "preset": "hair", "kind": "lateral", "magnitude": 0.1, "segments": 2},
     {"id": "side_hair_l2", "layer": "back hair 3", "preset": "hair", "kind": "lateral", "magnitude": 0.16, "segments": 2},
-    # 胸のタイは結び目（レイヤーの上端）から全体がしなるように揺らす。服の自動設定（clothing）は根元を硬くして
-    # 先だけが揺れ、付け根から動いて見えなかった
-    {"id": "tie", "layer": "neckwear", "preset": "accessory", "kind": "lateral", "magnitude": 0.12, "softness": 0.1},
+    # 結び目と耳の金具は固定する。布の長さと厚みが違うので振れ幅を変える。
+    {"id": "tie_front", "layer": "neckwear 4", "preset": "accessory", "kind": "lateral", "magnitude": 0.075},
+    {"id": "tie_short", "layer": "neckwear 2", "preset": "accessory", "kind": "lateral", "magnitude": 0.11, "softness": 0.14},
+    {"id": "tie_long", "layer": "neckwear 3", "preset": "accessory", "kind": "lateral", "magnitude": 0.17, "softness": 0.28, "segments": 2},
+    {"id": "ribbon_tail", "layer": "headwear 4", "preset": "accessory", "kind": "lateral", "magnitude": 0.24},
+    {"id": "bob_r", "layer": "back hair", "preset": "hair", "kind": "lateral", "magnitude": 0.075, "segments": 2},
+    {"id": "bob_l", "layer": "back hair 4", "preset": "hair", "kind": "lateral", "magnitude": 0.09, "segments": 2},
+    {"id": "cape_r", "layer": "topwear 2", "preset": "cloth", "kind": "lateral", "magnitude": 0.045},
+    {"id": "cape_l", "layer": "topwear 3", "preset": "cloth", "kind": "lateral", "magnitude": 0.045},
 ]
 
-# 設定資料 00 の表情バリエーション。ID はページの表情ボタン（utopia-expressions.ts）と揃える
+# 設定資料の表情にウインク・眠気・困り顔を追加。ID はページの表情ボタン（utopia-expressions.ts）と揃える
 EXPRESSIONS = {
     "smile": [("ParamMouthForm", "ADD", 1.0), ("ParamEyeLSmile", "ADD", 1.0), ("ParamEyeRSmile", "ADD", 1.0),
               ("ParamBrowLY", "ADD", 0.2), ("ParamBrowRY", "ADD", 0.2), ("ParamCheek", "ADD", 0.2)],
     "grin": [("ParamEyeLOpen", "MULTIPLY", 0.0), ("ParamEyeROpen", "MULTIPLY", 0.0), ("ParamEyeLSmile", "ADD", 1.0),
-             ("ParamEyeRSmile", "ADD", 1.0), ("ParamMouthForm", "ADD", 1.0), ("ParamMouthOpenY", "ADD", 1.0),
+             ("ParamEyeRSmile", "ADD", 1.0), ("ParamMouthForm", "ADD", 1.0), ("ParamMouthOpenY", "ADD", 0.62),
              ("ParamBrowLY", "ADD", 0.35), ("ParamBrowRY", "ADD", 0.35), ("ParamCheek", "ADD", 0.35)],
     "surprised": [("ParamEyeLOpen", "OVERWRITE", 1.0), ("ParamEyeROpen", "OVERWRITE", 1.0), ("ParamEyeLWide", "OVERWRITE", 1.0),
                   ("ParamEyeRWide", "OVERWRITE", 1.0), ("ParamBrowLY", "ADD", 1.0), ("ParamBrowRY", "ADD", 1.0),
@@ -56,6 +64,13 @@ EXPRESSIONS = {
     "pout": [("ParamBrowLY", "ADD", -0.6), ("ParamBrowRY", "ADD", -0.6), ("ParamBrowLAngle", "ADD", -1.0),
              ("ParamBrowRAngle", "ADD", -1.0), ("ParamEyeLOpen", "MULTIPLY", 0.8), ("ParamEyeROpen", "MULTIPLY", 0.8),
              ("ParamMouthForm", "ADD", -1.0)],
+    "wink": [("ParamEyeLOpen", "MULTIPLY", 0), ("ParamEyeLSmile", "ADD", 1),
+             ("ParamBrowLY", "ADD", 0.35), ("ParamMouthForm", "ADD", 0.95), ("ParamCheek", "ADD", 0.25),
+             ("ParamAngleZ", "ADD", -5)],
+    "sleepy": [("ParamEyeLOpen", "MULTIPLY", 0.38), ("ParamEyeROpen", "MULTIPLY", 0.38),
+               ("ParamBrowLY", "ADD", -0.45), ("ParamBrowRY", "ADD", -0.45), ("ParamAngleY", "ADD", -4)],
+    "worried": [("ParamBrowLAngle", "ADD", 1), ("ParamBrowRAngle", "ADD", 1),
+                ("ParamEyeBallY", "ADD", -0.3), ("ParamMouthForm", "ADD", -0.8), ("ParamAngleZ", "ADD", 4)],
 }
 
 
@@ -299,6 +314,12 @@ def rig_closed_mouth(client: Client):
          "channels": {"opacity": 1 if (o == 0 and y == 0) else 0}}
         for o in (0, 1) for y in (0, 0.15)
     ])
+    # 丸い口を出す間は声が入っても「あ」の口を重ねない。唇が離れたらすぐ口内を見せる。
+    edit(client, "keyform_apply", changes=[
+        {"op": "set", "target": f"mesh:{meshes['mouth open']}", "key": {"ParamMouthO": o, "ParamMouthOpenY": y},
+         "channels": {"opacity": 1 if o == 0 and y > 0 else 0}}
+        for o in (0, 1) for y in (0, 0.15, 1)
+    ])
     print("closed mouth form")
 
 
@@ -314,46 +335,39 @@ def rig_brow_angle(client: Client):
         heights = (-1, 0, 1)
         edit(client, "author_axis", summary=f"{side_name}眉の角度",
              parameter={"id": parameter, "name": f"{side_name}眉 角度", "min": -1, "max": 1, "default": 0},
-             shapes=[{"target": mesh, "value": -1, "key": {height_parameter: h}, "operations": [{"type": "translate", "delta": [0, 0]}]}
-                     for h in heights])
+             shapes=[{"target": mesh, "value": direction, "key": {height_parameter: h}, "operations": [{"type": "translate", "delta": [0, 0]}]}
+                     for h in heights for direction in (-1, 1)])
         # 画面上で右眉は右側、左眉は左側が眉頭。眉頭側の半分を下げ、眉尻側を少し上げる（範囲は 0〜1 の正規化座標）
         inner, outer = ([0.55, -0.2, 1.2, 1.2], [-0.2, -0.2, 0.35, 1.2]) if side == "R" else ([-0.2, -0.2, 0.45, 1.2], [0.65, -0.2, 1.2, 1.2])
         edit(client, "rig_deform", changes=[
-            {"target": mesh, "key": {parameter: -1, height_parameter: h}, "operations": [
-                {"type": "translate", "delta": [0, 0.45], "selection": {"rect": inner, "feather": 0.35}},
-                {"type": "translate", "delta": [0, -0.12], "selection": {"rect": outer, "feather": 0.35}},
-            ]} for h in heights])
+            {"target": mesh, "key": {parameter: direction, height_parameter: h}, "operations": [
+                {"type": "translate", "delta": [0, -0.42 * direction], "selection": {"rect": inner, "feather": 0.35}},
+                {"type": "translate", "delta": [0, 0.12 * direction], "selection": {"rect": outer, "feather": 0.35}},
+            ]} for h in heights for direction in (-1, 1)])
     print("brow angle")
 
 
 def main(psd: str, output: str):
+    Path(output).mkdir(parents=True, exist_ok=True)
+    poster = Path(psd).with_name("poster.png")
+    if poster.parent.resolve() != Path(output).resolve():
+        shutil.copyfile(poster, Path(output) / "poster.png")
     with Client(timeout=900) as client:
         edit(client, "project_import_psd", path=psd, discard_unsaved=True)
         # 開いた口の口角も、笑ったのが分かるよう少し強く上げる（mouthSmile の既定 10.5。上げすぎると上唇が波打つ）
         # 体を回したとき、胴が平たい板を横にずらしたように見えないよう、胴の厚み（既定 70）を増やし、
         # 見る距離（既定 3）を近づけて手前の肩を大きく、奥の肩を小さく見せる
         # 眉は前髪越しに見えるので、表情で上下したのが分かるよう動く量を大きくする（既定 12）
-        edit(client, "settings_update", changes={"atlasSize": 2048, "rigTuning": {"browLift": 30, "mouthSmile": 13, "torsoDepth": 90, "turnCameraDistance": 2.2}})
+        edit(client, "settings_update", changes={"atlasSize": 2048, "mouthOutlineEnabled": False, "rigTuning": {"browLift": 30, "mouthSmile": 13, "torsoDepth": 90, "turnCameraDistance": 2.2}})
 
         # 照れの頬染めは ParamCheek で出し入れする
         edit(client, "parameter_create", parameter_id="ParamCheek", name="照れ", min=0, max=1, default=0)
         layers = layer_ids(client)
         edit(client, "layer_set_variant", layer_id=layers["腮红"], variant="toggle", parameter="ParamCheek")
-        # レイヤーの分類や差分の変更は、リグを生成し直したときに反映される
-        edit(client, "rig_generate")
-
-        # 読み込み中に出す静止画。口の差し替え設定の前に描く（設定後は描画機能が口のレイヤーを見つけられない）。既定のポーズを書き出す（物理演算の揺れは含まない）
-        _, images = client.call("view_render_model", {
-            "viewport": {"mode": "canvas_rect", "left": 0, "top": 0, "width": 2048, "height": 3072},
-            "background": "transparent", "target_long_edge": 1350,
-        })
-        (Path(output) / "poster.png").write_bytes(images[0])
-
-        # 開いた口は差し替えで出す。自動生成の唇の輪郭は閉じたとき閉じ口の線と二重に見えるため
-        edit(client, "layer_set_variant", layer_id=layers["mouth open"], variant="toggle", parameter="ParamMouthOpenY")
-        # 驚きの「お」の口は ParamMouthO で出す
+        # 驚きの丸い口だけを切り替え、通常の口内には開閉の変形を残す。
         edit(client, "parameter_create", parameter_id="ParamMouthO", name="驚きの口", min=0, max=1, default=0)
         edit(client, "layer_set_variant", layer_id=layers["face 2"], variant="toggle", parameter="ParamMouthO")
+        # レイヤーの分類や差分の変更は、リグを生成し直したときに反映される
         edit(client, "rig_generate")
 
         for preset in ["front_hair", "back_hair"]:
@@ -384,7 +398,7 @@ def main(psd: str, output: str):
         rig_closed_mouth(client)
         rig_brow_angle(client)
 
-        # 自動生成の標準表情（笑顔・悲しみなど）は消し、設定資料の 6 種に置き換える
+        # 自動生成の標準表情（笑顔・悲しみなど）は消し、このキャラクター用の表情に置き換える
         existing, _ = client.call("expression_list", {})
         for item in existing.get("expressions", []):
             if item["id"] not in EXPRESSIONS:
@@ -398,6 +412,7 @@ def main(psd: str, output: str):
 
         result = edit(client, "project_export_model", output_directory=output)
         print(json.dumps(result, ensure_ascii=False)[:600])
+        write_motions(output)
         edit(client, "project_save_as", path=str(Path(output) / "utopia.psd2live"))
 
 

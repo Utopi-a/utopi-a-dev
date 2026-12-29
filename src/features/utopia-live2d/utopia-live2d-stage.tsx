@@ -2,35 +2,50 @@
 
 import Image from "next/image";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import type { CubismInternalModel } from "untitled-pixi-live2d-engine/cubism";
 import { loadCubismCore } from "@/features/utopia-live2d/load-cubism-core";
+import {
+  createUtopiaMotionController,
+  getGazeDirection,
+  isPointOnMesh,
+} from "@/features/utopia-live2d/utopia-motion-controller";
 
 const MODEL_URL = "/utopia-live2d/utopia.model3.json";
-/** 頭を撫でたと見なす範囲（モデルの高さに対する上からの割合） */
-const HEAD_PAT_RATIO = 0.3;
 const REACTION_MILLISECONDS = 2200;
-/**
- * カーソルを追うときの動き。エンジン任せ（autoFocus）だと首が ±30 度・体まで向いて大げさなので、
- * 目線を主にして首は少しだけ向ける。値はパラメータに足す量（目は -1〜1、角度は度）
- */
-const GAZE = { eye: 0.8, angleX: 8, angleY: 6, smoothing: 0.08 } as const;
+// 句読点で音声が途切れても、相手からカーソルへ視線が跳ねないようにする。
+const SPEECH_GAZE_HOLD_SECONDS = 0.5;
+/** 触れるのをやめたあと、正面へ戻るまで見続ける秒数 */
+const TOUCH_GAZE_HOLD_SECONDS = 0.8;
+/** 視線の向きがおよそ 0.7 になる距離（モデルの表示幅に対する割合） */
+const GAZE_REACH_RATIO = 0.75;
+
+const FACE_DRAWABLE = "ArtMeshFace2";
+/** 頭として反応する描画パーツ。肩や、髪の外側の何もない所は含めない */
+const HEAD_DRAWABLE = /^ArtMesh(Face|FrontHair|BackHair|Headwear|Ears)/;
+/** 顔のメッシュの上端から見た、眉と目の高さ（顔の高さに対する割合）。眉より上は頭をなでたと見なす */
+const FACE_RATIO = { brow: 0.3, eye: 0.55 } as const;
 
 type StageStatus = "loading" | "ready" | "unsupported";
 
 /** 表示中のモデルへの操作。表情の切り替えなどはページ側から呼ぶ */
 export type Live2DStageHandle = {
   setExpression: (name: string | null) => void;
-  /** うなずく（Nod）・首を振る（Shake）など、モデルのモーションを 1 回再生する */
+  /** うなずく（Nod）・すり寄る（Shake）など、モデルのモーションを 1 回再生する */
   playMotion: (group: "Nod" | "Shake") => void;
 };
 
 export function UtopiaLive2DStage({
   handleRef,
   voiceLevelRef,
+  speechLevelRef,
+  expression = null,
   followCursorRef,
   reactionExpression,
 }: {
   handleRef: RefObject<Live2DStageHandle | null>;
   voiceLevelRef: RefObject<number>;
+  speechLevelRef?: RefObject<number>;
+  expression?: string | null;
   /** true の間だけカーソルを目で追う。毎フレーム読むので ref で渡す */
   followCursorRef: RefObject<boolean>;
   /** 頭を撫でたときに一時的に出す表情 */
@@ -41,25 +56,41 @@ export function UtopiaLive2DStage({
   const reactionRef = useRef(reactionExpression);
   reactionRef.current = reactionExpression;
 
+  // 読み込み中に選んだ表情も、モデルを表示した時点で反映する。
+  useEffect(() => {
+    if (status === "ready") handleRef.current?.setExpression(expression);
+  }, [expression, handleRef, status]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) {
       return;
     }
     let disposed = false;
-    let cleanup = () => {};
+    let settled = false;
+    const disposers: (() => void)[] = [];
+    function dispose() {
+      while (disposers.length > 0) {
+        disposers.pop()?.();
+      }
+    }
+    // 破棄したあとに表情やモーションの読み込みが終わると、エンジンが消えた一覧を触って失敗する
+    function ignoreAfterDispose(promise: Promise<unknown>) {
+      promise.catch((error: unknown) => {
+        if (!disposed) {
+          console.warn("Live2D の動作を読み込めませんでした", error);
+        }
+      });
+    }
 
     async function start(target: HTMLDivElement) {
       const probe = document.createElement("canvas").getContext("webgl2");
       if (!probe) {
-        setStatus("unsupported");
-        return;
+        throw new Error("WebGL2 を使えません");
       }
       await loadCubismCore();
-      const [{ Application, extensions }, { Live2DModel, Live2DPlugin }] = await Promise.all([
-        import("pixi.js"),
-        import("untitled-pixi-live2d-engine/cubism"),
-      ]);
+      const [{ Application, extensions, Point }, { Live2DFactory, Live2DModel, Live2DPlugin }] =
+        await Promise.all([import("pixi.js"), import("untitled-pixi-live2d-engine/cubism")]);
       if (disposed) {
         return;
       }
@@ -73,9 +104,28 @@ export function UtopiaLive2DStage({
         resizeTo: target,
         preference: "webgl",
       });
-      const model = await Live2DModel.from(MODEL_URL, { autoFocus: false, autoHitTest: false });
+      disposers.push(() => app.destroy(true, { children: true }));
       if (disposed) {
-        app.destroy(true, { children: true });
+        return;
+      }
+      // Live2DModel.from は失敗するとモデルを返さず、途中まで作った中身を破棄できないので分けて呼ぶ。
+      // autoUpdate は読み込み後に有効にする（読み込み中の経過時間が最初の 1 フレームに積まれないように）
+      const model = new Live2DModel<CubismInternalModel>({
+        autoUpdate: false,
+        autoFocus: false,
+        autoHitTest: false,
+      });
+      disposers.push(() => {
+        // エンジンの destroy は internalModel がある前提なので、読み込み前に失敗したときは呼べない
+        if (model.internalModel) {
+          model.destroy({ children: true });
+        } else {
+          model.automator.destroy();
+        }
+      });
+      // 待機モーションで個別に付けた首と胴の動きに、エンジンの周期運動を重ねない。
+      await Live2DFactory.setupLive2DModel(model, MODEL_URL, { breathDepth: 0 });
+      if (disposed) {
         return;
       }
       target.append(app.canvas);
@@ -96,69 +146,128 @@ export function UtopiaLive2DStage({
       layout();
       app.renderer.on("resize", layout);
 
-      // マイクの音量で口を開ける。モーションが書き込んだ値より大きいときだけ上書きする
-      const coreModel = model.internalModel.coreModel as unknown as {
-        getParameterCount(): number;
-        getParameterId(index: number): { getString(): { s: string } };
-        getParameterValueByIndex(index: number): number;
-        setParameterValueByIndex(index: number, value: number): void;
+      const { internalModel } = model;
+      const { coreModel } = internalModel;
+      const headDrawables = internalModel
+        .getDrawableIDs()
+        .flatMap((id, index) => (HEAD_DRAWABLE.test(id) ? [index] : []));
+      // 動いている顔を基準にすると視線と首の動きが互いに影響して揺れるので、読み込み直後の姿勢で測る
+      const faceIndex = internalModel.getDrawableIndex(FACE_DRAWABLE);
+      const restFace = internalModel.getDrawableBounds(faceIndex);
+      const restEyes = {
+        x: restFace.x + restFace.width / 2,
+        y: restFace.y + restFace.height * FACE_RATIO.eye,
       };
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const motion = createUtopiaMotionController();
+
+      function lookAtPointer(event: PointerEvent) {
+        if (!event.isPrimary) {
+          return;
+        }
+        const bounds = app.canvas.getBoundingClientRect();
+        const eyes = model.toGlobal(internalModel.localTransform.apply(restEyes));
+        const pixelRatio = bounds.width / app.screen.width;
+        motion.lookAt(
+          getGazeDirection({
+            origin: {
+              x: bounds.left + eyes.x * pixelRatio,
+              y: bounds.top + eyes.y * pixelRatio,
+            },
+            point: { x: event.clientX, y: event.clientY },
+            reach: bounds.width * GAZE_REACH_RATIO,
+          }),
+        );
+      }
+      function handlePointerEnd(event: PointerEvent) {
+        if (event.isPrimary && event.pointerType === "touch") {
+          motion.releaseGaze({ holdSeconds: TOUCH_GAZE_HOLD_SECONDS });
+        }
+      }
+      function handlePointerLeave(event: PointerEvent) {
+        // 指を離したときも leave が起きる。余韻は handlePointerEnd に任せる
+        if (event.pointerType !== "touch") {
+          motion.releaseGaze({ holdSeconds: 0 });
+        }
+      }
+      function handleBlur() {
+        motion.releaseGaze({ holdSeconds: 0 });
+      }
+      window.addEventListener("pointerdown", lookAtPointer);
+      window.addEventListener("pointermove", lookAtPointer);
+      window.addEventListener("pointerup", handlePointerEnd);
+      window.addEventListener("pointercancel", handlePointerEnd);
+      window.addEventListener("blur", handleBlur);
+      document.documentElement.addEventListener("pointerleave", handlePointerLeave);
+      disposers.push(() => {
+        window.removeEventListener("pointerdown", lookAtPointer);
+        window.removeEventListener("pointermove", lookAtPointer);
+        window.removeEventListener("pointerup", handlePointerEnd);
+        window.removeEventListener("pointercancel", handlePointerEnd);
+        window.removeEventListener("blur", handleBlur);
+        document.documentElement.removeEventListener("pointerleave", handlePointerLeave);
+      });
+
       const parameterIndex = new Map<string, number>();
       for (let index = 0; index < coreModel.getParameterCount(); index++) {
         parameterIndex.set(coreModel.getParameterId(index).getString().s, index);
       }
-      const mouthIndex = parameterIndex.get("ParamMouthOpenY") ?? -1;
-      function addToParameter({ id, value }: { id: string; value: number }) {
-        const index = parameterIndex.get(id);
-        if (index !== undefined) {
-          coreModel.setParameterValueByIndex(
-            index,
-            coreModel.getParameterValueByIndex(index) + value,
-          );
-        }
-      }
+      const mouthIndex = parameterIndex.get("ParamMouthOpenY");
+      let mouthOpen = 0;
+      let speechGazeUntil = 0;
+      let previousElapsed = model.elapsedTime;
+      const motionValues = new Map<number, number>();
 
-      // カーソルの位置（モデルの中心から見た向き、-1〜1）。追わないときは正面へゆっくり戻す
-      const gazeTarget = { x: 0, y: 0 };
-      const gaze = { x: 0, y: 0 };
-      function handlePointerMove(event: PointerEvent) {
-        const bounds = app.canvas.getBoundingClientRect();
-        const centerX = bounds.left + bounds.width / 2;
-        const centerY = bounds.top + bounds.height * 0.3;
-        gazeTarget.x = Math.max(-1, Math.min(1, (event.clientX - centerX) / bounds.width));
-        gazeTarget.y = Math.max(-1, Math.min(1, (centerY - event.clientY) / bounds.height));
-      }
-      window.addEventListener("pointermove", handlePointerMove);
-
-      model.internalModel.on("beforeModelUpdate", () => {
-        const level = voiceLevelRef.current;
-        if (mouthIndex >= 0 && level > 0) {
-          const current = coreModel.getParameterValueByIndex(mouthIndex);
-          coreModel.setParameterValueByIndex(mouthIndex, Math.max(current, level));
+      // 視線は物理演算の前に足し、首の動きで髪も揺れるようにする。ここで足した値はエンジンが次のフレームへ
+      // 引き継ぐので、モーションを進める前に元の値へ戻し、積み重なりとモーションの切り替えへの混入を防ぐ
+      internalModel.on("beforeMotionUpdate", () => {
+        for (const [index, value] of motionValues) {
+          coreModel.setParameterValueByIndex(index, value);
         }
-        const follow = followCursorRef.current;
-        gaze.x += ((follow ? gazeTarget.x : 0) - gaze.x) * GAZE.smoothing;
-        gaze.y += ((follow ? gazeTarget.y : 0) - gaze.y) * GAZE.smoothing;
-        addToParameter({ id: "ParamEyeBallX", value: gaze.x * GAZE.eye });
-        addToParameter({ id: "ParamEyeBallY", value: gaze.y * GAZE.eye });
-        addToParameter({ id: "ParamAngleX", value: gaze.x * GAZE.angleX });
-        addToParameter({ id: "ParamAngleY", value: gaze.y * GAZE.angleY });
+        motionValues.clear();
       });
+      internalModel.on("afterMotionUpdate", () => {
+        // 読み上げ中はカーソルから相手へ視線を戻す。口はマイクと読み上げの大きい方に合わせる。
+        const speech = speechLevelRef?.current ?? 0;
+        if (speech > 0) {
+          speechGazeUntil = model.elapsedTime + SPEECH_GAZE_HOLD_SECONDS * 1000;
+        }
+        const pose = motion.advance({
+          seconds: (model.elapsedTime - previousElapsed) / 1000,
+          followsGaze: followCursorRef.current && model.elapsedTime >= speechGazeUntil,
+          voiceLevel: Math.max(voiceLevelRef.current, speech),
+          reducedMotion: reducedMotion.matches,
+        });
+        previousElapsed = model.elapsedTime;
+        mouthOpen = pose.mouthOpen;
+        for (const [id, offset] of Object.entries(pose.offsets)) {
+          const index = parameterIndex.get(id);
+          if (index !== undefined) {
+            const value = coreModel.getParameterValueByIndex(index);
+            motionValues.set(index, value);
+            coreModel.setParameterValueByIndex(index, value + offset);
+          }
+        }
+      });
+      // 口は表情を反映したあとの値と比べ、声のほうが大きいときだけ開く。表情が開けた口は閉じない
+      internalModel.on("beforeModelUpdate", () => {
+        if (mouthIndex !== undefined) {
+          const current = coreModel.getParameterValueByIndex(mouthIndex);
+          coreModel.setParameterValueByIndex(mouthIndex, Math.max(current, mouthOpen));
+        }
+      });
+      model.automator.autoUpdate = true;
 
       let currentExpression: string | null = null;
       let reactionTimer = 0;
+      disposers.push(() => window.clearTimeout(reactionTimer));
       function applyExpression(name: string | null) {
         if (name) {
-          void model.expression(name);
+          ignoreAfterDispose(model.expression(name));
           return;
         }
-        const manager = model.internalModel.motionManager.expressionManager as
-          | (NonNullable<typeof model.internalModel.motionManager.expressionManager> & {
-              currentExpression: unknown;
-              defaultExpression: unknown;
-              reserveExpressionIndex: number;
-            })
-          | undefined;
+        const manager = internalModel.motionManager.expressionManager;
         if (!manager) {
           return;
         }
@@ -168,23 +277,54 @@ export function UtopiaLive2DStage({
         manager.reserveExpressionIndex = -1;
         manager.resetExpression();
       }
-      handleRef.current = {
+      function playMotion(group: "Nod" | "Shake") {
+        // 首を大きく振るので、動きを減らす設定では表情の変化だけにする
+        if (!reducedMotion.matches) {
+          ignoreAfterDispose(model.motion(group));
+        }
+      }
+      const handle: Live2DStageHandle = {
         setExpression(name) {
           currentExpression = name;
           window.clearTimeout(reactionTimer);
           applyExpression(name);
         },
-        playMotion(group) {
-          void model.motion(group);
-        },
+        playMotion,
       };
+      handleRef.current = handle;
+      disposers.push(() => {
+        if (handleRef.current === handle) {
+          handleRef.current = null;
+        }
+      });
 
-      function handleTap(event: PointerEvent) {
+      function findTouchedPart(event: PointerEvent): "head" | "face" | null {
         const bounds = app.canvas.getBoundingClientRect();
-        const modelTop = model.y - model.height / 2;
-        const y = ((event.clientY - bounds.top) * app.screen.height) / bounds.height;
-        const isHead = y < modelTop + model.height * HEAD_PAT_RATIO;
-        if (isHead) {
+        const point = model.toModelPosition(
+          new Point(
+            ((event.clientX - bounds.left) * app.screen.width) / bounds.width,
+            ((event.clientY - bounds.top) * app.screen.height) / bounds.height,
+          ),
+        );
+        const isTouched = (index: number) =>
+          coreModel.getDrawableOpacity(index) > 0 &&
+          isPointOnMesh({
+            point,
+            vertices: internalModel.getDrawableVertices(index),
+            indices: coreModel.getDrawableVertexIndices(index),
+          });
+        const face = internalModel.getDrawableBounds(faceIndex);
+        if (point.y >= face.y + face.height * FACE_RATIO.brow && isTouched(faceIndex)) {
+          return "face";
+        }
+        return headDrawables.some(isTouched) ? "head" : null;
+      }
+      function handleTap(event: PointerEvent) {
+        const part = event.isPrimary ? findTouchedPart(event) : null;
+        if (!part) {
+          return;
+        }
+        if (part === "head") {
           applyExpression(reactionRef.current);
           window.clearTimeout(reactionTimer);
           reactionTimer = window.setTimeout(
@@ -192,26 +332,34 @@ export function UtopiaLive2DStage({
             REACTION_MILLISECONDS,
           );
         }
-        void model.motion(isHead ? "Shake" : "Nod");
+        playMotion(part === "head" ? "Shake" : "Nod");
       }
       app.canvas.addEventListener("pointerdown", handleTap);
+      disposers.push(() => app.canvas.removeEventListener("pointerdown", handleTap));
       setStatus("ready");
-
-      cleanup = () => {
-        window.clearTimeout(reactionTimer);
-        app.canvas.removeEventListener("pointerdown", handleTap);
-        window.removeEventListener("pointermove", handlePointerMove);
-        handleRef.current = null;
-        app.destroy(true, { children: true });
-      };
     }
 
-    start(container).catch(() => setStatus("unsupported"));
+    start(container)
+      .catch(() => {
+        dispose();
+        if (!disposed) {
+          setStatus("unsupported");
+        }
+      })
+      .finally(() => {
+        settled = true;
+        if (disposed) {
+          dispose();
+        }
+      });
     return () => {
       disposed = true;
-      cleanup();
+      // 読み込みの途中で破棄すると、後から届いた中身が残る。読み込みが終わった時点でまとめて破棄する
+      if (settled) {
+        dispose();
+      }
     };
-  }, [handleRef, voiceLevelRef, followCursorRef]);
+  }, [handleRef, voiceLevelRef, speechLevelRef, followCursorRef]);
 
   return (
     // 絵は胸の下で切れているので、下端を地の色へ溶かす
@@ -222,13 +370,13 @@ export function UtopiaLive2DStage({
           alt=""
           fill
           priority
-          sizes="(min-width: 640px) 28rem, 100vw"
+          sizes="(min-width: 1024px) 24rem, 100vw"
           className="pointer-events-none select-none object-contain"
         />
       ) : null}
       <div ref={containerRef} className="absolute inset-0" />
       {status === "unsupported" ? (
-        <p className="absolute inset-x-0 bottom-0 text-center text-sm text-muted-foreground">
+        <p className="absolute inset-x-0 bottom-[15%] bg-background/90 p-2 text-center text-sm text-muted-foreground">
           このブラウザでは動かせないため、静止画で表示しています
         </p>
       ) : null}

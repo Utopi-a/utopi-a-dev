@@ -1,10 +1,14 @@
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { musicArtwork, musicTrackLocalization } from "@/db/schema/music";
-import { lookupTrackMetadata, type TrackLocalization } from "@/features/music/artwork-lookup";
+import {
+  lookupDeezer,
+  lookupTrackMetadata,
+  type TrackLocalization,
+} from "@/features/music/artwork-lookup";
 import { isMusicPublic } from "@/features/music/is-music-public";
 import { createArtworkUrlFinder } from "@/features/music/track-artwork";
-import { buildListenKeys, cleanTrackTitle } from "@/features/music/track-identity";
+import { buildListenKeys, cleanArtistName, cleanTrackTitle } from "@/features/music/track-identity";
 
 const MAX_LOOKUPS = 3;
 const MINUTE_MS = 60 * 1000;
@@ -63,13 +67,13 @@ async function claimLookup({ trackKey }: { trackKey: string }) {
   return claimed[0]?.expiresAt;
 }
 
-function lookUpMetadata({ title, artist, durationMs }: ArtworkTrack) {
-  return lookupTrackMetadata({ title: cleanTrackTitle({ title, artist }), artist, durationMs });
-}
-
 async function lookUpTrack(track: ArtworkTrack) {
   try {
-    const { url, localization } = await lookUpMetadata(track);
+    const { url, localization } = await lookupTrackMetadata({
+      title: cleanTrackTitle(track),
+      artist: track.artist,
+      durationMs: track.durationMs,
+    });
     return url
       ? { outcome: "found" as const, url, localization, keepMs: FOUND_MS }
       : { outcome: "missed" as const, url: null, localization, keepMs: MISS_RETRY_MS };
@@ -176,7 +180,11 @@ export async function backfillTrackLocalization({ tracks }: { tracks: ArtworkTra
 
   for (const [trackKey, track] of candidates) {
     try {
-      const { localization } = await lookUpMetadata(track);
+      const { localization } = await lookupDeezer({
+        title: cleanTrackTitle(track),
+        artist: cleanArtistName(track.artist),
+        durationMs: track.durationMs,
+      });
       if (!localization) {
         counts.missed += 1;
         continue;

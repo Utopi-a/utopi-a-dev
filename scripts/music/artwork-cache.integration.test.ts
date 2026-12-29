@@ -676,21 +676,24 @@ it("一括照合は途中の曲に失敗しても残りへ進み、結果ごと�
   });
   expect(await readLocalizations()).toEqual([localizedRow("夜の歌")]);
   expect([...(await sql`select * from music_artwork`)]).toEqual([]);
+  expect(
+    fetchStub.mock.calls.every(([url]) => new URL(String(url)).hostname === "api.deezer.com"),
+  ).toBe(true);
   expect(JSON.stringify(log.mock.calls)).not.toContain("壊れた歌");
 });
 
-it.each(["MUSIC_PUBLIC", "MUSIC_ARTWORK_LOOKUP"])(
-  "%s が無効なら、一括照合でも曲名を送らない",
-  async (name) => {
-    vi.stubEnv(name, "false");
-    searchDeezer.mockImplementation(deezerLocalized);
-    expect(await backfillTrackLocalization({ tracks: [timedTrack("夜の歌")] })).toEqual({
-      localized: 0,
-      missed: 0,
-      failed: 0,
-      skipped: 0,
-    });
-    expect(fetchStub).not.toHaveBeenCalled();
-    expect(await readLocalizations()).toEqual([]);
-  },
-);
+it.each([
+  "MUSIC_PUBLIC",
+  "MUSIC_ARTWORK_LOOKUP",
+])("%s が無効なら、一括照合でも曲名を送らない", async (name) => {
+  vi.stubEnv(name, "false");
+  searchDeezer.mockImplementation(deezerLocalized);
+  expect(await backfillTrackLocalization({ tracks: [timedTrack("夜の歌")] })).toEqual({
+    localized: 0,
+    missed: 0,
+    failed: 0,
+    skipped: 0,
+  });
+  expect(fetchStub).not.toHaveBeenCalled();
+  expect(await readLocalizations()).toEqual([]);
+});

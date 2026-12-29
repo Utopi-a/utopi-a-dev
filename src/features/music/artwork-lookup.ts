@@ -307,7 +307,7 @@ async function localizeArtist({
   return found && others.length === 0 ? readLocalization({ track, found }) : undefined;
 }
 
-async function lookupDeezer(
+export async function lookupDeezer(
   track: ArtworkInput,
 ): Promise<{ url: string | null; localization?: TrackLocalization }> {
   const query = `${track.title} ${track.artist}`;

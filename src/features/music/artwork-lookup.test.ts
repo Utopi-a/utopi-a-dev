@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type ArtworkInput, lookupTrackMetadata } from "@/features/music/artwork-lookup";
+import { lookupItunesArtwork } from "@/features/music/itunes-artwork";
+
+vi.mock("@/features/music/itunes-artwork", () => ({ lookupItunesArtwork: vi.fn() }));
 
 async function lookupArtwork(input: ArtworkInput) {
   return (await lookupTrackMetadata(input)).url;
@@ -73,15 +76,19 @@ const YOUTUBE = "www.googleapis.com/youtube/v3/search?Paper Comet Test Singer";
 
 // MusicBrainz への送信間隔はテストをまたいで数えるので、時計を巻き戻さず待ち時間だけを飛ばす
 beforeAll(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
   vi.setTimerTickMode("nextTimerAsync");
 });
 afterAll(() => {
   vi.useRealTimers();
 });
 beforeEach(() => {
+  // YouTube の送信停止は 1 時間続くので、前のテストの分を終わらせる
+  vi.advanceTimersByTime(60 * 60 * 1_000);
   requests.length = 0;
+  vi.mocked(lookupItunesArtwork).mockReset().mockResolvedValue(null);
   vi.stubEnv("YOUTUBE_API_KEY", "");
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "");
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -656,4 +663,179 @@ test("日本語名のためだけのアーティスト検索が失敗しても�
     [FREDERIC]: new TypeError("network down"),
   });
   expect(await lookupTrackMetadata(nonsense)).toEqual({ url: null });
+});
+
+const COVER_TITLE = "仮装狂騒曲 / covered by しぐれうい&花譜&星街すいせい";
+const UI = "しぐれうい";
+const UI_CHANNEL = "しぐれうい / Ui Shigure";
+const FOUND_VIDEO = "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg";
+
+function lookupOnYoutube({
+  title = "仮装狂騒曲",
+  artist = UI,
+  videos,
+}: {
+  title?: string;
+  artist?: string;
+  videos: ReturnType<typeof video>[];
+}) {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({
+    [`api.deezer.com/search?${title} ${artist}`]: songs(),
+    [`snapshot.search.nicovideo.jp/api/v2/snapshot/video/contents/search?${title}`]: { data: [] },
+    [`www.googleapis.com/youtube/v3/search?${title} ${artist}`]: { items: videos },
+  });
+  return lookupArtwork({ title, artist, durationMs: 200_400 });
+}
+
+test.each([
+  ["仮装狂騒曲", UI, COVER_TITLE, UI],
+  ["仮装狂騒曲", UI, COVER_TITLE, UI_CHANNEL],
+  ["仮装狂騒曲", UI_CHANNEL, COVER_TITLE, UI],
+  ["仮装狂騒曲", "Ui Shigure", COVER_TITLE, UI_CHANNEL],
+  [COVER_TITLE, UI, COVER_TITLE, UI_CHANNEL],
+  [COVER_TITLE, UI, "【MV】仮装狂騒曲（Covered by 花譜 × 星街すいせい × しぐれうい）", UI],
+  ["仮装狂騒曲", UI, "【歌ってみた】仮装狂騒曲／しぐれうい", UI_CHANNEL],
+  ["仮装狂騒曲", UI, "仮装狂騒曲 / しぐれうい【cover】", UI],
+  ["仮装狂騒曲 (cover)", UI, COVER_TITLE, UI],
+  ["仮装狂騒曲", UI, "【公式MV】仮装狂騒曲 / しぐれうい / Ui Shigure", UI_CHANNEL],
+  ["仮装狂騒曲", UI, "[Official] 仮装狂騒曲", UI],
+  ["Paper Comet", "A & B", "Paper Comet covered by A & B", "A & B"],
+])("%s（%s）に、本人の動画 %s（%s）の画像を使う", async (title, artist, found, author) => {
+  expect(await lookupOnYoutube({ title, artist, videos: [video({ title: found, author })] })).toBe(
+    FOUND_VIDEO,
+  );
+});
+
+test.each([
+  ["原曲の投稿者", "仮装狂騒曲", "仮装狂騒曲", "原曲の歌手"],
+  ["別人のカバー", "仮装狂騒曲", "仮装狂騒曲 / covered by 別の歌手", "別の歌手"],
+  ["別人による転載", "仮装狂騒曲", COVER_TITLE, "別の歌手"],
+  ["歌唱者に本人がいない動画", "仮装狂騒曲", "仮装狂騒曲 / covered by 花譜&星街すいせい", UI],
+  ["本人の名前を含むだけの歌唱者", "仮装狂騒曲", "仮装狂騒曲 / covered by しぐれういろう", UI],
+  ["別の曲", "仮装狂騒曲", "狂騒曲 / covered by しぐれうい", UI],
+  ["原曲者の併記", "仮装狂騒曲", "仮装狂騒曲 / 原曲の歌手 covered by しぐれうい", UI],
+  ["ライブ版", "仮装狂騒曲", "仮装狂騒曲 (Live) / covered by しぐれうい", UI],
+  ["末尾がライブ版", "仮装狂騒曲", "仮装狂騒曲 / covered by しぐれうい&花譜 (Live)", UI],
+  ["末尾が短縮版", "仮装狂騒曲", "仮装狂騒曲 / covered by しぐれうい&花譜 short ver.", UI],
+  ["予告", "仮装狂騒曲", "仮装狂騒曲 / covered by しぐれうい&花譜 #shorts", UI],
+  ["歌唱者の違うカバー", COVER_TITLE, "仮装狂騒曲 / covered by しぐれうい", UI],
+  ["歌唱者の分からないカバー", COVER_TITLE, "仮装狂騒曲 (cover)", UI],
+  ["カバーでない本人の動画", "仮装狂騒曲 (cover)", "【公式】仮装狂騒曲", UI],
+  ["ファンのチャンネル", "仮装狂騒曲", COVER_TITLE, "しぐれうい / Fan Channel"],
+  ["切り抜きのチャンネル", "仮装狂騒曲", COVER_TITLE, "しぐれうい / Ui Shigure 切り抜き"],
+  ["日本語どうしの連名", "仮装狂騒曲", COVER_TITLE, "しぐれうい / 花譜"],
+])("%sは使わない", async (_name, title, found, author) => {
+  expect(await lookupOnYoutube({ title, videos: [video({ title: found, author })] })).toBeNull();
+});
+
+test("英字の併記だけが違う名義は、同じ人とみなさない", async () => {
+  expect(
+    await lookupOnYoutube({
+      artist: UI_CHANNEL,
+      videos: [video({ title: "仮装狂騒曲", author: "しぐれうい / Someone Else" })],
+    }),
+  ).toBeNull();
+});
+
+test("本人のカバー動画が 2 本あれば選ばない", async () => {
+  expect(
+    await lookupOnYoutube({
+      videos: [
+        video({ title: COVER_TITLE, author: UI }),
+        video({ id: "bbbbbbbbbbb", title: "仮装狂騒曲 / covered by しぐれうい", author: UI }),
+      ],
+    }),
+  ).toBeNull();
+});
+
+test("曲名と名義がそのまま一致する動画は、カバーの動画が並んでも使う", async () => {
+  expect(
+    await lookupOnYoutube({
+      videos: [
+        video({ id: "bbbbbbbbbbb", title: COVER_TITLE, author: UI }),
+        video({ title: "仮装狂騒曲", author: UI }),
+      ],
+    }),
+  ).toBe(FOUND_VIDEO);
+});
+
+test.each([
+  403, 429,
+])("YouTube が %i を返したら 1 時間は送らず、その後に再開する", async (status) => {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({ [COMBINED]: songs(), [YOUTUBE]: new Response("test-key", { status }) });
+  await expect(lookupArtwork(track)).rejects.toThrow("YouTube search failed");
+
+  respondWith({ [COMBINED]: songs(), [YOUTUBE]: { items: [video()] } });
+  vi.advanceTimersByTime(59 * 60 * 1_000);
+  await expect(lookupArtwork(track)).rejects.toThrow("YouTube search failed");
+  expect(sentTo("www.googleapis.com")).toHaveLength(1);
+
+  vi.advanceTimersByTime(60 * 1_000);
+  expect(await lookupArtwork(track)).toBe(FOUND_VIDEO);
+});
+
+test("YouTube の一時的な障害では、次の曲の送信を止めない", async () => {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({ [COMBINED]: songs(), [YOUTUBE]: new Response("busy", { status: 503 }) });
+  await expect(lookupArtwork(track)).rejects.toThrow("YouTube search failed");
+  respondWith({ [COMBINED]: songs(), [YOUTUBE]: { items: [video()] } });
+  expect(await lookupArtwork(track)).toBe(FOUND_VIDEO);
+});
+
+const itunes = {
+  url: "https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg",
+  itunesUrl: "https://music.apple.com/jp/album/example/1?i=2",
+};
+
+test("どこにも無ければ最後に iTunes を調べ、日本語名と一緒に返す", async () => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  vi.mocked(lookupItunesArtwork).mockImplementation(async () => {
+    expect(requests.at(-1)?.url.host).toBe("musicbrainz.org");
+    return itunes;
+  });
+  respondWith({ [COMBINED]: songs(song({ image: null })), [DETAIL]: japanese });
+  expect(await lookupTrackMetadata({ ...track, artist: "Test Singer - Topic" })).toEqual({
+    ...itunes,
+    localization: {
+      title: "紙の彗星",
+      artist: "試験歌手",
+      deezerTrackId: 1,
+      deezerArtistId: 10,
+    },
+  });
+  expect(lookupItunesArtwork).toHaveBeenCalledExactlyOnceWith(track);
+});
+
+test("ほかで見つかった曲は iTunes に送らない", async () => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  respondWith({ [COMBINED]: songs(song()), [DETAIL]: song() });
+  expect(await lookupTrackMetadata(track)).toEqual({ url: cover("a") });
+  expect(lookupItunesArtwork).not.toHaveBeenCalled();
+});
+
+test.each([
+  "",
+  "false",
+  "1",
+])("MUSIC_ITUNES_LOOKUP が「%s」なら iTunes に送らない", async (value) => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", value);
+  respondWith({ [COMBINED]: songs() });
+  expect(await lookupTrackMetadata(track)).toEqual({ url: null });
+  expect(lookupItunesArtwork).not.toHaveBeenCalled();
+});
+
+test("ほかの検索先が障害でも、iTunes で見つかれば返す", async () => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  vi.mocked(lookupItunesArtwork).mockResolvedValue(itunes);
+  respondWith({ [COMBINED]: new TypeError("network down") });
+  expect(await lookupTrackMetadata(track)).toEqual(itunes);
+});
+
+test("iTunes の障害は「画像なし」にせず例外にする", async () => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  vi.mocked(lookupItunesArtwork).mockRejectedValue(new Error("iTunes search failed"));
+  respondWith({ [COMBINED]: songs() });
+  await expect(lookupTrackMetadata(track)).rejects.toThrow("iTunes search failed");
 });

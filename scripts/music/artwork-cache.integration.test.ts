@@ -511,3 +511,29 @@ it("保存する行は曲のハッシュと画像と期限だけにする", asyn
     },
   ]);
 });
+
+it("Topic の有無をまたいで同じ画像を使い、元の表記を残して再生回数をまとめる", async () => {
+  const first = listen({ at: "2026-12-28T01:00:00Z", title: "】夜の歌／Example" });
+  first.track_metadata.artist_name = "Example  - Topic";
+  const current = listen();
+  current.track_metadata.artist_name = "Example - Topic";
+  expect(await submit({ type: "single", payload: [first] })).toBe(200);
+  await runScheduled();
+  expect(searchDeezer.mock.calls).toEqual([["夜の歌 Example"]]);
+  expect(await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] })).toBe(
+    200,
+  );
+  expect(await submit({ type: "playing_now", payload: [current] })).toBe(200);
+  await runScheduled();
+  expect(searchDeezer).toHaveBeenCalledTimes(1);
+  const body = await readMusic();
+  const shown = { title: "夜の歌", artist: "Example", artworkUrl: COVER_URL };
+  expect(body.nowPlaying).toMatchObject(shown);
+  expect(body.recent).toHaveLength(2);
+  for (const row of body.recent) expect(row).toMatchObject(shown);
+  expect(body.topTracks).toEqual([{ ...shown, count: 2 }]);
+  expect(body.topWorks).toEqual([{ ...shown, count: 2, recordingCount: 1 }]);
+  expect(body.topArtists).toEqual([{ artist: "Example", count: 2 }]);
+  const [raw] = await sql`select title, artist from music_listen order by listened_at limit 1`;
+  expect(raw).toEqual({ title: "】夜の歌／Example", artist: "Example  - Topic" });
+});

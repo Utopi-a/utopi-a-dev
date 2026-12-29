@@ -1,6 +1,5 @@
-import { normalizeName } from "@/features/music/track-identity";
+import { cleanArtistName, normalizeName } from "@/features/music/track-identity";
 
-const TOPIC_SUFFIX = /\s+- Topic$/;
 const TRAILING_LIST = /^([^()（）]+)[(（]([^()（）]+)[)）]$/;
 // 「・」や「/」は 1 人の名前の中にも現れるので、区切りとみなさない
 const LIST_DELIMITER = /[,，、]/;
@@ -22,7 +21,7 @@ function isMemberList(list: string) {
  * 括弧の中が本当にメンバーかは文字列だけで確かめられないので、一覧を外した名前は再生時間が分かる曲にだけ使う。
  */
 export function artworkArtistName(artist: string): string {
-  const name = artist.trim().replace(TOPIC_SUFFIX, "");
+  const name = cleanArtistName(artist.trim());
   const [, group, list] = TRAILING_LIST.exec(name) ?? [];
   return group && list && isMemberList(list) ? group.trim() : name;
 }

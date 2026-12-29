@@ -399,3 +399,27 @@ test("再生時間が分からなければ、メンバー一覧を外した名�
   });
   expect(await lookupArtwork({ ...withMembers, durationMs: null })).toBeNull();
 });
+
+test("曲名の末尾に客演名が補われた唯一の同名義・同尺の候補はジャケットに使う", async () => {
+  respondWith({ [COMBINED]: songs(song({ title: "Paper Comet (feat. Guest)" })) });
+  expect(await lookupArtwork(track)).toBe(cover("a"));
+});
+
+test.each([
+  ["別人", song({ title: "Paper Comet (feat. Guest)", artist: "Other" })],
+  ["別の曲", song({ title: "Comet (feat. Guest)" })],
+  ["別の尺", song({ title: "Paper Comet (feat. Guest)", duration: 202 })],
+  ["ライブ盤", song({ title: "Paper Comet (feat. Guest)", album: "Live in Tokyo" })],
+  ["別版", song({ title: "Paper Comet (feat. Guest)", version: "Radio Edit" })],
+])("客演名が付いた候補でも%sは除外する", async (_, candidate) => {
+  respondWith({ [COMBINED]: songs(candidate) });
+  expect(await lookupArtwork(track)).toBeNull();
+});
+
+test("客演名の違う候補が複数ある場合や長さ不明の場合は選ばない", async () => {
+  const candidate = song({ title: "Paper Comet (feat. Guest)" });
+  respondWith({ [COMBINED]: songs(candidate, song({ title: "Paper Comet (feat. Another)" })) });
+  expect(await lookupArtwork(track)).toBeNull();
+  respondWith({ [COMBINED]: songs(candidate) });
+  expect(await lookupArtwork({ ...track, durationMs: null })).toBeNull();
+});

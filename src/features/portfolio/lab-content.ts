@@ -6,23 +6,20 @@ export type LabEntry = {
   href?: string;
 };
 
-export const authStudioEntry: LabEntry = {
-  id: "auth-studio",
-  title: "認証 Studio",
-  description: "ログインすると、ダッシュボードとアカウント設定を開けます。",
-  status: "active",
-};
-
 export const labEntries: LabEntry[] = [
   {
     id: "utopia-live2d",
     title: "ゆーとぴあちゃん",
-    description:
-      "Live2D モデルにした看板キャラクター。視線・まばたき・髪の揺れ・表情、マイクでの口パク。",
+    description: "Live2Dの看板キャラクターとおしゃべり。",
     status: "active",
     href: "/lab/utopia",
   },
-  authStudioEntry,
+  {
+    id: "auth-studio",
+    title: "Studio",
+    description: "ダッシュボードとアカウント設定。ログインが必要です。",
+    status: "active",
+  },
   {
     id: "ammo-ledger",
     title: "実包管理帳簿",
@@ -33,20 +30,20 @@ export const labEntries: LabEntry[] = [
   {
     id: "local-llm",
     title: "ローカル LLM チャット",
-    description: "WebGPU + Transformers.js で複数モデルをブラウザ内推論。ログイン不要。",
+    description: "ブラウザ上で動作。ログイン不要。",
     status: "active",
     href: "/lab/local-llm",
   },
   {
     id: "blog-engine",
     title: "ブログ基盤",
-    description: "記事の下書き・公開の管理。",
+    description: "記事の下書きと公開。",
     status: "planned",
   },
   {
     id: "billing",
     title: "課金まわり",
-    description: "Stripe 連携など、認証済みエリア向けの機能検証。",
+    description: "ログイン後のページとStripeの連携。",
     status: "planned",
   },
 ];

@@ -308,12 +308,7 @@ export function ChatComposer({
         {typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
           ? "⌘"
           : "Ctrl"}
-        +Enter で送信 · Enter で改行
-        {supportsImages && supportsAudio
-          ? " · 画像と音声を添付できます"
-          : supportsImages
-            ? " · 画像を添付できます"
-            : ""}
+        +Enter で送信
       </p>
     </div>
   );

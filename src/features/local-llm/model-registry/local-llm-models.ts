@@ -49,7 +49,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "lfm3-1.7b",
     label: "LFM3-1.7B",
-    description: "日本語にも対応した 1.7B の多言語チャットモデル。",
+    description: "日本語を含む多言語に対応。",
     huggingFaceModelId: "onnx-community/LFM3-1.7B-ONNX",
     huggingFaceUrl: "https://huggingface.co/onnx-community/LFM3-1.7B-ONNX",
     kind: "causal-lm",
@@ -70,7 +70,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "lfm2.5-1.2b-jp",
     label: "LFM2.5-1.2B-JP",
-    description: "日本語特化の 1.2B チャットモデル。",
+    description: "日本語に特化。",
     huggingFaceModelId: "LiquidAI/LFM2.5-1.2B-JP-ONNX",
     huggingFaceUrl: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-ONNX",
     kind: "causal-lm",
@@ -91,7 +91,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "lfm2.5-1.2b-instruct",
     label: "LFM2.5-1.2B-Instruct",
-    description: "多言語向けの 1.2B 指示追従モデル。",
+    description: "複数の言語での指示に対応。",
     huggingFaceModelId: "LiquidAI/LFM2.5-1.2B-Instruct-ONNX",
     huggingFaceUrl: "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-ONNX",
     kind: "causal-lm",
@@ -112,7 +112,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "qwen2.5-0.5b-instruct",
     label: "Qwen2.5-0.5B-Instruct",
-    description: "軽量な 0.5B モデル。ダウンロードが小さめ。",
+    description: "容量を抑えた軽量モデル。",
     huggingFaceModelId: "onnx-community/Qwen2.5-0.5B-Instruct",
     huggingFaceUrl: "https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct",
     kind: "causal-lm",
@@ -133,7 +133,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "lfm3-vl-2b",
     label: "LFM3-VL-2B",
-    description: "LFM3 ベースの画像理解つき 2B チャットモデル。",
+    description: "画像の説明や文字の読み取りに対応。",
     huggingFaceModelId: "onnx-community/LFM3-VL-2B-ONNX",
     huggingFaceUrl: "https://huggingface.co/onnx-community/LFM3-VL-2B-ONNX",
     kind: "lfm3-vl",
@@ -158,8 +158,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "lfm3-omni-2b",
     label: "LFM3-Omni-2B",
-    description:
-      "画像と音声も扱える 2B モデル。声で質問したり、音声を文字起こししたりできる。CPU で動き、3 GB 前後のメモリを使う。",
+    description: "画像や音声での質問、文字起こしに対応。CPUで動作し、約 3 GB のメモリを使います。",
     huggingFaceModelId: "LiquidAI/LFM3-Omni-2B",
     huggingFaceUrl: "https://huggingface.co/LiquidAI/LFM3-Omni-2B",
     kind: "fusor-lfm3-omni",
@@ -179,7 +178,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "moondream2",
     label: "Moondream2",
-    description: "画像 + テキストの VLM。軽量なビジョン質問応答向け。",
+    description: "画像についての質問に答える軽量モデル。",
     huggingFaceModelId: "Xenova/moondream2",
     huggingFaceUrl: "https://huggingface.co/Xenova/moondream2",
     kind: "moondream",
@@ -204,7 +203,7 @@ export const LOCAL_LLM_MODELS: readonly LocalLlmModelDefinition[] = [
   {
     id: "qwen3-vl-2b",
     label: "Qwen3-VL-2B-Instruct",
-    description: "画像理解つきの 2B チャットモデル。やや重い。",
+    description: "画像についての質問に対応。処理はやや重めです。",
     huggingFaceModelId: "onnx-community/Qwen3-VL-2B-Instruct-ONNX",
     huggingFaceUrl: "https://huggingface.co/onnx-community/Qwen3-VL-2B-Instruct-ONNX",
     kind: "qwen3-vl",

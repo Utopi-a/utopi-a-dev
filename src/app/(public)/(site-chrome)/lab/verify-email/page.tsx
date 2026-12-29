@@ -32,10 +32,10 @@ export default async function VerifyEmailPage({ searchParams }: VerifyEmailPageP
             {errorMessage
               ? errorMessage
               : isVerified
-                ? "メールアドレスの確認が完了しました。Lab の Studio を利用できます。"
+                ? "メールアドレスを確認しました。"
                 : isPendingSignup
-                  ? "確認メールを送信しました。メール内のリンクを開いてください。届かない場合は再送できます。"
-                  : "メール内のリンクを開くと確認が完了します。"}
+                  ? "確認メールを送りました。メール内のリンクを開いてください。"
+                  : "確認メールのリンクを開いてください。"}
           </p>
         </div>
         {!isVerified && emailConfigured ? (

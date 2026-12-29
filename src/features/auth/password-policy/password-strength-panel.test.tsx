@@ -8,15 +8,23 @@ describe("PasswordStrengthPanel", () => {
     expect(screen.getByText(/8文字以上/)).toBeInTheDocument();
   });
 
-  it("入力中は堅牢度と要件リストを表示", () => {
+  it("入力中は強さと条件を表示し、必須条件を満たしたことを読み上げる", () => {
     render(<PasswordStrengthPanel password="Abcd1234" idPrefix="test" />);
-    expect(screen.getByText("堅牢度")).toBeInTheDocument();
+    expect(screen.getByText("パスワードの強さ")).toBeInTheDocument();
     expect(screen.getByText("英小文字（a–z）を含む")).toBeInTheDocument();
-    expect(screen.getByText(/登録に必要な要件は満たしています/)).toBeInTheDocument();
+    expect(screen.getByText("12文字以上（任意）")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("必須条件を満たしています。");
+    expect(screen.getAllByText("達成")).toHaveLength(4);
+    expect(screen.getAllByText("未達成")).toHaveLength(2);
   });
 
   it("弱いパスワードは必須未達の案内", () => {
     render(<PasswordStrengthPanel password="abc" idPrefix="test" />);
-    expect(screen.getByText(/必須の要件をすべて満たす/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("満たしていない必須条件があります。");
+  });
+
+  it("任意の条件も満たすと読み上げが変わる", () => {
+    render(<PasswordStrengthPanel password={"Aa1!".repeat(3)} idPrefix="test" />);
+    expect(screen.getByRole("status")).toHaveTextContent("すべての条件を満たしています。");
   });
 });

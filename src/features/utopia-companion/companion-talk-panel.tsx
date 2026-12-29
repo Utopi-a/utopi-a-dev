@@ -292,7 +292,7 @@ export function CompanionTalkPanel({
             <Loader2Icon className="size-4 animate-spin" />
             {brain.state.total > 0 && brain.state.loaded < brain.state.total ? (
               <span className="tabular-nums">
-                頭を読み込み中 {megabytes({ bytes: brain.state.loaded })} /{" "}
+                読み込み中 {megabytes({ bytes: brain.state.loaded })} /{" "}
                 {megabytes({ bytes: brain.state.total })} MB
               </span>
             ) : (
@@ -308,7 +308,8 @@ export function CompanionTalkPanel({
           <p className="text-sm text-destructive">{brain.state.message}</p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            初回 {COMPANION_MODEL.estimatedDownload}。会話と記憶はこの端末の中だけで扱います。
+            初回ダウンロード {COMPANION_MODEL.estimatedDownload}
+            。会話と記憶は端末内に保存します。
           </p>
         )}
       </div>
@@ -385,7 +386,8 @@ export function CompanionTalkPanel({
               void talk({ text: draft });
             }
           }}
-          placeholder="ゆーとぴあちゃんに話しかける…"
+          aria-label="ゆーとぴあちゃんに話しかける"
+          placeholder="話しかける…"
           rows={2}
           className="min-h-0 resize-none"
         />

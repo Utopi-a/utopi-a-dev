@@ -41,9 +41,9 @@ export function ForgotPasswordForm({ usesResend }: ForgotPasswordFormProps) {
     return (
       <div className="space-y-4 text-sm text-muted-foreground">
         <p>
-          登録済みのメールアドレスであれば、リセット手順を送信しました。
+          登録済みのアドレスであれば、再設定リンクを送信しました。
           {usesResend
-            ? " 受信トレイ（迷惑メールも）を確認してください。"
+            ? " 届かない場合は迷惑メールも確認してください。"
             : " 開発環境ではサーバーログにリンクが出ます。"}
         </p>
       </div>
@@ -53,7 +53,7 @@ export function ForgotPasswordForm({ usesResend }: ForgotPasswordFormProps) {
   return (
     <form className="space-y-4" onSubmit={handleSubmit}>
       <div className="space-y-2">
-        <Label htmlFor="forgot-email">メールアドレス</Label>
+        <Label htmlFor="forgot-email">登録したメールアドレス</Label>
         <Input
           id="forgot-email"
           type="email"
@@ -65,7 +65,7 @@ export function ForgotPasswordForm({ usesResend }: ForgotPasswordFormProps) {
       </div>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
       <Button type="submit" className="w-full" disabled={isPending}>
-        {isPending ? "送信中…" : "再設定用のリンクを送信"}
+        {isPending ? "送信中…" : "再設定リンクを送信"}
       </Button>
     </form>
   );

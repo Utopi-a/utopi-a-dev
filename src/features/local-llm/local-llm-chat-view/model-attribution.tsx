@@ -7,7 +7,7 @@ type ModelAttributionProps = {
 export function ModelAttribution({ model }: ModelAttributionProps) {
   return (
     <p className="text-xs leading-relaxed text-muted-foreground">
-      モデル:{" "}
+      <span className="sr-only">モデル </span>
       <a
         href={model.huggingFaceUrl}
         target="_blank"
@@ -17,7 +17,7 @@ export function ModelAttribution({ model }: ModelAttributionProps) {
         {model.label}
       </a>
       {" · "}
-      ライセンス:{" "}
+      <span className="sr-only">ライセンス </span>
       <a
         href={model.license.url}
         target="_blank"
@@ -27,29 +27,28 @@ export function ModelAttribution({ model }: ModelAttributionProps) {
         {model.license.name}
       </a>
       （{model.license.holder}）{" · "}
-      ウェイトは{" "}
       <a
         href="https://huggingface.co"
         target="_blank"
         rel="noopener noreferrer"
-        className="underline underline-offset-2 hover:text-foreground"
+        className="whitespace-nowrap underline underline-offset-2 hover:text-foreground"
       >
         Hugging Face
       </a>{" "}
-      から取得し、推論は端末内で実行します。
+      から取得
       {model.kind === "fusor-lfm3-omni" ? (
         <>
           {" "}
-          ウェイトは{" "}
+          ／{" "}
           <a
             href="https://huggingface.co/fusorlabs/lfm3-omni-2b-web"
             target="_blank"
             rel="noopener noreferrer"
             className="underline underline-offset-2 hover:text-foreground"
           >
-            fusorlabs が 7bit に変換したもの
+            fusorlabs の 7bit 変換版
           </a>
-          で、推論ランタイムは{" "}
+          {" · "}
           <a
             href="https://github.com/fusor-rs/fusor-ai"
             target="_blank"
@@ -72,7 +71,7 @@ export function ModelAttribution({ model }: ModelAttributionProps) {
           >
             同梱ライブラリのライセンス
           </a>
-          ）をソースからビルドして使っています。
+          ）
         </>
       ) : null}
     </p>

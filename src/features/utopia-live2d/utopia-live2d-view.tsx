@@ -13,10 +13,10 @@ import {
 } from "@/features/utopia-live2d/utopia-live2d-stage";
 
 const voiceLabel = {
-  off: "マイクの声に合わせて口を動かす",
-  starting: "マイクを準備中",
-  on: "マイクを止める",
-  denied: "マイクを使えません",
+  off: "マイクで口パク",
+  starting: "口パク用のマイクを準備中",
+  on: "口パク用のマイクを止める",
+  denied: "口パク用のマイクを再試行",
 } as const;
 
 export function UtopiaLive2DView() {
@@ -34,7 +34,7 @@ export function UtopiaLive2DView() {
       <PageHeader
         parent={{ href: "/lab", label: "Lab" }}
         title="ゆーとぴあちゃん"
-        description="頭をなでると照れて、顔をタップするとうなずきます。"
+        description="頭をなでると照れ、顔をタップするとうなずきます。"
       />
 
       <div className="flex flex-col items-center gap-8 lg:flex-row lg:items-start">
@@ -68,8 +68,7 @@ export function UtopiaLive2DView() {
             </div>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="site-heading">話す</h2>
+          <section aria-label="会話">
             <CompanionTalkPanel
               speechLevelRef={speechLevelRef}
               onReply={({ expression }) => {
@@ -79,8 +78,7 @@ export function UtopiaLive2DView() {
             />
           </section>
 
-          <section className="space-y-3">
-            <h2 className="site-heading">視線</h2>
+          <div className="space-y-3">
             <Button
               variant={followsCursor ? "default" : "outline"}
               className="w-full"
@@ -90,10 +88,6 @@ export function UtopiaLive2DView() {
               {followsCursor ? <EyeIcon /> : <EyeOffIcon />}
               指やカーソルを目で追う
             </Button>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="site-heading">口パク</h2>
             <Button
               variant={voice.state === "on" ? "default" : "outline"}
               className="w-full"
@@ -105,10 +99,10 @@ export function UtopiaLive2DView() {
             </Button>
             {voice.state === "denied" ? (
               <p className="text-sm text-muted-foreground">
-                ブラウザでマイクの使用を許可すると、声に合わせて口が動きます。
+                ブラウザの設定でマイクの使用を許可してください。
               </p>
             ) : null}
-          </section>
+          </div>
         </div>
       </div>
     </div>

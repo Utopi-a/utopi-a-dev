@@ -9,8 +9,7 @@ export const workItems: WorkItem[] = [
   {
     id: "credit-checker-biol",
     title: "生物学類21生向け卒業要件チェッカー",
-    description:
-      "筑波大学生物学類の2021年度入学生向け。TWINSの成績表（CSV）から、取得済みの単位数と卒業に必要な科目を確認できます。",
+    description: "筑波大学のTWINS成績表（CSV）で取得単位と卒業に必要な科目を確認。",
     href: "https://credit-checker-biol.vercel.app/",
   },
   {

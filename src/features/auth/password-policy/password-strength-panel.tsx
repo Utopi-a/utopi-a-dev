@@ -22,18 +22,14 @@ export function PasswordStrengthPanel({ password, idPrefix }: PasswordStrengthPa
   const showDetails = password.length > 0;
 
   if (!showDetails) {
-    return (
-      <p className="text-xs text-muted-foreground">
-        8文字以上で、英大文字・英小文字・数字を含めてください。
-      </p>
-    );
+    return <p className="text-xs text-muted-foreground">英大文字・英小文字・数字を含む8文字以上</p>;
   }
 
   return (
     <div className="space-y-3 rounded-lg border border-border/60 bg-muted/20 px-3 py-3">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-foreground">堅牢度</span>
+          <span className="font-medium text-foreground">パスワードの強さ</span>
           <span className="text-muted-foreground">{evaluation.strengthLabel}</span>
         </div>
         <div className="flex gap-1" aria-hidden>
@@ -75,17 +71,18 @@ export function PasswordStrengthPanel({ password, idPrefix }: PasswordStrengthPa
                 {rule.label}
                 {!rule.required ? "（任意）" : null}
               </span>
+              <span className="sr-only">{rule.passed ? "達成" : "未達成"}</span>
             </li>
           );
         })}
       </ul>
 
-      <p className="text-xs text-muted-foreground">
+      <p className="sr-only" role="status">
         {evaluation.meetsRequiredPolicy
           ? evaluation.meetsRecommendedPolicy
-            ? "推奨要件も満たしています。"
-            : "登録に必要な要件は満たしています。"
-          : "必須の要件をすべて満たすと登録できます。"}
+            ? "すべての条件を満たしています。"
+            : "必須条件を満たしています。"
+          : "満たしていない必須条件があります。"}
       </p>
     </div>
   );

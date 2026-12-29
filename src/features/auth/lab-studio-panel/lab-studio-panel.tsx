@@ -4,7 +4,6 @@ import { isAuthEmailConfigured } from "@/features/auth/auth-email-env";
 import { getSession } from "@/features/auth/get-session/get-session";
 import { ResendVerificationForm } from "@/features/auth/resend-verification-form/resend-verification-form";
 import { SignOutButton } from "@/features/auth/sign-out-button/sign-out-button";
-import { authStudioEntry } from "@/features/portfolio/lab-content";
 import { cn } from "@/lib/cn";
 
 const studioLinks = [
@@ -30,12 +29,7 @@ export async function LabStudioPanel() {
               {session.user.emailVerified ? "（確認済み）" : "（メール未確認）"}
             </p>
             {!session.user.emailVerified && emailConfigured ? (
-              <div className="w-full rounded-lg bg-muted px-4 py-3">
-                <p className="mb-2 text-sm text-muted-foreground">
-                  確認メールのリンクを開くと Studio をフルに使えます。
-                </p>
-                <ResendVerificationForm email={session.user.email} />
-              </div>
+              <ResendVerificationForm email={session.user.email} />
             ) : null}
             <nav className="flex flex-wrap gap-2" aria-label="Studio">
               {studioLinks.map((item) => (
@@ -51,18 +45,15 @@ export async function LabStudioPanel() {
             <SignOutButton variant="ghost" className="-ml-2.5 w-fit text-muted-foreground" />
           </div>
         ) : (
-          <>
-            <p className="site-lead">{authStudioEntry.description}</p>
-            <Link
-              href="/login?next=/lab"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "sm" }),
-                "self-start justify-self-start",
-              )}
-            >
-              ログイン
-            </Link>
-          </>
+          <Link
+            href="/login?next=/lab"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "self-start justify-self-start",
+            )}
+          >
+            管理画面にログイン
+          </Link>
         )}
       </div>
     </section>

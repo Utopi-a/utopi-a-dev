@@ -11,8 +11,7 @@ import {
   useMusicListening,
   usePlaybackPosition,
 } from "@/features/music/listening-summary/use-listening-summary";
-import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
-import { TrackLink } from "@/features/music/track-link/track-link";
+import { TrackLink, useCreditedArtwork } from "@/features/music/track-link/track-link";
 import "@/features/music/music.css";
 
 const songRankings = [
@@ -131,7 +130,7 @@ export function MusicView() {
           ) : (
             <ul className="pf-list music-recent">
               {recent.map((listen, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行の状態は TrackArtwork が曲ごとに作り直す
+                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行の状態は画像やバッジの URL ごとに分かれる
                 <li key={index} className="music-row">
                   <TrackName track={listen} />
                   <time dateTime={listen.listenedOn} className="music-meta">
@@ -200,9 +199,11 @@ function TrackName({
   isCurrent?: boolean;
   children?: ReactNode;
 }) {
+  const { artwork, credit } = useCreditedArtwork({ track, isCurrent });
+
   return (
     <div className="music-track">
-      <TrackArtwork track={track} isCurrent={isCurrent} />
+      {artwork}
       <div className="music-track-text">
         <span>
           <TrackLink track={track}>
@@ -224,6 +225,7 @@ function TrackName({
               : `${track.cover.originalTitle} / ${track.cover.originalArtist}`}
           </span>
         ) : null}
+        {credit}
         {children}
       </div>
     </div>

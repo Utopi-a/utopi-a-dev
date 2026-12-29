@@ -5,6 +5,11 @@ import {
   UtopiaLive2DStage,
 } from "@/features/utopia-live2d/utopia-live2d-stage";
 
+// Vitest は Next.js のビルド時に決まる配信パスを持たない。実際の URL は E2E で検証する。
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_UTOPIA_MODEL_PATH", "/utopia-live2d/test");
+});
+
 /** 画面 100x100。顔は (30,30)〜(70,70)、後ろ髪は (20,10)〜(80,70)、胴は (0,70)〜(100,100) */
 const drawables = [
   { id: "ArtMeshTopwear", left: 0, top: 70, right: 100, bottom: 100 },

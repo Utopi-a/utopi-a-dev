@@ -590,8 +590,9 @@ export async function lookupTrackMetadata(
       itunesUrl = found?.itunesUrl;
       return found?.url;
     },
-    () => lookupYoutubeArtwork(cleaned),
     () => lookupMusicBrainzArtwork(timedTrack),
+    // API から取得した動画は閲覧者が表示を許可するまで使えないため、最後に探す。
+    () => lookupYoutubeArtwork(cleaned),
   ]) {
     try {
       const url = await lookup();

@@ -54,8 +54,17 @@ function respondWith(replies: Record<string, unknown>) {
     const url = new URL(input);
     requests.push({ url, init });
     const query =
-      url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("term");
+      url.searchParams.get("q") ??
+      url.searchParams.get("query") ??
+      url.searchParams.get("term") ??
+      url.searchParams.get("id");
     const reply = replies[`${url.host}${url.pathname}?${query}`];
+    if (
+      reply === undefined &&
+      url.href.startsWith("https://www.googleapis.com/youtube/v3/videos?") &&
+      query === "abcdefghijk"
+    )
+      return Response.json({ items: [{ id: query, contentDetails: { duration: "PT3M20S" } }] });
     if (reply === undefined && url.hostname === "snapshot.search.nicovideo.jp")
       return Response.json({ data: [] });
     if (reply === undefined && `${url.host}${url.pathname}` === MUSICBRAINZ)
@@ -254,9 +263,15 @@ test("どちらにも無ければ、キーをヘッダーで渡して YouTube �
   });
 
   expect(await lookupArtwork(track)).toBe("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg");
-  const request = requests.at(-1);
-  expect(new Headers(request?.init?.headers).get("x-goog-api-key")).toBe("test-key");
-  expect(request?.url.href).not.toContain("test-key");
+  const calls = sentTo("www.googleapis.com");
+  expect(calls.map(({ url }) => url.pathname)).toEqual([
+    "/youtube/v3/search",
+    "/youtube/v3/videos",
+  ]);
+  for (const request of calls) {
+    expect(new Headers(request.init?.headers).get("x-goog-api-key")).toBe("test-key");
+    expect(request.url.href).not.toContain("test-key");
+  }
 });
 
 test("YouTube の題名に含まれる文字参照を戻して比べる", async () => {
@@ -858,4 +873,22 @@ test("iTunes の障害は「画像なし」にせず例外にする", async () =
 test("ラブライブ！というアルバム名をライブ録音と誤認しない", async () => {
   respondWith({ [COMBINED]: songs(song({ album: "ラブライブ！" })), [DETAIL]: song() });
   expect(await lookupArtwork(track)).toBe(cover("a"));
+});
+
+test.each([
+  ["PT3M10S", null],
+  ["PT3M24S", null],
+  ["PT3M23S", FOUND_VIDEO],
+  ["PT0S", null],
+  ["invalid", null],
+])("動画の長さ %s が再生時間の前後3秒以内の場合だけ採用する", async (duration, expected) => {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({
+    [COMBINED]: songs(),
+    [YOUTUBE]: { items: [video()] },
+    "www.googleapis.com/youtube/v3/videos?abcdefghijk": {
+      items: [{ id: "abcdefghijk", contentDetails: { duration } }],
+    },
+  });
+  expect(await lookupArtwork(track)).toBe(expected);
 });

@@ -512,17 +512,16 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
     maxResults: "10",
     q: `${track.title} ${track.artist}`,
   }).toString();
-  const { items } = await fetchJson({
+  const options = {
     provider: "YouTube",
-    url,
     headers: { "x-goog-api-key": apiKey },
-    schema: youtubeVideos,
-    onHttpError: (status) => {
+    onHttpError: (status: number) => {
       if (status === 403 || status === 429) {
         youtubeRefusedUntil = Date.now() + YOUTUBE_REFUSAL_COOLDOWN_MS;
       }
     },
-  });
+  };
+  const { items } = await fetchJson({ ...options, url, schema: youtubeVideos });
   const videos = items.map(({ id, snippet }) => ({
     id: id.videoId,
     title: decodeYoutubeText(snippet.title),
@@ -530,7 +529,34 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
   }));
   const videoIds = new Set(findMatchingVideos({ track, videos }).map(({ id }) => id));
   const [videoId] = videoIds;
-  return videoId && videoIds.size === 1 ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
+  if (!videoId || videoIds.size !== 1) return null;
+  // search.list は尺を返さない。候補が 1 本に決まってから別録音や短縮版を除く。
+  if (track.durationMs !== null) {
+    const details = new URL("https://www.googleapis.com/youtube/v3/videos");
+    details.search = new URLSearchParams({
+      part: "contentDetails",
+      fields: "items(id,contentDetails/duration)",
+      id: videoId,
+    }).toString();
+    const { items } = await fetchJson({
+      ...options,
+      url: details,
+      schema: z.object({
+        items: z.array(
+          z.object({ id: z.string(), contentDetails: z.object({ duration: z.string() }) }),
+        ),
+      }),
+    });
+    const item = items.find((video) => video.id === videoId);
+    const duration = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(
+      item?.contentDetails.duration ?? "",
+    );
+    if (!duration) return null;
+    const [, hours = "0", minutes = "0", seconds = "0"] = duration;
+    const length = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+    if (!length || Math.abs(length * 1000 - track.durationMs) > 3000) return null;
+  }
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
 /**

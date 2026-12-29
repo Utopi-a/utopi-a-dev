@@ -151,14 +151,13 @@ async function isSingleResultMatch({
   // 客演名は録音の識別に残し、検索結果が 1 件で名義と尺が一致した画像に限って補足を許す
   const title = normalizeName(candidate.title);
   const base = title.replace(/ \(feat\. [^()]+\)$/, "");
-  if (base !== title && !isSameName(candidate.title, track.title)) {
-    return (
-      !candidate.title_version?.trim() &&
-      isSameName(base, track.title) &&
-      isSameName(candidate.artist.name, track.artist)
-    );
+  if (base !== title && isSameName(base, track.title)) {
+    return !candidate.title_version?.trim() && isSameName(candidate.artist.name, track.artist);
   }
-  if (!isSameName(candidate.title, track.title) && !isTranslatable(candidate.title, track.title)) {
+  if (
+    !isSameName(candidate.title, track.title) &&
+    !(isTranslatable(candidate.title, track.title) && isTranslatable(base, track.title))
+  ) {
     return false;
   }
   if (isSameName(candidate.artist.name, track.artist)) return true;

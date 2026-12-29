@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { isNavActive } from "@/components/layout/site-header/is-nav-active";
-import { publicNavItems } from "@/features/portfolio/site-config";
+import type { PublicNavItem } from "@/features/portfolio/site-config";
 import { ThemeToggle } from "@/lib/theme/theme-toggle";
 
 type SiteNavDesktopProps = {
+  items: ReadonlyArray<PublicNavItem>;
   pathname: string;
 };
 
-export function SiteNavDesktop({ pathname }: SiteNavDesktopProps) {
+export function SiteNavDesktop({ items, pathname }: SiteNavDesktopProps) {
   return (
     <nav className="hidden items-center gap-2 md:flex" aria-label="メイン">
-      {publicNavItems.map((item) => {
+      {items.map((item) => {
         const active = isNavActive({ pathname, href: item.href });
 
         return (

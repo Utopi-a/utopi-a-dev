@@ -17,7 +17,7 @@ export function HomeView() {
           width={576}
           height={576}
           // 幅を書かないと 1x・2x しか候補が出ないので、表示幅を渡して 3x の画面にも高解像度を選ばせる
-          sizes="(min-width: 64rem) 12rem, 7rem"
+          sizes="(min-width: 64rem) 12rem, (min-width: 32rem) 7rem, 24vw"
           priority
           className="pf-avatar"
         />
@@ -26,8 +26,8 @@ export function HomeView() {
             <NameVariants variants={[siteProfile.name, "ユートピア", "utopi-a"]} />
           </h1>
           <SocialLinks />
-          {isMusicPublic() ? <HomeListening /> : null}
         </div>
+        {isMusicPublic() ? <HomeListening /> : null}
       </section>
 
       <section className="pf-section">

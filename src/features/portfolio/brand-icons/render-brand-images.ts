@@ -13,7 +13,7 @@ const paper = "#FDFCFE";
 const ink = "#1D1C23";
 const hairline = "#E6E4EA";
 // サイトの見出し（src/lib/theme/site-fonts.ts の siteDisplayFont）と同じ書体。書体を替えたらここも替えて描き直す
-const openGraphFont = { family: "Shippori Mincho B1", weight: 600 };
+const openGraphFont = { family: "LINE Seed JP", weight: 700 };
 const openGraphTexts = ["ゆーとぴあ", "utopi-a.dev"];
 // 使う字だけを text= で頼み、和文の unicode-range の片を拾い損ねないようにする
 const openGraphFontCssUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(

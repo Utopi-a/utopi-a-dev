@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,9 +46,6 @@ export function ForgotPasswordForm({ usesResend }: ForgotPasswordFormProps) {
             ? " 受信トレイ（迷惑メールも）を確認してください。"
             : " 開発環境ではサーバーログにリンクが出ます。"}
         </p>
-        <Link href="/login" className="font-medium text-primary hover:underline">
-          ログインに戻る
-        </Link>
       </div>
     );
   }
@@ -69,7 +65,7 @@ export function ForgotPasswordForm({ usesResend }: ForgotPasswordFormProps) {
       </div>
       {errorMessage ? <p className="text-sm text-destructive">{errorMessage}</p> : null}
       <Button type="submit" className="w-full" disabled={isPending}>
-        {isPending ? "送信中…" : "リセットリンクを送信"}
+        {isPending ? "送信中…" : "再設定用のリンクを送信"}
       </Button>
     </form>
   );

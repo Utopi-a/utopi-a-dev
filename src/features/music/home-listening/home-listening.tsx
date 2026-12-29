@@ -8,8 +8,11 @@ import { TrackLink, useCreditedArtwork } from "@/features/music/track-link/track
 import "@/features/music/music.css";
 
 export function HomeListening() {
-  const { nowPlaying, recent } = useHomeListening();
+  const { nowPlaying, recent, hasError, isPrivate } = useHomeListening();
   const track = nowPlaying ?? recent?.[0];
+
+  // 初回の応答を待つ間だけ、曲の表示位置を確保する。
+  if (!track && (hasError || isPrivate || recent !== undefined)) return null;
 
   const label = nowPlaying?.playback ? "再生中" : nowPlaying ? "直近の再生" : "最近聴いた曲";
 

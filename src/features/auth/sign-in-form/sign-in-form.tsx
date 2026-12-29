@@ -88,7 +88,7 @@ export function SignInForm({ callbackURL }: SignInFormProps) {
           <Label htmlFor="sign-in-password">パスワード</Label>
           <Link
             href="/forgot-password"
-            className="text-xs text-muted-foreground hover:text-primary"
+            className="-my-1 inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4"
           >
             パスワードを忘れた
           </Link>

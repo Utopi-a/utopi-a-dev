@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const publicPages = [
   { path: "/", heading: "ゆーとぴあ" },
@@ -16,22 +16,40 @@ for (const { path, heading } of publicPages) {
   });
 }
 
-test("ヘッダーから About へ遷移できる", async ({ page, isMobile }) => {
+async function openSiteNav({ page, isMobile }: { page: Page; isMobile: boolean }) {
+  if (isMobile) await page.getByRole("button", { name: "メニューを開く" }).click();
+
+  return page.getByRole("navigation", { name: isMobile ? "モバイル" : "メイン" });
+}
+
+test("ヘッダーから遷移すると現在地の表示も切り替わる", async ({ page, isMobile }) => {
   await page.goto("/");
+  let nav = await openSiteNav({ page, isMobile });
+  await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
 
-  if (isMobile) {
-    await page.getByRole("button", { name: "メニューを開く" }).click();
-    await page
-      .getByRole("navigation", { name: "モバイル" })
-      .getByRole("link", { name: "About" })
-      .click();
-  } else {
-    await page
-      .getByRole("navigation", { name: "メイン" })
-      .getByRole("link", { name: "About" })
-      .click();
+  for (const { label, path, heading } of [
+    { label: "About", path: "/about", heading: "プロフィール" },
+    { label: "Works", path: "/work", heading: "制作物" },
+    { label: "Gallery", path: "/gallery", heading: "写真" },
+  ]) {
+    await nav.getByRole("link", { name: label }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+
+    nav = await openSiteNav({ page, isMobile });
+    await expect(nav.locator('[aria-current="page"]')).toHaveText([label]);
   }
+});
 
-  await expect(page).toHaveURL("/about");
-  await expect(page.getByRole("heading", { name: "プロフィール", level: 1 })).toBeVisible();
+test("横向きの低い画面でもメニューの末尾まで操作できる", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.goto("/about");
+
+  const nav = await openSiteNav({ page, isMobile: true });
+  const menu = page.getByRole("dialog", { name: "メニュー" });
+  await expect(menu.getByRole("link", { name: "GitHub" })).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByRole("button", { name: "閉じる" })).toBeInViewport({ ratio: 1 });
+
+  await nav.getByRole("link", { name: "Lab" }).click();
+  await expect(page).toHaveURL("/lab");
 });

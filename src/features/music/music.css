@@ -5,6 +5,12 @@
   padding-block: 2rem 6rem;
 }
 
+@media (min-width: 40rem) {
+  .music-page {
+    padding-block-start: 4rem;
+  }
+}
+
 .music-head,
 .music-toolbar {
   display: flex;
@@ -45,6 +51,7 @@
 }
 
 .music-choice {
+  min-inline-size: 1.5rem;
   position: relative;
   min-block-size: 2.75rem;
   border-radius: 0.25rem;
@@ -206,9 +213,9 @@
 }
 
 .music-feature .music-track-title {
-  font-family: var(--site-serif);
+  font-family: var(--site-display);
   font-size: var(--site-step-1);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .music-feature .music-sleeve {
@@ -528,6 +535,7 @@
   position: relative;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: minmax(1.5rem, auto) auto;
+  align-content: center;
   min-block-size: 3.375rem;
   column-gap: 0.875rem;
   padding-inline-start: calc(var(--music-artwork-size) + 0.875rem);
@@ -602,7 +610,6 @@
   .music-home {
     column-gap: 0.75rem;
     padding-inline-start: calc(var(--music-artwork-size) + 0.625rem);
-    min-block-size: 4.625rem;
   }
 
   .music-home-song {

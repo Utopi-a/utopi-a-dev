@@ -1,10 +1,14 @@
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { musicArtwork } from "@/db/schema/music";
-import { lookupArtwork } from "@/features/music/artwork-lookup";
+import { musicArtwork, musicTrackLocalization } from "@/db/schema/music";
+import {
+  lookupDeezer,
+  lookupTrackMetadata,
+  type TrackLocalization,
+} from "@/features/music/artwork-lookup";
 import { isMusicPublic } from "@/features/music/is-music-public";
 import { createArtworkUrlFinder } from "@/features/music/track-artwork";
-import { buildListenKeys, cleanTrackTitle } from "@/features/music/track-identity";
+import { buildListenKeys, cleanArtistName, cleanTrackTitle } from "@/features/music/track-identity";
 
 const MAX_LOOKUPS = 3;
 const MINUTE_MS = 60 * 1000;
@@ -63,21 +67,78 @@ async function claimLookup({ trackKey }: { trackKey: string }) {
   return claimed[0]?.expiresAt;
 }
 
-async function lookUpTrack({ title, artist, durationMs }: ArtworkTrack) {
+async function lookUpTrack(track: ArtworkTrack) {
   try {
-    const url = await lookupArtwork({
-      title: cleanTrackTitle({ title, artist }),
-      artist,
-      durationMs,
+    const { url, localization } = await lookupTrackMetadata({
+      title: cleanTrackTitle(track),
+      artist: track.artist,
+      durationMs: track.durationMs,
     });
     return url
-      ? { outcome: "found" as const, url, keepMs: FOUND_MS }
-      : { outcome: "missed" as const, url: null, keepMs: MISS_RETRY_MS };
+      ? { outcome: "found" as const, url, localization, keepMs: FOUND_MS }
+      : { outcome: "missed" as const, url: null, localization, keepMs: MISS_RETRY_MS };
   } catch {
     // 例外は曲名を含みうるので、中身はログに出さない
     console.error("[music] artwork lookup failed");
     return { outcome: "failed" as const, url: null, keepMs: FAILURE_RETRY_MS };
   }
+}
+
+function buildLocalizationValues({
+  title,
+  artist,
+  deezerTrackId,
+  deezerArtistId,
+}: TrackLocalization) {
+  const { trackKey, artistKey } = buildListenKeys({ title, artist });
+  return {
+    localizedTrackKey: trackKey,
+    localizedArtistKey: artistKey,
+    title,
+    artist,
+    deezerTrackId,
+    deezerArtistId,
+  };
+}
+
+/** 長引いて別の処理に引き継がれていたら、画像も日本語名も上書きしない。 */
+async function saveLookup({
+  trackKey,
+  leaseExpiresAt,
+  url,
+  keepMs,
+  localization,
+}: {
+  trackKey: string;
+  leaseExpiresAt: Date;
+  url: string | null;
+  keepMs: number;
+  localization?: TrackLocalization;
+}) {
+  const result = { url, expiresAt: new Date(Date.now() + keepMs) };
+  const ownLease = and(
+    eq(musicArtwork.trackKey, trackKey),
+    eq(musicArtwork.expiresAt, leaseExpiresAt),
+  );
+  if (!localization) {
+    await db.update(musicArtwork).set(result).where(ownLease);
+    return;
+  }
+
+  const values = buildLocalizationValues(localization);
+  // 画像だけが保存されると、期限の 30 日後まで日本語名を保存し直せない
+  await db.transaction(async (tx) => {
+    const saved = await tx
+      .update(musicArtwork)
+      .set(result)
+      .where(ownLease)
+      .returning({ trackKey: musicArtwork.trackKey });
+    if (saved.length === 0) return;
+    await tx
+      .insert(musicTrackLocalization)
+      .values({ trackKey, ...values })
+      .onConflictDoUpdate({ target: musicTrackLocalization.trackKey, set: values });
+  });
 }
 
 /**
@@ -94,13 +155,52 @@ export async function refreshArtwork({ tracks }: { tracks: ArtworkTrack[] }) {
     const leaseExpiresAt = await claimLookup({ trackKey });
     if (!leaseExpiresAt) continue;
 
-    const { outcome, url, keepMs } = await lookUpTrack(track);
-    // 長引いて別の処理に引き継がれていたら、その結果を上書きしない
-    await db
-      .update(musicArtwork)
-      .set({ url, expiresAt: new Date(Date.now() + keepMs) })
-      .where(and(eq(musicArtwork.trackKey, trackKey), eq(musicArtwork.expiresAt, leaseExpiresAt)));
+    const { outcome, ...result } = await lookUpTrack(track);
+    await saveLookup({ trackKey, leaseExpiresAt, ...result });
     counts[outcome] += 1;
+  }
+  return counts;
+}
+
+/**
+ * 渡された曲をすべて照合し、日本語名だけを保存して、結果ごとの曲数を返す。画像の保存先は読み書きしない。
+ * 登録済みの曲は照合しない。1 曲の照合や保存に失敗しても残りへ進む。曲数と間隔は呼び出し側で抑える。
+ */
+export async function backfillTrackLocalization({ tracks }: { tracks: ArtworkTrack[] }) {
+  const counts = { localized: 0, missed: 0, failed: 0, skipped: 0 };
+  if (!isArtworkLookupEnabled() || tracks.length === 0) return counts;
+
+  const candidates = new Map(tracks.map((track) => [buildListenKeys(track).trackKey, track]));
+  const registered = await db
+    .select({ trackKey: musicTrackLocalization.trackKey })
+    .from(musicTrackLocalization)
+    .where(inArray(musicTrackLocalization.trackKey, [...candidates.keys()]));
+  for (const { trackKey } of registered) candidates.delete(trackKey);
+  counts.skipped = registered.length;
+
+  for (const [trackKey, track] of candidates) {
+    try {
+      const { localization } = await lookupDeezer({
+        title: cleanTrackTitle(track),
+        artist: cleanArtistName(track.artist),
+        durationMs: track.durationMs,
+      });
+      if (!localization) {
+        counts.missed += 1;
+        continue;
+      }
+      // 照合中に受信側が登録した対応は上書きしない
+      const saved = await db
+        .insert(musicTrackLocalization)
+        .values({ trackKey, ...buildLocalizationValues(localization) })
+        .onConflictDoNothing()
+        .returning({ trackKey: musicTrackLocalization.trackKey });
+      counts[saved.length > 0 ? "localized" : "skipped"] += 1;
+    } catch {
+      // 例外は曲名を含みうるので、中身はログに出さない
+      console.error("[music] track localization failed");
+      counts.failed += 1;
+    }
   }
   return counts;
 }

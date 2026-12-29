@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   doublePrecision,
   integer,
@@ -68,4 +69,19 @@ export const musicArtwork = pgTable("music_artwork", {
   trackKey: text("track_key").primaryKey(),
   url: text("url"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/**
+ * 外部の検索で同じ録音と確かめた、日本語の曲名とアーティスト名。元の履歴とキーは書き換えない。
+ * localized_* は日本語名から作ったキーで、別の表記で記録された同じ曲をまとめるのに使う。
+ */
+export const musicTrackLocalization = pgTable("music_track_localization", {
+  trackKey: text("track_key").primaryKey(),
+  localizedTrackKey: text("localized_track_key").notNull(),
+  localizedArtistKey: text("localized_artist_key").notNull(),
+  title: text("title").notNull(),
+  artist: text("artist").notNull(),
+  // 照合の根拠にした Deezer の ID
+  deezerTrackId: bigint("deezer_track_id", { mode: "number" }).notNull(),
+  deezerArtistId: bigint("deezer_artist_id", { mode: "number" }).notNull(),
 });

@@ -1,7 +1,25 @@
-import { and, count, desc, eq, gt, gte, max, type SQLWrapper, sql, sum } from "drizzle-orm";
+import {
+  and,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  gt,
+  gte,
+  max,
+  type SQLWrapper,
+  sql,
+  sum,
+} from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { musicArtwork, musicListen, musicNowPlaying, musicTrackWork } from "@/db/schema/music";
+import {
+  musicArtwork,
+  musicListen,
+  musicNowPlaying,
+  musicTrackLocalization,
+  musicTrackWork,
+} from "@/db/schema/music";
 import { hasCoverLabel } from "@/features/music/cover-label";
 import { buildPhoneArtworkUrl } from "@/features/music/find-phone-artwork";
 import { findTrackVideo } from "@/features/music/find-track-video";
@@ -27,21 +45,61 @@ function selectLiveArtwork({ now }: { now: Date }) {
     .as("live_artwork");
 }
 
+/** 日本語名を確認できた曲はその曲のキー、まだの曲は元のキー。同じ曲の日英の表記はここで一致する */
+function selectSameTrackKey({ trackKey }: { trackKey: SQLWrapper }) {
+  return sql<string>`coalesce(${musicTrackLocalization.localizedTrackKey}, ${trackKey})`;
+}
+
+/**
+ * 原曲との対応を、日英どちらの表記で登録されていても引けるようにそろえる。
+ * 両方に登録があるときは、同じ曲が 2 つの作品に分かれないよう、日本語の表記への登録を選ぶ。
+ */
+function selectWorks() {
+  const original = alias(musicTrackLocalization, "original_localization");
+  const sameTrackKey = selectSameTrackKey({ trackKey: musicTrackWork.trackKey });
+  return db
+    .selectDistinctOn([sameTrackKey], {
+      sameTrackKey: sameTrackKey.as("work_same_track_key"),
+      workKey: sql<string>`coalesce(${original.localizedTrackKey}, ${musicTrackWork.workKey})`.as(
+        "same_work_key",
+      ),
+      originalTitle: sql<string>`coalesce(${original.title}, ${musicTrackWork.originalTitle})`.as(
+        "work_title",
+      ),
+      originalArtist:
+        sql<string>`coalesce(${original.artist}, ${musicTrackWork.originalArtist})`.as(
+          "work_artist",
+        ),
+      isCover: musicTrackWork.isCover,
+    })
+    .from(musicTrackWork)
+    .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, musicTrackWork.trackKey))
+    .leftJoin(original, eq(original.trackKey, musicTrackWork.workKey))
+    .orderBy(
+      sameTrackKey,
+      desc(sql`${musicTrackWork.trackKey} = ${sameTrackKey}`),
+      musicTrackWork.trackKey,
+    );
+}
+
 type Work = Pick<
   typeof musicTrackWork.$inferSelect,
   "isCover" | "originalTitle" | "originalArtist"
 > | null;
 
+type Localization = Pick<typeof musicTrackLocalization.$inferSelect, "title" | "artist"> | null;
+
 type StoredTrack = {
   title: string;
   artist: string;
   releaseMbid: string | null;
+  localization: Localization;
   work: Work;
   artwork: { url: string | null } | null;
 };
 
-function describeCover({ work, title }: { work: Work; title: string }) {
-  if (!work) return hasCoverLabel(title) ? { cover: null } : {};
+function describeCover({ work, titles }: { work: Work; titles: string[] }) {
+  if (!work) return titles.some(hasCoverLabel) ? { cover: null } : {};
   if (!work.isCover) return {};
   return {
     cover: {
@@ -51,18 +109,23 @@ function describeCover({ work, title }: { work: Work; title: string }) {
   };
 }
 
+function getArtistName({ artist, localization }: Pick<StoredTrack, "artist" | "localization">) {
+  return localization?.artist ?? cleanArtistName(artist);
+}
+
 function createPublicTrackBuilder() {
   const findArtworkUrl = createArtworkUrlFinder();
   return (track: StoredTrack) => {
-    const title = cleanTrackTitle(track);
+    const receivedTitle = cleanTrackTitle(track);
+    const title = track.localization?.title ?? receivedTitle;
     const artworkUrl = findArtworkUrl(track) ?? track.artwork?.url ?? undefined;
     const video = findTrackVideo({ artworkUrl });
     return {
       title,
-      artist: cleanArtistName(track.artist),
+      artist: getArtistName(track),
       artworkUrl,
       ...(video && { video }),
-      ...describeCover({ work: track.work, title }),
+      ...describeCover({ work: track.work, titles: [receivedTitle, title] }),
     };
   };
 }
@@ -120,12 +183,14 @@ function selectCurrentAndRecent({ now, recentLimit }: { now: Date; recentLimit: 
     .orderBy(desc(musicListen.listenedAt), desc(musicListen.trackKey))
     .limit(recentLimit)
     .as("recent");
+  const work = selectWorks().as("work");
   const artwork = selectLiveArtwork({ now });
   return db
     .select()
     .from(recent)
     .fullJoin(current, sql`true`)
-    .leftJoin(musicTrackWork, eq(musicTrackWork.trackKey, recent.trackKey))
+    .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, recent.trackKey))
+    .leftJoin(work, eq(work.sameTrackKey, selectSameTrackKey({ trackKey: recent.trackKey })))
     .leftJoin(artwork, eq(artwork.trackKey, recent.trackKey))
     .orderBy(desc(recent.listenedAt), desc(recent.trackKey));
 }
@@ -135,13 +200,19 @@ async function findTrackDetails({ trackKey, now }: { trackKey: string; now: Date
     .select({ trackKey: sql<string>`${trackKey}::text`.as("playing_track_key") })
     .from(sql`(values (1)) as one`)
     .as("track");
+  const work = selectWorks().as("work");
   const artwork = selectLiveArtwork({ now });
   const [details] = await db
     .select()
     .from(track)
-    .leftJoin(musicTrackWork, eq(musicTrackWork.trackKey, track.trackKey))
+    .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, track.trackKey))
+    .leftJoin(work, eq(work.sameTrackKey, selectSameTrackKey({ trackKey: track.trackKey })))
     .leftJoin(artwork, eq(artwork.trackKey, track.trackKey));
-  return { work: details.music_track_work, artwork: details.live_artwork };
+  return {
+    localization: details.music_track_localization,
+    work: details.work,
+    artwork: details.live_artwork,
+  };
 }
 
 export async function queryListeningNow({
@@ -154,19 +225,19 @@ export async function queryListeningNow({
   const rows = await selectCurrentAndRecent({ now, recentLimit });
   const current = rows[0]?.current;
   const recent = rows.flatMap(
-    ({ recent: listen, music_track_work: work, live_artwork: artwork }) =>
-      listen ? [{ ...listen, work, artwork }] : [],
+    ({ recent: listen, music_track_localization: localization, work, live_artwork: artwork }) =>
+      listen ? [{ ...listen, localization, work, artwork }] : [],
   );
   const toPublicTrack = createPublicTrackBuilder();
 
   const describeCurrent = async (playing: NonNullable<typeof current>) => {
     // 再生中の曲のハッシュは DB に無いので、最近の記録に同じ曲が無いときだけ引き直す
     const { trackKey } = buildListenKeys(playing);
-    const { work, artwork } =
+    const { localization, work, artwork } =
       recent.find((listen) => listen.trackKey === trackKey) ??
       (await findTrackDetails({ trackKey, now }));
     return {
-      ...toPublicTrack({ ...playing, work, artwork }),
+      ...toPublicTrack({ ...playing, localization, work, artwork }),
       ...(playing.artworkId && {
         artworkUrl: buildPhoneArtworkUrl({ artworkId: playing.artworkId }),
       }),
@@ -186,10 +257,10 @@ export async function queryListeningNow({
 
 type RankingList = "tracks" | "works" | "artists";
 
-/** 期間内の記録を 1 回だけ読んで録音ごとにまとめ、3 つの順位をそこから数える */
+/** 期間内の記録を 1 回だけ読んで元のキーごとにまとめ、日英の表記をそろえてから 3 つの順位を数える */
 function selectRankings({ period, now }: { period: ListeningPeriod; now: Date }) {
   const days = listeningPeriods.find(({ id }) => id === period)?.days;
-  const recording = db.$with("recording").as(
+  const received = db.$with("received").as(
     db
       .select({
         trackKey: musicListen.trackKey,
@@ -207,6 +278,40 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
       .groupBy(musicListen.trackKey),
   );
 
+  const work = db.$with("work").as(selectWorks());
+  // 別の曲として登録された原曲と別表記が日本語名で同じ曲になると、対応が 2 段になる。カバーだけ取り残さない
+  const originalWork = db
+    .select({
+      sameTrackKey: sql<string>`${work.sameTrackKey}`.as("original_same_track_key"),
+      workKey: sql<string>`${work.workKey}`.as("original_work_key"),
+    })
+    .from(work)
+    .as("original_work");
+  const sameTrackKey = selectSameTrackKey({ trackKey: received.trackKey });
+  // 同じ曲の日英の表記は、元のキーごとに別の行のまま sameTrackKey だけが一致する
+  const recording = db.$with("recording").as(
+    db
+      .select({
+        trackKey: received.trackKey,
+        sameTrackKey: sameTrackKey.as("same_track_key"),
+        sameArtistKey:
+          sql<string>`coalesce(${musicTrackLocalization.localizedArtistKey}, ${received.artistKey})`.as(
+            "same_artist_key",
+          ),
+        workKey:
+          sql<string>`coalesce(${originalWork.workKey}, ${work.workKey}, ${sameTrackKey})`.as(
+            "work_key",
+          ),
+        listenCount: received.listenCount,
+        lastListenedAt: received.lastListenedAt,
+        lastReleaseAt: received.lastReleaseAt,
+      })
+      .from(received)
+      .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, received.trackKey))
+      .leftJoin(work, eq(work.sameTrackKey, sameTrackKey))
+      .leftJoin(originalWork, eq(originalWork.sameTrackKey, work.workKey)),
+  );
+
   const listenCount = sum(recording.listenCount).mapWith(Number);
   // 曲名・アーティスト・画像が別々の録音から混ざらないよう、代表の録音だけを選ぶ
   const latestTrackKey = sql<string>`(array_agg(${recording.trackKey} order by ${recording.lastListenedAt} desc, ${recording.trackKey} desc))[1]`;
@@ -216,40 +321,39 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
   const topTracks = db
     .select({
       list: sql<RankingList>`'tracks'`.as("list"),
-      rank: rankBy(desc(recording.listenCount), desc(recording.lastListenedAt), recording.trackKey),
-      trackKey: sql<string>`${recording.trackKey}`.as("entry_track_key"),
-      count: sql`${recording.listenCount}`.mapWith(Number).as("count"),
+      rank: rankBy(desc(listenCount), desc(max(recording.lastListenedAt)), recording.sameTrackKey),
+      trackKey: latestTrackKey.as("entry_track_key"),
+      count: listenCount.as("count"),
       recordingCount: sql`1`.mapWith(Number).as("recording_count"),
     })
     .from(recording)
+    .groupBy(recording.sameTrackKey)
     .orderBy(({ rank }) => rank)
     .limit(TOP_LIMIT);
 
-  const workKey = sql`coalesce(${musicTrackWork.workKey}, ${recording.trackKey})`;
   const topWorks = db
     .select({
       list: sql<RankingList>`'works'`.as("list"),
-      rank: rankBy(desc(listenCount), desc(max(recording.lastListenedAt)), workKey),
+      rank: rankBy(desc(listenCount), desc(max(recording.lastListenedAt)), recording.workKey),
       trackKey: latestTrackKey.as("entry_track_key"),
       count: listenCount.as("count"),
-      recordingCount: count().as("recording_count"),
+      recordingCount: countDistinct(recording.sameTrackKey).as("recording_count"),
     })
     .from(recording)
-    .leftJoin(musicTrackWork, eq(musicTrackWork.trackKey, recording.trackKey))
-    .groupBy(workKey)
+    .groupBy(recording.workKey)
     .orderBy(({ rank }) => rank)
     .limit(TOP_LIMIT);
 
   const topArtists = db
     .select({
       list: sql<RankingList>`'artists'`.as("list"),
-      rank: rankBy(desc(listenCount), desc(max(recording.lastListenedAt)), recording.artistKey),
+      rank: rankBy(desc(listenCount), desc(max(recording.lastListenedAt)), recording.sameArtistKey),
       trackKey: latestTrackKey.as("entry_track_key"),
       count: listenCount.as("count"),
       recordingCount: count().as("recording_count"),
     })
     .from(recording)
-    .groupBy(recording.artistKey)
+    .groupBy(recording.sameArtistKey)
     .orderBy(({ rank }) => rank)
     .limit(TOP_LIMIT);
 
@@ -259,7 +363,7 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
   const latestRelease = alias(musicListen, "latest_release");
   const artwork = selectLiveArtwork({ now });
   return db
-    .with(recording)
+    .with(received, work, recording)
     .select({
       list: entry.list,
       count: entry.count,
@@ -267,7 +371,12 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
       title: latestListen.title,
       artist: latestListen.artist,
       releaseMbid: latestRelease.releaseMbid,
-      work: musicTrackWork,
+      localization: { title: musicTrackLocalization.title, artist: musicTrackLocalization.artist },
+      work: {
+        isCover: work.isCover,
+        originalTitle: work.originalTitle,
+        originalArtist: work.originalArtist,
+      },
       artwork: { url: artwork.url },
     })
     .from(entry)
@@ -286,7 +395,8 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
         eq(latestRelease.trackKey, recording.trackKey),
       ),
     )
-    .leftJoin(musicTrackWork, eq(musicTrackWork.trackKey, entry.trackKey))
+    .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, entry.trackKey))
+    .leftJoin(work, eq(work.sameTrackKey, recording.sameTrackKey))
     .leftJoin(artwork, eq(artwork.trackKey, entry.trackKey))
     .orderBy(entry.rank);
 }
@@ -309,9 +419,9 @@ export async function queryListeningRanking({
       count: row.count,
       recordingCount: row.recordingCount,
     })),
-    topArtists: pick("artists").map(({ artist, count }) => ({
-      artist: cleanArtistName(artist),
-      count,
+    topArtists: pick("artists").map((row) => ({
+      artist: getArtistName(row),
+      count: row.count,
     })),
   };
 }

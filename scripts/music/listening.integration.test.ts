@@ -81,7 +81,7 @@ beforeEach(async () => {
   // ここでは Next.js のリクエスト外から呼ぶ。after を伴う外部検索は artwork-cache.integration.test.ts で検証する
   vi.stubEnv("MUSIC_ARTWORK_LOOKUP", "false");
   vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
-  await sql`truncate music_listen, music_now_playing, music_track_work, music_artwork`;
+  await sql`truncate music_listen, music_now_playing, music_track_work, music_track_localization, music_artwork`;
 });
 
 afterEach(() => {
@@ -1533,6 +1533,247 @@ describe("カバーと作品", () => {
     await sql`delete from music_listen where artist = ${OTHER_COVER.artist}`;
     expect((await readMusic()).body.topWorks).toEqual([
       { ...ORIGINAL, count: 1, recordingCount: 1 },
+    ]);
+  });
+});
+
+describe("確認済みの日本語名", () => {
+  type Named = { title: string; artist: string };
+  const ENGLISH = { title: "Night Song", artist: "Night Band" };
+  const JAPANESE = { title: "夜の歌", artist: "夜の楽団" };
+  const DEEZER_TRACK_ID = 9_007_199_254_740;
+  const DEEZER_ARTIST_ID = 8_007_199_254_740;
+
+  async function localize({ from, to }: { from: Named; to: Named }) {
+    const { trackKey, artistKey } = buildListenKeys(to);
+    await sql`insert into music_track_localization ${sql({
+      track_key: buildListenKeys(from).trackKey,
+      localized_track_key: trackKey,
+      localized_artist_key: artistKey,
+      ...to,
+      deezer_track_id: DEEZER_TRACK_ID,
+      deezer_artist_id: DEEZER_ARTIST_ID,
+    })}`;
+  }
+
+  async function registerWork({
+    track,
+    original,
+    isCover = true,
+  }: {
+    track: Named;
+    original: Named;
+    isCover?: boolean;
+  }) {
+    await sql`insert into music_track_work ${sql({
+      track_key: buildListenKeys(track).trackKey,
+      work_key: buildListenKeys(original).trackKey,
+      original_title: original.title,
+      original_artist: original.artist,
+      is_cover: isCover,
+    })}`;
+  }
+
+  async function play(...listens: (Named & { at: string; info?: Record<string, unknown> })[]) {
+    const { status } = await submit({ type: "import", payload: listens.map(listen) });
+    expect(status).toBe(200);
+  }
+
+  it("すべての表示で日本語名を使い、日英の回数を合算し、照合の ID やキーは出さない", async () => {
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await play(
+      { ...JAPANESE, at: "2026-12-28T00:00:00Z" },
+      { ...ENGLISH, at: "2026-12-28T01:00:00Z" },
+      { title: "[MV] NIGHT SONG", artist: "Night Band - Topic", at: "2026-12-28T02:00:00Z" },
+    );
+    await submit({ type: "playing_now", payload: [listen(ENGLISH)] });
+
+    const { body } = await readMusic();
+    const recent = { ...JAPANESE, listenedOn: "2026-12-28" };
+    expect(body).toEqual({
+      period: "7d",
+      nowPlaying: { ...JAPANESE, expiresInMs: 600_000 },
+      recent: [recent, recent, recent],
+      topTracks: [{ ...JAPANESE, count: 3 }],
+      topWorks: [{ ...JAPANESE, count: 3, recordingCount: 1 }],
+      topArtists: [{ artist: JAPANESE.artist, count: 3 }],
+    });
+    expect((await readMusic("?view=home")).body).toEqual({
+      nowPlaying: body.nowPlaying,
+      recent: [recent],
+    });
+    const stored = await sql`select title, artist from music_listen order by listened_at`;
+    expect(stored[1]).toEqual(ENGLISH);
+  });
+
+  it("履歴に無い再生中の曲も日本語名で返し、SQL の回数を増やさない", async () => {
+    if (!getDb) throw new Error("DB is not ready");
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await submit({ type: "playing_now", payload: [listen(ENGLISH)] });
+    const spy = vi.spyOn(getDb().$client, "unsafe");
+    for (const [view, limit] of [
+      ["now", 2],
+      ["home", 2],
+      ["ranking", 1],
+    ] as const) {
+      spy.mockClear();
+      const { body } = await readMusic(`?view=${view}`);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(limit);
+      if (view !== "ranking") expect(body.nowPlaying).toMatchObject(JAPANESE);
+    }
+  });
+
+  it("日英を合わせて初めて 10 位に入る曲・作品・アーティストを、絞る前に合算する", async () => {
+    await localize({ from: ENGLISH, to: JAPANESE });
+    const rivals = Array.from({ length: 10 }, (_, index) => ({
+      title: `Rival ${index}`,
+      artist: `Rival Band ${index}`,
+    }));
+    await play(
+      { ...JAPANESE, at: "2026-12-27T00:00:00Z" },
+      { ...ENGLISH, at: "2026-12-27T00:01:00Z" },
+      { ...ENGLISH, at: "2026-12-27T00:02:00Z" },
+      ...rivals.flatMap((track, index) =>
+        ["00", "01"].map((hour) => ({ ...track, at: `2026-12-28T${hour}:0${index}:00Z` })),
+      ),
+    );
+    const { body } = await readMusic();
+    for (const list of [body.topTracks, body.topWorks, body.topArtists]) {
+      expect(list).toHaveLength(10);
+      expect(list[0]).toMatchObject({ artist: JAPANESE.artist, count: 3 });
+      expect(list[1]).toMatchObject({ artist: "Rival Band 9", count: 2 });
+    }
+  });
+
+  it("未照合の別の曲には、同じアーティストでも日本語名を広げない", async () => {
+    const unmatched = { title: "Morning Song", artist: ENGLISH.artist };
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await play(
+      { ...ENGLISH, at: "2026-12-28T00:00:00Z" },
+      { ...unmatched, at: "2026-12-28T01:00:00Z" },
+    );
+    const { body } = await readMusic();
+    expect(body.topTracks).toEqual([
+      { ...unmatched, count: 1 },
+      { ...JAPANESE, count: 1 },
+    ]);
+    expect(body.topArtists).toEqual([
+      { artist: ENGLISH.artist, count: 1 },
+      { artist: JAPANESE.artist, count: 1 },
+    ]);
+  });
+
+  it("画像は元の表記で引き、端末・手動・リリース・検索結果の優先順を保つ", async () => {
+    const cachedUrl = "https://example.com/night.jpg";
+    const releaseMbid = "11111111-1111-4111-8111-111111111111";
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await sql`insert into music_artwork ${sql({
+      track_key: buildListenKeys(ENGLISH).trackKey,
+      url: cachedUrl,
+      expires_at: new Date(NOW.getTime() + 60_000),
+    })}`;
+    const readUrls = async () => {
+      const { nowPlaying, recent, topTracks, topWorks } = (await readMusic()).body;
+      return [nowPlaying, recent[0], topTracks[0], topWorks[0]].map((track) => {
+        expect(track).toMatchObject(JAPANESE);
+        return track.artworkUrl;
+      });
+    };
+
+    await play({ ...ENGLISH, at: "2026-12-28T00:00:00Z" });
+    await submit({ type: "playing_now", payload: [listen(ENGLISH)] });
+    expect(await readUrls()).toEqual(Array(4).fill(cachedUrl));
+
+    const info = { release_mbid: releaseMbid };
+    await play({ ...ENGLISH, at: "2026-12-28T01:00:00Z", info });
+    await submit({ type: "playing_now", payload: [listen({ ...ENGLISH, info })] });
+    expect(await readUrls()).toEqual(
+      Array(4).fill(`https://coverartarchive.org/release/${releaseMbid}/front-250`),
+    );
+
+    vi.stubEnv("MUSIC_YOUTUBE_COVERS", JSON.stringify([{ ...ENGLISH, videoId: "AAAAAAAAAAA" }]));
+    const manualUrl = "https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg";
+    expect(await readUrls()).toEqual(Array(4).fill(manualUrl));
+
+    const image = sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } });
+    const artworkJpeg = (await image.jpeg().toBuffer()).toString("base64");
+    await sendPlayback({ body: JSON.stringify({ ...PLAYBACK, ...ENGLISH, artworkJpeg }) });
+    const [playingUrl, ...historyUrls] = await readUrls();
+    expect(playingUrl).toMatch(/^\/api\/music\/artwork\//);
+    expect(historyUrls).toEqual(Array(3).fill(manualUrl));
+  });
+
+  const COVER = { title: "Night Song", artist: "Singer A" };
+  const JAPANESE_COVER = { title: "夜の歌", artist: "歌手A" };
+
+  it.each([
+    ["英語のカバーと英語の原曲", COVER, ENGLISH],
+    ["英語のカバーと日本語の原曲", COVER, JAPANESE],
+    ["日本語のカバーと英語の原曲", JAPANESE_COVER, ENGLISH],
+    ["日本語のカバーと日本語の原曲", JAPANESE_COVER, JAPANESE],
+  ])("%sで登録した対応を日英どちらの記録にも使い、録音は重複して数えない", async (_name, track, original) => {
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await localize({ from: COVER, to: JAPANESE_COVER });
+    await registerWork({ track, original });
+    await play(
+      { ...ENGLISH, at: "2026-12-28T00:00:00Z" },
+      { ...JAPANESE, at: "2026-12-28T00:10:00Z" },
+      { ...COVER, at: "2026-12-28T00:20:00Z" },
+      { ...JAPANESE_COVER, at: "2026-12-28T00:30:00Z" },
+      { ...COVER, at: "2026-12-28T00:40:00Z" },
+    );
+    const cover = { originalTitle: JAPANESE.title, originalArtist: JAPANESE.artist };
+    const { body } = await readMusic();
+    expect(body.topWorks).toEqual([{ ...JAPANESE_COVER, cover, count: 5, recordingCount: 2 }]);
+    expect(body.topTracks).toEqual([
+      { ...JAPANESE_COVER, cover, count: 3 },
+      { ...JAPANESE, count: 2 },
+    ]);
+    expect(body.topArtists).toEqual([
+      { artist: JAPANESE_COVER.artist, count: 3 },
+      { artist: JAPANESE.artist, count: 2 },
+    ]);
+    expect(body.recent.map((played: { cover?: unknown }) => played.cover)).toEqual([
+      cover,
+      cover,
+      cover,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("対応の登録が無ければ、日本語の曲名が同じでも歌手の違う録音は別の作品のままにする", async () => {
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await localize({ from: COVER, to: JAPANESE_COVER });
+    await play({ ...ENGLISH, at: "2026-12-28T00:00:00Z" }, { ...COVER, at: "2026-12-28T01:00:00Z" });
+    expect((await readMusic()).body.topWorks).toEqual([
+      { ...JAPANESE_COVER, count: 1, recordingCount: 1 },
+      { ...JAPANESE, count: 1, recordingCount: 1 },
+    ]);
+  });
+
+  it("原曲の別表記が日本語名で原曲と同じ曲になっても、カバーを同じ作品に残す", async () => {
+    const official = { title: "Night Song (Official)", artist: "Night Band Official" };
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await registerWork({ track: ENGLISH, original: official, isCover: false });
+    await registerWork({ track: COVER, original: JAPANESE });
+    await play(
+      { ...COVER, at: "2026-12-28T00:00:00Z" },
+      { ...official, at: "2026-12-28T00:10:00Z" },
+      { ...ENGLISH, at: "2026-12-28T00:20:00Z" },
+      { ...JAPANESE, at: "2026-12-28T00:30:00Z" },
+    );
+    expect((await readMusic()).body.topWorks).toEqual([
+      { ...JAPANESE, count: 4, recordingCount: 3 },
+    ]);
+  });
+
+  it("元の曲名にあるカバーの表記は、日本語名に無くても残す", async () => {
+    const labeled = { title: "Night Song (Cover)", artist: "Singer A" };
+    await localize({ from: labeled, to: JAPANESE_COVER });
+    await play({ ...labeled, at: "2026-12-28T00:00:00Z" });
+    expect((await readMusic()).body.recent).toEqual([
+      { ...JAPANESE_COVER, cover: null, listenedOn: "2026-12-28" },
     ]);
   });
 });

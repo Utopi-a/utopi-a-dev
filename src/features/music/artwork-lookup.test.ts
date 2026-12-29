@@ -1,5 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { lookupArtwork } from "@/features/music/artwork-lookup";
+import { type ArtworkInput, lookupTrackMetadata } from "@/features/music/artwork-lookup";
+
+async function lookupArtwork(input: ArtworkInput) {
+  return (await lookupTrackMetadata(input)).url;
+}
 
 const track = { title: "Paper Comet", artist: "Test Singer", durationMs: 200_400 };
 const cover = (digit: string) =>
@@ -64,6 +68,7 @@ function respondWith(replies: Record<string, unknown>) {
 
 const COMBINED = "api.deezer.com/search?Paper Comet Test Singer";
 const ARTIST_ONLY = "api.deezer.com/search/artist?Test Singer";
+const DETAIL = "api.deezer.com/track/1?null";
 const YOUTUBE = "www.googleapis.com/youtube/v3/search?Paper Comet Test Singer";
 
 // MusicBrainz への送信間隔はテストをまたいで数えるので、時計を巻き戻さず待ち時間だけを飛ばす
@@ -83,12 +88,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test("曲名とアーティスト名が一致した曲の画像を返し、その 2 つだけを送る", async () => {
-  respondWith({ [COMBINED]: songs(song({ title: "ＰＡＰＥＲ  comet" })) });
+test("曲名とアーティスト名が一致した曲の画像を返し、その 2 つと曲の ID だけを送る", async () => {
+  respondWith({
+    [COMBINED]: songs(song({ title: "ＰＡＰＥＲ  comet" })),
+    [DETAIL]: song(),
+  });
 
   expect(await lookupArtwork(track)).toBe(cover("a"));
   expect(requests.map(({ url }) => url.href)).toEqual([
     "https://api.deezer.com/search?q=Paper+Comet+Test+Singer&limit=10",
+    "https://api.deezer.com/track/1",
   ]);
   expect(requests.some(({ url }) => url.hostname === "snapshot.search.nicovideo.jp")).toBe(false);
 });
@@ -439,4 +448,212 @@ test.each([
 test("客演名だけに日本語があっても別の曲を翻訳とみなさない", async () => {
   respondWith({ [COMBINED]: songs(song({ title: "Another Song (feat. ゲスト)" })) });
   expect(await lookupArtwork(track)).toBeNull();
+});
+
+const languages = () =>
+  requests.map(({ url, init }) => [
+    url.pathname,
+    new Headers(init?.headers).get("accept-language"),
+  ]);
+const japanese = song({ title: "紙の彗星", artist: "試験歌手" });
+
+test.each([
+  {
+    input: { title: "1 infinite Moon", artist: "MitoTsukino", durationMs: 259_140 },
+    ids: { id: 4483304172, artistId: 107310232 },
+    duration: 259,
+    others: [],
+    expected: { title: "無限の光", artist: "月ノ美兎" },
+  },
+  {
+    input: { title: "Brain Rot", artist: "Tokyo Manaka - Topic", durationMs: 122_889 },
+    ids: { id: 3832340111, artistId: 261727721 },
+    duration: 123,
+    others: [
+      song({ id: 2, title: "Brain Rot", artist: "Other Singer", artistId: 11, duration: 123 }),
+      song({ id: 3, title: "Brain Rot 2", artist: "Tokyo Manaka", duration: 123 }),
+    ],
+    expected: { title: "ブレインロット", artist: "東京真中" },
+  },
+])("英語で一致した $input.title を同じ ID の日本語名にする", async (example) => {
+  const { input, ids, duration, others, expected } = example;
+  const artist = input.artist.replace(" - Topic", "");
+  const detail = song({ ...ids, ...expected, duration });
+  respondWith({
+    [`api.deezer.com/search?${input.title} ${artist}`]: songs(
+      ...others,
+      song({ ...ids, title: input.title, artist, duration }),
+    ),
+    [`api.deezer.com/track/${ids.id}?null`]: detail,
+  });
+  expect(await lookupTrackMetadata(input)).toEqual({
+    url: cover("a"),
+    localization: { ...expected, deezerTrackId: ids.id, deezerArtistId: ids.artistId },
+  });
+  expect(languages()).toEqual([
+    ["/search", "en"],
+    [`/track/${ids.id}`, "ja"],
+  ]);
+});
+
+test("日本語の詳細が 1 秒遅れて届いても採用する", async () => {
+  respondWith({ [COMBINED]: songs(song()), [DETAIL]: japanese });
+  const respond = fetch;
+  vi.stubGlobal("fetch", async (input: URL, init?: RequestInit) => {
+    if (input.pathname === "/track/1") await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return respond(input, init);
+  });
+  expect((await lookupTrackMetadata(track)).localization?.title).toBe("紙の彗星");
+});
+
+test.each([
+  ["曲名", song({ title: "紙の彗星" }), { title: "紙の彗星", artist: "Test Singer" }],
+  ["名義", song({ artist: "試験歌手" }), { title: "Paper Comet", artist: "試験歌手" }],
+])("%sだけが日本語なら、もう片方は整形済みの入力を残す", async (_name, detail, names) => {
+  respondWith({ [COMBINED]: songs(song()), [DETAIL]: detail });
+  expect(
+    (await lookupTrackMetadata({ ...track, artist: "Test Singer - Topic" })).localization,
+  ).toEqual({ ...names, deezerTrackId: 1, deezerArtistId: 10 });
+});
+
+test.each([
+  ["曲の ID が違う", { ...japanese, id: 2 }],
+  ["アーティストの ID が違う", { ...japanese, artist: { id: 11, name: "試験歌手" } }],
+  ["尺が違う", { ...japanese, duration: 204 }],
+  ["ライブ版", { ...japanese, title: "紙の彗星 (ライブ)" }],
+  ["曲名に出ない別版", { ...japanese, title_version: "(Radio Edit)" }],
+  ["客演が増えた", { ...japanese, title: "紙の彗星 feat. ゲスト" }],
+  ["日本語でない", song()],
+  ["韓国語", song({ title: "종이 혜성" })],
+  ["片方が別の英語名", { ...japanese, title: "Another Song" }],
+  ["501 文字", { ...japanese, title: "彗".repeat(501) }],
+  ["NUL を含む", { ...japanese, title: "紙の\0彗星" }],
+  ["通信の失敗", new TypeError("network down")],
+  ["HTTP エラー", new Response("busy", { status: 503 })],
+  ["利用上限エラー", { error: { type: "Exception", message: "Quota", code: 4 } }],
+])("日本語の詳細が%sなら、画像だけを返す", async (_name, detail) => {
+  respondWith({ [COMBINED]: songs(song()), [DETAIL]: detail });
+  expect(await lookupTrackMetadata(track)).toEqual({ url: cover("a") });
+  expect(requests).toHaveLength(2);
+});
+
+test("500 文字の日本語名は採用する", async () => {
+  const title = "彗".repeat(500);
+  respondWith({ [COMBINED]: songs(song()), [DETAIL]: { ...japanese, title } });
+  expect((await lookupTrackMetadata(track)).localization?.title).toBe(title);
+});
+
+test.each([
+  ["客演", "Paper Comet (feat. Guest)", "紙の彗星"],
+  ["別版", "Paper Comet (Radio Edit)", "紙の彗星"],
+  ["副題", "Paper Comet - Piano", "紙の彗星"],
+])("%sが日本語の曲名で消えていれば採用しない", async (_name, title, found) => {
+  respondWith({
+    [`api.deezer.com/search?${title} Test Singer`]: songs(song({ title })),
+    [DETAIL]: { ...japanese, title: found },
+  });
+  expect(await lookupTrackMetadata({ ...track, title })).toEqual({ url: cover("a") });
+});
+
+test("客演が日本語の曲名にも残っていれば採用する", async () => {
+  const title = "Paper Comet (feat. Guest)";
+  respondWith({
+    [`api.deezer.com/search?${title} Test Singer`]: songs(song({ title })),
+    [DETAIL]: { ...japanese, title: "紙の彗星 (feat. ゲスト)" },
+  });
+  expect((await lookupTrackMetadata({ ...track, title })).localization?.title).toBe(
+    "紙の彗星 (feat. ゲスト)",
+  );
+});
+
+test.each([
+  ["同じ名前の録音が複数の ID にある", songs(song(), song({ id: 2 })), track.durationMs],
+  ["再生時間が分からない", songs(song()), null],
+  ["版が曲名に出ていない", songs(song({ version: "(Radio Edit)" })), track.durationMs],
+])("%sなら、日本語の詳細を問い合わせない", async (_name, reply, durationMs) => {
+  respondWith({ [COMBINED]: reply, [DETAIL]: japanese });
+  expect(await lookupTrackMetadata({ ...track, durationMs })).toEqual({ url: cover("a") });
+  expect(requests).toHaveLength(1);
+});
+
+test("Deezer に画像が無くても日本語名を返し、画像はほかの検索先から使う", async () => {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({
+    [COMBINED]: songs(song({ image: null })),
+    [DETAIL]: japanese,
+    [YOUTUBE]: { items: [video()] },
+  });
+  expect(await lookupTrackMetadata(track)).toEqual({
+    url: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+    localization: {
+      title: "紙の彗星",
+      artist: "試験歌手",
+      deezerTrackId: 1,
+      deezerArtistId: 10,
+    },
+  });
+});
+
+test("曲名が一致せず尺と名義だけで認めた候補は、画像だけに使う", async () => {
+  respondWith({
+    [COMBINED]: songs(localized),
+    [ARTIST_ONLY]: { data: [{ id: 10, name: "Test Singer" }] },
+  });
+  expect(await lookupTrackMetadata(track)).toEqual({ url: cover("a") });
+});
+
+const nonsense = { title: "ナンセンスナンセンス", artist: "frederic", durationMs: 200_400 };
+const NONSENSE = "api.deezer.com/search?ナンセンスナンセンス frederic";
+const FREDERIC = "api.deezer.com/search/artist?frederic";
+const nonsenseSong = song({ title: nonsense.title, artist: "フレデリック" });
+const nonsenseNames = {
+  title: "ナンセンスナンセンス",
+  artist: "フレデリック",
+  deezerTrackId: 1,
+  deezerArtistId: 10,
+};
+
+test("日本語の曲名と英語の名義は、英語で探したアーティストの同じ ID で日本語名にする", async () => {
+  respondWith({
+    [NONSENSE]: songs(nonsenseSong),
+    [FREDERIC]: { data: [{ id: 10, name: "Frederic" }] },
+  });
+  expect(await lookupTrackMetadata(nonsense)).toEqual({
+    url: cover("a"),
+    localization: nonsenseNames,
+  });
+  expect(languages()).toEqual([
+    ["/search", "ja"],
+    ["/search/artist", "en"],
+  ]);
+});
+
+test("同じ曲名の別人が並んでも、ID が一致した 1 件だけを日本語名にする", async () => {
+  respondWith({
+    [NONSENSE]: songs(song({ ...nonsense, id: 2, artistId: 11, artist: "別の歌手" }), nonsenseSong),
+    [FREDERIC]: { data: [{ id: 10, name: "frederic" }] },
+  });
+  expect(await lookupTrackMetadata(nonsense)).toEqual({ url: null, localization: nonsenseNames });
+});
+
+test.each([
+  ["英語の名義が検索結果に無い", songs(nonsenseSong), [{ id: 10, name: "フレデリック" }]],
+  ["アーティストの ID が違う", songs(nonsenseSong), [{ id: 11, name: "frederic" }]],
+  ["尺が違う", songs({ ...nonsenseSong, duration: 202 }), [{ id: 10, name: "frederic" }]],
+  [
+    "同じアーティストの録音が複数の ID にある",
+    songs(nonsenseSong, { ...nonsenseSong, id: 2 }),
+    [{ id: 10, name: "frederic" }],
+  ],
+])("日本語の曲名でも%sなら名前を採用しない", async (_name, reply, artists) => {
+  respondWith({ [NONSENSE]: reply, [FREDERIC]: { data: artists } });
+  expect(await lookupTrackMetadata(nonsense)).toEqual({ url: null });
+});
+
+test("日本語名のためだけのアーティスト検索が失敗しても、例外にしない", async () => {
+  respondWith({
+    [NONSENSE]: songs({ ...nonsenseSong, album: { title: "First Album", cover_medium: null } }),
+    [FREDERIC]: new TypeError("network down"),
+  });
+  expect(await lookupTrackMetadata(nonsense)).toEqual({ url: null });
 });

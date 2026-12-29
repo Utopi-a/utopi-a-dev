@@ -28,7 +28,7 @@ export function YoutubePreferences({ available }: { available: boolean }) {
     <details className="music-preferences" id="youtube">
       <summary>
         <SlidersHorizontalIcon aria-hidden="true" />
-        YouTube サムネイルの設定{enabled ? "（オン）" : "（オフ）"}
+        YouTube の画像{enabled ? "（オン）" : "（オフ）"}
       </summary>
       <p>
         このサイトでは YouTube API Services

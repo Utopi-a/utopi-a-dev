@@ -87,7 +87,7 @@ export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boo
           </fieldset>
         </div>
         {!ranking ? (
-          <PendingNote hasError={hasRankingError} />
+          <PendingNote hasError={hasRankingError} subject="ランキング" />
         ) : ranking.topTracks.length === 0 ? (
           <p className="music-note">この期間の記録はありません</p>
         ) : (
@@ -143,7 +143,7 @@ export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boo
       <section>
         <h2 className="site-heading music-toolbar">最近聴いた曲</h2>
         {!recent ? (
-          <PendingNote hasError={hasNowError} />
+          <PendingNote hasError={hasNowError} subject="再生履歴" />
         ) : recent.length === 0 ? (
           <p className="music-note">まだ記録はありません</p>
         ) : (
@@ -179,8 +179,14 @@ function groupByDay(recent: ListeningNow["recent"]) {
   return [...days];
 }
 
-function PendingNote({ hasError }: { hasError: boolean }) {
-  return <p className="music-note">{hasError ? "いまは表示できません" : "読み込み中"}</p>;
+function PendingNote({ hasError, subject }: { hasError: boolean; subject: string }) {
+  return (
+    <p className="music-note">
+      {hasError
+        ? `${subject}を取得できませんでした。しばらくしてから再読み込みしてください。`
+        : "読み込み中"}
+    </p>
+  );
 }
 
 function PlaybackPosition({ playback }: { playback: LivePlayback }) {
@@ -234,7 +240,7 @@ function TrackName({
   heading?: ReactNode;
   children?: ReactNode;
 }) {
-  const { artwork, credit } = useCreditedArtwork({ track, isCurrent });
+  const { artwork, credit } = useCreditedArtwork({ track, isCurrent, inList: !isCurrent });
 
   return (
     <div className="music-track">

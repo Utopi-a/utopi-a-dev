@@ -210,7 +210,21 @@ it("切り替えた期間を取得できないとき、前の期間の順位を�
   fireEvent.click(screen.getByRole("button", { name: "30日" }));
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(screen.queryByText("3回")).not.toBeInTheDocument();
-  expect(screen.getByText("いまは表示できません")).toBeInTheDocument();
+  expect(
+    screen.getByText("ランキングを取得できませんでした。しばらくしてから再読み込みしてください。"),
+  ).toBeInTheDocument();
+});
+
+it("再生履歴の取得だけに失敗したときも、取得できたランキングを残す", async () => {
+  respond = (url) =>
+    url.includes("view=now")
+      ? new Response(null, { status: 503 })
+      : summary({ topTracks: [{ ...track, count: 3 }] });
+  await renderFresh(<MusicView />);
+  expect(screen.getByText("3回")).toBeInTheDocument();
+  expect(
+    screen.getByText("再生履歴を取得できませんでした。しばらくしてから再読み込みしてください。"),
+  ).toBeInTheDocument();
 });
 
 it("同じ日に 2 回聴いた同じ曲を、両方とも並べる", async () => {
@@ -512,8 +526,20 @@ const findCovers = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLImageElement>(".music-artwork img"),
 ];
 const findBadges = (container: HTMLElement) => [
-  ...container.querySelectorAll<HTMLImageElement>('img[src="/music/itunes-badge.png"]'),
+  ...container.querySelectorAll<HTMLImageElement>('img[src^="/music/itunes-"]'),
 ];
+const standardBadge = {
+  src: "/music/itunes-badge.png",
+  width: "110",
+  height: "40",
+  name: "夜の歌 / Example Download on iTunes（新しいタブで開く）",
+};
+const smallBadge = {
+  src: "/music/itunes-small.svg",
+  width: "79",
+  height: "16",
+  name: "夜の歌 / Example を iTunes Store で開く（新しいタブで開く）",
+};
 
 /** 再生中・最近・両方の順位に同じ曲を出す */
 const everywhere = (song: typeof itunesTrack | typeof youtubeCovered) =>
@@ -525,31 +551,54 @@ const everywhere = (song: typeof itunesTrack | typeof youtubeCovered) =>
   });
 
 const songPlaces = [
-  { place: "ホーム", View: HomeListening, ranking: null, rows: 1 },
-  { place: "音楽ページの音源別", View: MusicView, ranking: "音源別", rows: 3 },
-  { place: "音楽ページの楽曲別", View: MusicView, ranking: "楽曲別", rows: 3 },
+  { place: "ホーム", View: HomeListening, ranking: null, rows: 1, badges: [standardBadge] },
+  {
+    place: "音楽ページの音源別",
+    View: MusicView,
+    ranking: "音源別",
+    rows: 3,
+    badges: [standardBadge, smallBadge, smallBadge],
+  },
+  {
+    place: "音楽ページの楽曲別",
+    View: MusicView,
+    ranking: "楽曲別",
+    rows: 3,
+    badges: [standardBadge, smallBadge, smallBadge],
+  },
 ];
 
 it.each(songPlaces)("$placeでは、iTunes の画像を使う曲の曲名とバッジを購入ページにつなぐ", async ({
   View,
   ranking,
   rows,
+  badges,
 }) => {
   respond = () => everywhere({ ...itunesTrack, video: youtubeTrack.video });
   const { container } = await renderFresh(<View />);
   if (ranking) fireEvent.click(screen.getByRole("button", { name: ranking }));
 
   const titles = screen.getAllByRole("link", { name: /^夜の歌 \/ Example を iTunes で購入/ });
-  const badges = screen.getAllByRole("link", { name: /^夜の歌 \/ Example Download on iTunes/ });
+  const badgeLinks = findBadges(container).map((badge) => badge.closest("a") as HTMLElement);
   expect(titles).toHaveLength(rows);
-  expect(badges).toHaveLength(rows);
-  for (const link of [...titles, ...badges]) {
+  for (const link of [...titles, ...badgeLinks]) {
     expect(link).toHaveAttribute("href", itunesTrack.itunesUrl);
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   }
-  for (const badge of badges) {
-    expect(badge.querySelector("img")).toHaveAttribute("src", "/music/itunes-badge.png");
+  for (const title of titles) {
+    expect(title).toHaveAttribute("title", title.getAttribute("aria-label"));
   }
+  expect(
+    badgeLinks.map((link) => {
+      const image = link.querySelector("img");
+      return {
+        src: image?.getAttribute("src"),
+        width: image?.getAttribute("width"),
+        height: image?.getAttribute("height"),
+        name: link.getAttribute("aria-label"),
+      };
+    }),
+  ).toEqual(badges);
   expect(findCovers(container)).toHaveLength(rows);
   expect(container.querySelector("a a")).toBeNull();
 });
@@ -583,6 +632,56 @@ it("iTunes のバッジを読み込めなかった曲は更新後も画像を出
   await act(() => vi.advanceTimersByTimeAsync(6_000));
   expect(findBadges(container)).toHaveLength(1);
   expect(findCovers(container)).toHaveLength(1);
+});
+
+it("再生中の曲がなければ、順位の先頭も含めて一覧のすべての行に小型のバッジを付ける", async () => {
+  respond = () =>
+    summary({
+      recent: [{ ...itunesTrack, listenedOn: "2026-12-28" }],
+      topTracks: [
+        { ...itunesTrack, count: 3 },
+        { ...morningItunesTrack, count: 2 },
+      ],
+    });
+  const { container } = await renderFresh(<MusicView />);
+
+  expect(findCovers(container)).toHaveLength(3);
+  expect(findBadges(container).map((badge) => badge.getAttribute("src"))).toEqual(
+    Array(3).fill(smallBadge.src),
+  );
+});
+
+it("一覧で小型のバッジを読み込めない行だけ画像を隠し、その行が次の曲に変われば両方を読み直す", async () => {
+  const listenedOn = "2026-12-28";
+  respond = () =>
+    summary({
+      recent: [
+        { ...itunesTrack, listenedOn },
+        { ...morningItunesTrack, listenedOn },
+      ],
+    });
+  const { container } = await renderFresh(<MusicView />);
+  const countImages = () =>
+    screen.getAllByRole("listitem").map((row) => [findCovers(row).length, findBadges(row).length]);
+
+  fireEvent.error(findBadges(container)[0]);
+  expect(countImages()).toEqual([
+    [0, 0],
+    [1, 1],
+  ]);
+
+  respond = () =>
+    summary({
+      recent: [
+        { ...morningItunesTrack, listenedOn },
+        { ...itunesTrack, listenedOn },
+      ],
+    });
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(countImages()).toEqual([
+    [1, 1],
+    [1, 1],
+  ]);
 });
 
 it.each(songPlaces)("$placeでは、YouTube のサムネイルに元動画への表示を添える", async ({

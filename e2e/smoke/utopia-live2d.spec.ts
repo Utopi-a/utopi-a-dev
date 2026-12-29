@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 test("ゆーとぴあちゃんの Live2D モデルが動き出し、表情を切り替えられる", async ({ page }) => {
+  // 旧版のテクスチャだけがキャッシュに残っていても、新版のモデルと混ぜない。
+  const assets: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/utopia-live2d/")) assets.push(url);
+  });
   await page.goto("/lab/utopia");
   await expect(page.getByRole("heading", { name: "ゆーとぴあちゃん", level: 1 })).toBeVisible();
 
@@ -12,6 +18,16 @@ test("ゆーとぴあちゃんの Live2D モデルが動き出し、表情を切
 
   const smile = page.getByRole("button", { name: "微笑み" });
   await smile.click();
+  await expect
+    .poll(() => assets.some((url) => url.pathname.endsWith("smile.exp3.json")))
+    .toBe(true);
+  const manifest = assets.find((url) => url.pathname.endsWith(".model3.json"));
+  if (!manifest) throw new Error("モデルの定義を取得できません");
+  const directory = new URL(".", manifest).pathname;
+  expect(directory).not.toBe("/utopia-live2d/");
+  expect(assets.some((url) => url.pathname.endsWith(".moc3"))).toBe(true);
+  expect(assets.some((url) => url.pathname.endsWith(".webp"))).toBe(true);
+  expect(assets.filter((url) => !url.pathname.startsWith(directory))).toEqual([]);
   await expect(smile).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "通常" })).toHaveAttribute("aria-pressed", "false");
 });

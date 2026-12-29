@@ -10,7 +10,7 @@ import {
   isPointOnMesh,
 } from "@/features/utopia-live2d/utopia-motion-controller";
 
-const MODEL_URL = "/utopia-live2d/utopia.model3.json";
+const MODEL_PATH = process.env.NEXT_PUBLIC_UTOPIA_MODEL_PATH;
 const REACTION_MILLISECONDS = 2200;
 // 句読点で音声が途切れても、相手からカーソルへ視線が跳ねないようにする。
 const SPEECH_GAZE_HOLD_SECONDS = 0.5;
@@ -124,7 +124,9 @@ export function UtopiaLive2DStage({
         }
       });
       // 待機モーションで個別に付けた首と胴の動きに、エンジンの周期運動を重ねない。
-      await Live2DFactory.setupLive2DModel(model, MODEL_URL, { breathDepth: 0 });
+      await Live2DFactory.setupLive2DModel(model, `${MODEL_PATH}/utopia.model3.json`, {
+        breathDepth: 0,
+      });
       if (disposed) {
         return;
       }
@@ -366,7 +368,7 @@ export function UtopiaLive2DStage({
     <div className="relative aspect-[2/3] w-full max-w-md [mask-image:linear-gradient(to_bottom,#000_86%,transparent)]">
       {status !== "ready" ? (
         <Image
-          src="/utopia-live2d/poster.webp"
+          src={`${MODEL_PATH}/poster.webp`}
           alt=""
           fill
           priority

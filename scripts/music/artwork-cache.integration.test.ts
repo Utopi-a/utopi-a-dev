@@ -31,18 +31,24 @@ let submitListens: typeof import("@/app/api/music/1/submit-listens/route").POST;
 let submitPlayback: typeof import("@/app/api/music/1/playback/route").POST;
 let getMusic: typeof import("@/app/api/music/route").GET;
 let refreshArtwork: typeof import("@/features/music/artwork-cache").refreshArtwork;
+let backfillTrackLocalization: typeof import("@/features/music/artwork-cache").backfillTrackLocalization;
 const fetchStub = vi.fn<typeof fetch>();
 const searchDeezer = vi.fn<(query: string) => Response | Promise<Response>>();
 
-function deezerFound(query: string) {
+function deezerFound(query: string, artistName = "Example") {
   const song = {
     id: 1,
     title: query.replace(/ Example$/, ""),
     duration: 180,
-    artist: { id: 10, name: "Example" },
+    artist: { id: 10, name: artistName },
     album: { title: "Album", cover_medium: COVER_URL },
   };
   return Response.json({ total: 1, data: [song] });
+}
+
+/** 曲の検索では日本語名、アーティスト検索では Example として返る、同じ ID のアーティスト。 */
+function deezerLocalized(query: string) {
+  return deezerFound(query, "見本楽団");
 }
 
 function deezerMissed() {
@@ -53,6 +59,9 @@ async function respondAsProvider(input: Parameters<typeof fetch>[0]) {
   const { host, pathname, searchParams } = new URL(String(input));
   if (host === "api.deezer.com" && pathname === "/search") {
     return searchDeezer(searchParams.get("q") ?? "");
+  }
+  if (host === "api.deezer.com" && pathname === "/search/artist") {
+    return Response.json({ data: [{ id: 10, name: "Example" }] });
   }
   if (host === "snapshot.search.nicovideo.jp") return Response.json({ data: [] });
   if (host === "musicbrainz.org" && pathname === "/ws/2/recording/") {
@@ -97,7 +106,7 @@ beforeAll(async () => {
   ({ POST: submitListens } = await import("@/app/api/music/1/submit-listens/route"));
   ({ POST: submitPlayback } = await import("@/app/api/music/1/playback/route"));
   ({ GET: getMusic } = await import("@/app/api/music/route"));
-  ({ refreshArtwork } = await import("@/features/music/artwork-cache"));
+  ({ refreshArtwork, backfillTrackLocalization } = await import("@/features/music/artwork-cache"));
 });
 
 afterAll(async () => {
@@ -122,7 +131,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", fetchStub);
   searchDeezer.mockReset().mockImplementation(deezerFound);
   scheduled.length = 0;
-  await sql`truncate music_listen, music_now_playing, music_track_work, music_artwork`;
+  await sql`truncate music_listen, music_now_playing, music_track_work, music_artwork, music_track_localization`;
 });
 
 afterEach(() => {
@@ -212,6 +221,27 @@ async function readMusic() {
 
 function track(title: string) {
   return { title, artist: "Example", durationMs: null, releaseMbid: null };
+}
+
+function timedTrack(title: string) {
+  return { ...track(title), durationMs: 180_000 };
+}
+
+async function readLocalizations() {
+  return [...(await sql`select * from music_track_localization order by title`)];
+}
+
+function localizedRow(title: string) {
+  const localized = buildListenKeys({ title, artist: "見本楽団" });
+  return {
+    track_key: buildListenKeys({ title, artist: "Example" }).trackKey,
+    localized_track_key: localized.trackKey,
+    localized_artist_key: localized.artistKey,
+    title,
+    artist: "見本楽団",
+    deezer_track_id: "1",
+    deezer_artist_id: "10",
+  };
 }
 
 it("保存と応答の後に検索し、見つけた画像をすべての曲の表示に出す", async () => {
@@ -537,3 +567,130 @@ it("Topic の有無をまたいで同じ画像を使い、元の表記を残し�
   const [raw] = await sql`select title, artist from music_listen order by listened_at limit 1`;
   expect(raw).toEqual({ title: "】夜の歌／Example", artist: "Example  - Topic" });
 });
+
+it("再生した曲の日本語名を元のキーに対応づけて保存し、履歴を変えず、期限内は検索し直さない", async () => {
+  searchDeezer.mockImplementation(deezerLocalized);
+  const info = { duration_ms: 180_000 };
+  const payload = [listen({ at: "2026-12-28T02:00:00Z", info })];
+  expect(await submit({ type: "single", payload })).toBe(200);
+  await runScheduled();
+  expect(await readLocalizations()).toEqual([localizedRow("夜の歌")]);
+  expect([...(await sql`select title, artist, track_key from music_listen`)]).toEqual([
+    { title: "夜の歌", artist: "Example", track_key: localizedRow("夜の歌").track_key },
+  ]);
+
+  fetchStub.mockClear();
+  await play({ info });
+  expect(fetchStub).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["日本語名が分からない", deezerFound],
+  ["曲が見つからない", deezerMissed],
+  ["検索に失敗した", () => new Response(null, { status: 503 })],
+])("画像の期限後の検索で%sときも、登録済みの日本語名を残す", async (_name, respond) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  searchDeezer.mockImplementation(deezerLocalized);
+  await refreshArtwork({ tracks: [timedTrack("夜の歌")] });
+
+  vi.setSystemTime(NOW.getTime() + 30 * DAY);
+  searchDeezer.mockClear().mockImplementation(respond);
+  await refreshArtwork({ tracks: [timedTrack("夜の歌")] });
+  expect(searchDeezer).toHaveBeenCalled();
+  expect(await readLocalizations()).toEqual([localizedRow("夜の歌")]);
+});
+
+it("別の処理に引き継がれた検索が遅れて終わっても、日本語名を保存しない", async () => {
+  let finishFirst: (response: Response) => void = () => {};
+  searchDeezer.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishFirst = resolve;
+    }),
+  );
+  const first = refreshArtwork({ tracks: [timedTrack("夜の歌")] });
+  await vi.waitFor(() => expect(searchDeezer).toHaveBeenCalledTimes(1));
+
+  vi.setSystemTime(Date.now() + 2 * MINUTE);
+  await refreshArtwork({ tracks: [timedTrack("夜の歌")] });
+  finishFirst(deezerLocalized("夜の歌 Example"));
+  await first;
+  expect(await readLocalizations()).toEqual([]);
+});
+
+it("日本語名を保存できなければ画像も確定せず、2 分後の検索で両方を保存する", async () => {
+  searchDeezer.mockImplementation(deezerLocalized);
+  const tracks = [timedTrack("夜の歌")];
+  await sql`alter table music_track_localization rename to music_track_localization_hidden`;
+  try {
+    await expect(refreshArtwork({ tracks })).rejects.toThrow();
+  } finally {
+    await sql`alter table music_track_localization_hidden rename to music_track_localization`;
+  }
+  expect([...(await sql`select url from music_artwork`)]).toEqual([{ url: null }]);
+
+  vi.setSystemTime(NOW.getTime() + 2 * MINUTE);
+  expect(await refreshArtwork({ tracks })).toEqual({ found: 1, missed: 0, failed: 0 });
+  expect([...(await sql`select url from music_artwork`)]).toEqual([{ url: COVER_URL }]);
+  expect(await readLocalizations()).toEqual([localizedRow("夜の歌")]);
+});
+
+it("一括照合は画像の期限内でも照合し、日本語名だけを保存して、登録済みの曲は送らない", async () => {
+  const tracks = [timedTrack("夜の歌")];
+  await refreshArtwork({ tracks });
+  const artwork = [...(await sql`select * from music_artwork`)];
+  expect(artwork).toHaveLength(1);
+  expect(await readLocalizations()).toEqual([]);
+
+  searchDeezer.mockImplementation(deezerLocalized);
+  expect(
+    await backfillTrackLocalization({ tracks: [...tracks, ...tracks, timedTrack("朝の歌")] }),
+  ).toEqual({ localized: 2, missed: 0, failed: 0, skipped: 0 });
+  expect(await readLocalizations()).toEqual(
+    expect.arrayContaining([localizedRow("夜の歌"), localizedRow("朝の歌")]),
+  );
+  expect([...(await sql`select * from music_artwork`)]).toEqual(artwork);
+
+  fetchStub.mockClear();
+  expect(await backfillTrackLocalization({ tracks })).toEqual({
+    localized: 0,
+    missed: 0,
+    failed: 0,
+    skipped: 1,
+  });
+  expect(fetchStub).not.toHaveBeenCalled();
+});
+
+it("一括照合は途中の曲に失敗しても残りへ進み、結果ごとの曲数を返す", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  searchDeezer.mockImplementation((query) => {
+    if (query.startsWith("壊れた歌")) return new Response(null, { status: 503 });
+    if (query.startsWith("無い歌")) return deezerMissed();
+    return deezerLocalized(query);
+  });
+  const tracks = ["壊れた歌", "無い歌", "夜の歌"].map(timedTrack);
+  expect(await backfillTrackLocalization({ tracks })).toEqual({
+    localized: 1,
+    missed: 1,
+    failed: 1,
+    skipped: 0,
+  });
+  expect(await readLocalizations()).toEqual([localizedRow("夜の歌")]);
+  expect([...(await sql`select * from music_artwork`)]).toEqual([]);
+  expect(JSON.stringify(log.mock.calls)).not.toContain("壊れた歌");
+});
+
+it.each(["MUSIC_PUBLIC", "MUSIC_ARTWORK_LOOKUP"])(
+  "%s が無効なら、一括照合でも曲名を送らない",
+  async (name) => {
+    vi.stubEnv(name, "false");
+    searchDeezer.mockImplementation(deezerLocalized);
+    expect(await backfillTrackLocalization({ tracks: [timedTrack("夜の歌")] })).toEqual({
+      localized: 0,
+      missed: 0,
+      failed: 0,
+      skipped: 0,
+    });
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(await readLocalizations()).toEqual([]);
+  },
+);

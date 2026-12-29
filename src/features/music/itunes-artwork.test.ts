@@ -118,6 +118,7 @@ describe("一致の判定", () => {
     { name: "国外の価格", song: { currency: "USD" } },
     { name: "違う曲名", song: { trackName: "Ame (B)" } },
     { name: "客演付きの曲名", song: { trackName: "Ame (A) [feat. Guest]" } },
+    { name: "オムニバス盤", song: { collectionArtistName: "Various Artists" } },
     { name: "違う名義", song: { artistName: "Sample Artist & Guest" } },
     { name: "3 秒を超える尺の差", song: { trackTimeMillis: 203_001 } },
     { name: "尺の無い曲", song: { trackTimeMillis: undefined } },
@@ -144,6 +145,13 @@ describe("一致の判定", () => {
 });
 
 describe("複数の候補", () => {
+  it("オムニバス盤の方が尺が近くても本人名義を使う", async () => {
+    respond(
+      buildSong({ collectionArtistName: TRACK.artist }),
+      buildAlbumSong({ trackTimeMillis: 200000, collectionArtistName: "Various Artists" }),
+    );
+    await expect(lookup(TRACK)).resolves.toEqual({ url: ARTWORK, itunesUrl: ITUNES_URL });
+  });
   it("尺が最も近い作品の画像と URL を組で返す", async () => {
     respond(buildSong(), buildAlbumSong({ trackTimeMillis: 199_900 }));
     await expect(lookup(TRACK)).resolves.toEqual({

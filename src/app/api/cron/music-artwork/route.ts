@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { retryArtwork } from "@/features/music/retry-artwork";
 
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 function respond({ body, status = 200 }: { body: object; status?: number }) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -21,7 +21,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    return respond({ body: await retryArtwork() });
+    // 1 曲の検索で複数のサービスを順に待つ。最後の 3 曲が終わる時間を残す。
+    const deadline = performance.now() + 45000;
+    const total = { found: 0, missed: 0, failed: 0 };
+    for (let batch = 0; batch < 4 && performance.now() < deadline; batch++) {
+      const { found, missed, failed } = await retryArtwork();
+      total.found += found;
+      total.missed += missed;
+      total.failed += failed;
+      if (found + missed + failed === 0) break;
+    }
+    return respond({ body: total });
   } catch {
     // Drizzle のエラーは SQL の引数を持つので、中身はログに出さない
     console.error("[music] failed to retry artwork");

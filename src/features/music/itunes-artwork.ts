@@ -36,6 +36,7 @@ const songResult = z.object({
   trackCensoredName: z.string().nullish(),
   artistName: z.string(),
   collectionName: z.string(),
+  collectionArtistName: z.string().nullish(),
   collectionCensoredName: z.string().nullish(),
   trackTimeMillis: z.number().positive(),
   trackViewUrl: z.string(),
@@ -151,6 +152,7 @@ export async function lookupItunesArtwork(
     (song) =>
       isSameName(song.trackName, title) &&
       isSameName(song.artistName, artist) &&
+      (!song.collectionArtistName || isSameName(song.collectionArtistName, artist)) &&
       Math.abs(song.trackTimeMillis - durationMs) <= DURATION_TOLERANCE_MS &&
       !isAlternateVersion({ title, song }),
   );

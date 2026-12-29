@@ -308,3 +308,18 @@ it("公開を止めても履歴にない期限切れの YouTube URL だけは破
   });
   expect(fetchStub).not.toHaveBeenCalled();
 });
+
+it("定期実行は最大12曲で区切り、次の実行で残りを処理する", async () => {
+  for (let i = 0; i < 13; i++) await addListen({ title: "曲" + i });
+  expect(await (await callCron(`Bearer ${SECRET}`)).json()).toEqual({
+    found: 12,
+    missed: 0,
+    failed: 0,
+  });
+  expect(new Set(takeSearches()).size).toBe(12);
+  expect(await (await callCron(`Bearer ${SECRET}`)).json()).toEqual({
+    found: 1,
+    missed: 0,
+    failed: 0,
+  });
+});

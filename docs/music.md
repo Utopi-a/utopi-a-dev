@@ -261,7 +261,7 @@ pnpm dlx tsx scripts/music/link-work.ts --apply < /path/to/links.json
 
 Deezer でアルバム画像を探します。検索結果の曲名にだけ `(feat. 客演者名)` が付く場合は、候補が 1 件で、曲名の本体と名義が一致し、別バージョンの表記がなく、長さの差が 1 秒以内なら画像を使います。見つからない場合はニコニコの動画検索と投稿者情報を照合します。
 
-次に、`MUSIC_ITUNES_LOOKUP=true` の場合は [iTunes Search API](https://performance-partners.apple.com/search-api) で日本のストアを検索します。曲の長さが分からない場合は検索しません。名義と曲名が一致し、長さの差が 3 秒以内で、円建ての単曲価格が付いた候補に絞ります。別版や同名の別人を区別できない場合、最も長さの近い候補で画像が分かれる場合は使いません。検索はプロセスごとに 1 分間に最大 18 回です。
+次に、`MUSIC_ITUNES_LOOKUP=true` の場合は [iTunes Search API](https://performance-partners.apple.com/search-api) で日本のストアを検索します。曲の長さが分からない場合は検索しません。名義と曲名が一致し、長さの差が 3 秒以内で、円建ての単曲価格が付いた候補に絞ります。アルバムの名義が異なる場合、別版や同名の別人を区別できない場合、最も長さの近い候補で画像が分かれる場合は使いません。検索はプロセスごとに 1 分間に最大 18 回です。
 
 `YOUTUBE_API_KEY` があれば、続けて YouTube Data API v3 で動画を探します。歌ってみた動画では投稿チャンネルと曲名を照合し、歌唱者の表記も確認します。候補の動画 ID が 1 つに絞れない場合は使いません。403 または 429 が返ると、そのプロセスでは 1 時間検索を休みます。キーは YouTube Data API v3 専用に制限します。
 
@@ -279,7 +279,7 @@ Deezer でアルバム画像を探します。検索結果の曲名にだけ `(f
 
 配信前に migration `0026_music_itunes_url` を適用します。旧版へ戻す場合は、先に自動検索を止め、Apple と YouTube の自動検索結果を無効にします。旧版には購入先の表示と閲覧者の同意の処理がありません。
 
-期限後は曲を再び受信するか、毎日午前 4 時台（日本時間）の Vercel Cron で再検索します。`GET /api/cron/music-artwork` は `Authorization: Bearer <CRON_SECRET>` を確認し、未検索・期限切れの曲を待ち時間の長い順に最大 3 曲調べ、`found`、`missed`、`failed` の件数を返します。全件が 0 ならその時点の対象はありません。公開や検索を止めている間も、期限切れの YouTube の画像 URL はこの定期処理で削除します。
+期限後は曲を再び受信するか、毎日午前 4 時台（日本時間）の Vercel Cron で再検索します。`GET /api/cron/music-artwork` は `Authorization: Bearer <CRON_SECRET>` を確認し、未検索・期限切れの曲を待ち時間の長い順に 3 曲ずつ最大 12 曲調べ、`found`、`missed`、`failed` の件数を返します。開始から 45 秒を過ぎると次の 3 曲には進みません。すべての件数が 0 ならその時点の対象はありません。公開や検索を止めている間も、期限切れの YouTube の画像 URL はこの定期処理で削除します。
 
 `MUSIC_YOUTUBE_COVERS` は JSON の配列です。アーティスト名と整形後の曲名が一致する曲に使います。`videoId` は 11 文字の動画 ID だけを受け付け、不正な項目は無視します。
 

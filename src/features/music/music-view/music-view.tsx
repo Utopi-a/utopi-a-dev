@@ -38,7 +38,7 @@ export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boo
     <>
       <header className="pf-page-head">
         <h1 className="site-title">音楽</h1>
-        {youtubeAvailable && <YoutubePreferences />}
+        <YoutubePreferences available={youtubeAvailable} />
       </header>
 
       {nowPlaying ? (

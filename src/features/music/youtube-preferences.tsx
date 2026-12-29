@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 
-export function YoutubePreferences() {
+export function YoutubePreferences({ available }: { available: boolean }) {
   const [enabled, setEnabled] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setEnabled(document.cookie.split("; ").includes("music-youtube=1"));
   }, []);
+
+  // キーを外した後も、以前に同意した人は保存済みの設定を取り消せる。
+  if (!available && !enabled) return null;
 
   function toggle() {
     // biome-ignore lint/suspicious/noDocumentCookie: Cookie Store API がないブラウザでも表示の選択を保存する。

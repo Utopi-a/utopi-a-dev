@@ -210,7 +210,21 @@ it("切り替えた期間を取得できないとき、前の期間の順位を�
   fireEvent.click(screen.getByRole("button", { name: "30日" }));
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(screen.queryByText("3回")).not.toBeInTheDocument();
-  expect(screen.getByText("いまは表示できません")).toBeInTheDocument();
+  expect(
+    screen.getByText("ランキングを取得できませんでした。しばらくしてから再読み込みしてください。"),
+  ).toBeInTheDocument();
+});
+
+it("再生履歴の取得だけに失敗したときも、取得できたランキングを残す", async () => {
+  respond = (url) =>
+    url.includes("view=now")
+      ? new Response(null, { status: 503 })
+      : summary({ topTracks: [{ ...track, count: 3 }] });
+  await renderFresh(<MusicView />);
+  expect(screen.getByText("3回")).toBeInTheDocument();
+  expect(
+    screen.getByText("再生履歴を取得できませんでした。しばらくしてから再読み込みしてください。"),
+  ).toBeInTheDocument();
 });
 
 it("同じ日に 2 回聴いた同じ曲を、両方とも並べる", async () => {

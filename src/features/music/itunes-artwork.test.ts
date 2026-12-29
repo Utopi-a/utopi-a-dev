@@ -251,3 +251,61 @@ describe("障害と混雑", () => {
     expect(fetchMock).toHaveBeenCalledTimes(19);
   });
 });
+
+describe("動画と同名のシングル", () => {
+  it.each([
+    185000, 215000,
+  ])("別の収録盤でも長さを確認できたら15秒差まで同名シングルを選ぶ (%i)", async (trackTimeMillis) => {
+    respond(
+      buildSong({ trackTimeMillis }),
+      buildAlbumSong({ trackTimeMillis: trackTimeMillis === 185000 ? 186000 : 214000 }),
+    );
+    await expect(lookup(TRACK)).resolves.toEqual({ url: ARTWORK, itunesUrl: ITUNES_URL });
+  });
+  it.each([
+    { name: "15秒を超える", ms: 215001, other: 215002 },
+    { name: "盤ごとの長さが違う", ms: 210000, other: 206000 },
+    { name: "別の歌手の同名曲", ms: 210000, other: 209000, extra: { artistId: 5001 } },
+    {
+      name: "別の収録盤がライブ版",
+      ms: 210000,
+      other: 209000,
+      extra: { collectionName: "Live in Tokyo" },
+    },
+    { name: "同一盤の重複", ms: 210000, other: 209000, extra: { collectionId: 1001 } },
+  ])("$name の場合は採用しない", async ({ ms, other, extra }) => {
+    respond(
+      buildSong({ trackTimeMillis: ms }),
+      buildAlbumSong({ trackTimeMillis: other, ...extra }),
+    );
+    await expect(lookup(TRACK)).resolves.toBeNull();
+  });
+});
+
+describe("複数名義の作品", () => {
+  it.each([
+    {
+      collectionName: "Game Original Soundtrack Vol.4",
+      collectionArtistName: "First、Sample Artist、Last",
+    },
+    { collectionName: "Animation Master 03 Ame (A)", collectionArtistName: "Various Artists" },
+  ])("本人名義の盤がなく、曲と作品の対応を確認できる $collectionName を採用する", async (album) => {
+    respond(buildSong(album));
+    await expect(lookup(TRACK)).resolves.toEqual({ url: ARTWORK, itunesUrl: ITUNES_URL });
+  });
+  it.each([
+    {
+      collectionName: "Game Original Soundtrack Vol.4",
+      collectionArtistName: "Other Sample Artist、Last",
+    },
+    { collectionName: "Best of Ame (A) 2026", collectionArtistName: "Various Artists" },
+    {
+      collectionName: "Animation Master 03 Ame (A)",
+      collectionArtistName: "Various Artists",
+      trackTimeMillis: 204000,
+    },
+  ])("作品や名義、長さが合わない $collectionName は採用しない", async (album) => {
+    respond(buildSong(album));
+    await expect(lookup(TRACK)).resolves.toBeNull();
+  });
+});

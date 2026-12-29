@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeName } from "@/features/music/track-identity";
+import { VIDEO_DURATION_TOLERANCE_MS } from "@/features/music/video-duration";
 
 const SEARCH_URL = "https://snapshot.search.nicovideo.jp/api/v2/snapshot/video/contents/search";
 const THUMB_INFO_URL = "https://ext.nicovideo.jp/api/getthumbinfo/";
@@ -33,11 +34,16 @@ export async function lookupNicoArtwork({
   if (durationMs === null || !title.trim() || !artist.trim()) return null;
 
   const videos = await searchVideos(title);
-  const matches = videos.filter(
+  const candidates = videos.filter(
     (video) =>
       normalizeName(video.title) === normalizeName(title) &&
-      Math.abs(video.lengthSeconds * 1000 - durationMs) <= DURATION_TOLERANCE_MS,
+      video.lengthSeconds > 0 &&
+      Math.abs(video.lengthSeconds * 1000 - durationMs) <= VIDEO_DURATION_TOLERANCE_MS,
   );
+  const close = candidates.filter(
+    (video) => Math.abs(video.lengthSeconds * 1000 - durationMs) <= DURATION_TOLERANCE_MS,
+  );
+  const matches = close.length ? close : candidates;
   if (matches.length !== 1) return null;
 
   const [{ contentId, thumbnailUrl }] = matches;

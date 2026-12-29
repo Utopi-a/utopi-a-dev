@@ -249,7 +249,7 @@ test("ニコニコだけが障害で、ほかに一致が無ければ例外に�
   await expect(lookupArtwork(track)).rejects.toThrow("Nico search failed");
 });
 
-test("どちらにも無ければ、キーをヘッダーで渡して YouTube を探す", async () => {
+test("ほかの検索先で見つからなければ、キーをヘッダーで渡して YouTube を探す", async () => {
   vi.stubEnv("YOUTUBE_API_KEY", "test-key");
   respondWith({
     [COMBINED]: songs(),
@@ -359,11 +359,11 @@ function sentTo(host: string) {
   return requests.filter(({ url }) => url.host === host);
 }
 
-test("ほかの検索先に無ければ、MusicBrainz で一致した録音の作品の画像を使う", async () => {
+test("同意前にも表示できる MusicBrainz の画像を優先し、YouTube を呼ばない", async () => {
   vi.stubEnv("YOUTUBE_API_KEY", "test-key");
   respondWith({
     [COMBINED]: songs(),
-    [YOUTUBE]: { items: [] },
+    [YOUTUBE]: { items: [video()] },
     [RECORDING_SEARCH]: recordings(
       recording({
         id: "66666666-6666-4666-8666-666666666666",
@@ -380,7 +380,6 @@ test("ほかの検索先に無ければ、MusicBrainz で一致した録音の�
   expect(requests.map(({ url }) => url.host)).toEqual([
     "api.deezer.com",
     "snapshot.search.nicovideo.jp",
-    "www.googleapis.com",
     "musicbrainz.org",
     "coverartarchive.org",
   ]);
@@ -876,12 +875,16 @@ test("ラブライブ！というアルバム名をライブ録音と誤認し�
 });
 
 test.each([
-  ["PT3M10S", null],
-  ["PT3M24S", null],
+  ["PT3M4S", null],
+  ["PT3M5S", FOUND_VIDEO],
+  ["PT3M10S", FOUND_VIDEO],
+  ["PT3M24S", FOUND_VIDEO],
+  ["PT3M35S", FOUND_VIDEO],
+  ["PT3M36S", null],
   ["PT3M23S", FOUND_VIDEO],
   ["PT0S", null],
   ["invalid", null],
-])("動画の長さ %s が再生時間の前後3秒以内の場合だけ採用する", async (duration, expected) => {
+])("動画の長さ %s が再生時間の前後15秒以内の場合だけ採用する", async (duration, expected) => {
   vi.stubEnv("YOUTUBE_API_KEY", "test-key");
   respondWith({
     [COMBINED]: songs(),
@@ -890,5 +893,22 @@ test.each([
       items: [{ id: "abcdefghijk", contentDetails: { duration } }],
     },
   });
-  expect(await lookupArtwork(track)).toBe(expected);
+  expect(await lookupArtwork({ ...track, durationMs: 200_000 })).toBe(expected);
+});
+
+test("MusicBrainz が一時的に使えなくても YouTube の照合は続ける", async () => {
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({
+    [COMBINED]: songs(),
+    [RECORDING_SEARCH]: new Error("offline"),
+    [YOUTUBE]: { items: [video()] },
+  });
+  expect(await lookupArtwork(track)).toBe(FOUND_VIDEO);
+  expect(requests.map(({ url }) => url.host)).toEqual([
+    "api.deezer.com",
+    "snapshot.search.nicovideo.jp",
+    "musicbrainz.org",
+    "www.googleapis.com",
+    "www.googleapis.com",
+  ]);
 });

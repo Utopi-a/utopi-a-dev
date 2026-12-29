@@ -71,8 +71,13 @@ it.each([
 it.each([
   [178, thumbnailUrl],
   [182, thumbnailUrl],
-  [177, null],
-  [183, null],
+  [177, thumbnailUrl],
+  [183, thumbnailUrl],
+  [165, thumbnailUrl],
+  [195, thumbnailUrl],
+  [164, null],
+  [196, null],
+  [0, null],
 ])("180 秒の曲に対する %i 秒の動画は %s になる", async (lengthSeconds, expected) => {
   respondWith({ videos: [{ ...video, lengthSeconds }] });
   await expect(lookupNicoArtwork(track)).resolves.toBe(expected);
@@ -170,4 +175,28 @@ it("壊れた JSON の例外に、応答の中身を含めない", async () => {
   expect(error).toBeInstanceOf(Error);
   expect((error as Error).message).not.toContain("夜の歌");
   expect((error as Error).cause).toBeUndefined();
+});
+
+it("同じ題名のMVが増えても2秒以内の候補を優先する", async () => {
+  respondWith({ videos: [video, { ...video, contentId: "sm102", lengthSeconds: 192 }] });
+  await expect(lookupNicoArtwork(track)).resolves.toBe(thumbnailUrl);
+});
+
+it("15秒以内に複数の候補が残るときは選ばない", async () => {
+  respondWith({
+    videos: [
+      { ...video, lengthSeconds: 168 },
+      { ...video, contentId: "sm102", lengthSeconds: 192 },
+    ],
+  });
+  await expect(lookupNicoArtwork(track)).resolves.toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("15秒以内でも投稿者が異なるときは選ばない", async () => {
+  respondWith({
+    videos: [{ ...video, lengthSeconds: 194 }],
+    info: buildThumbInfo("<user_nickname>Other</user_nickname>"),
+  });
+  await expect(lookupNicoArtwork(track)).resolves.toBeNull();
 });

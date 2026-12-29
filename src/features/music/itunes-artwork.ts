@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ArtworkInput } from "@/features/music/artwork-lookup";
 import { cleanArtistName, cleanTrackTitle, normalizeName } from "@/features/music/track-identity";
+import { VIDEO_DURATION_TOLERANCE_MS } from "@/features/music/video-duration";
 
 const SEARCH_URL = "https://itunes.apple.com/search";
 const TIMEOUT_MS = 3_000;
@@ -110,6 +111,45 @@ function pickClosestSong({ songs, durationMs }: { songs: Song[]; durationMs: num
   return new Set(closest.map(({ artworkUrl100 }) => artworkUrl100)).size === 1 ? closest[0] : null;
 }
 
+function isSharedRelease(song: Song) {
+  const credit = song.collectionArtistName;
+  if (!credit) return false;
+  const album = normalizeName(song.collectionName);
+  if (/soundtrack|サウンドトラック/.test(album)) {
+    return credit.split(/[,、]/).some((name) => isSameName(name, song.artistName));
+  }
+  // 複数名義のシリーズ盤は、巻番号の後に曲名そのものが付いたものだけに絞る。
+  if (normalizeName(credit) !== "various artists") return false;
+  for (const number of album.matchAll(/\b\d+ /g)) {
+    if (isSameName(album.slice(number.index + number[0].length), song.trackName)) return true;
+  }
+  return false;
+}
+
+function selectRecording({ songs, durationMs }: { songs: Song[]; durationMs: number }) {
+  const own = songs.filter(
+    (s) => !s.collectionArtistName || isSameName(s.collectionArtistName, s.artistName),
+  );
+  const close = (s: Song) => Math.abs(s.trackTimeMillis - durationMs) <= DURATION_TOLERANCE_MS;
+  const direct = own.filter(close);
+  if (direct.length) return pickClosestSong({ songs: direct, durationMs });
+
+  if (new Set(songs.map((song) => song.artistId)).size !== 1) return null;
+  const shared = songs.filter((s) => close(s) && isSharedRelease(s));
+  if (shared.length) return shared.length === 1 ? shared[0] : null;
+
+  // MV 表記を含まない履歴もある。尺の差を広げるのは、同名シングルの長さを別の盤でも確認できた場合だけ。
+  const singles = own.filter((s) => isSameName(s.collectionName, `${s.trackName} - Single`));
+  const [single] = singles;
+  if (singles.length !== 1 || !single) return null;
+  const confirmed = own.some(
+    (s) =>
+      s.collectionId !== single.collectionId &&
+      Math.abs(single.trackTimeMillis - s.trackTimeMillis) <= DURATION_TOLERANCE_MS,
+  );
+  return confirmed ? single : null;
+}
+
 function isArtworkUrl(value: string) {
   const url = URL.parse(value);
   return (
@@ -152,11 +192,10 @@ export async function lookupItunesArtwork(
     (song) =>
       isSameName(song.trackName, title) &&
       isSameName(song.artistName, artist) &&
-      (!song.collectionArtistName || isSameName(song.collectionArtistName, artist)) &&
-      Math.abs(song.trackTimeMillis - durationMs) <= DURATION_TOLERANCE_MS &&
+      Math.abs(song.trackTimeMillis - durationMs) <= VIDEO_DURATION_TOLERANCE_MS &&
       !isAlternateVersion({ title, song }),
   );
-  const song = pickClosestSong({ songs, durationMs });
+  const song = selectRecording({ songs, durationMs });
   if (!song || !isArtworkUrl(song.artworkUrl100)) return null;
   const itunesUrl = buildItunesUrl(song);
   return itunesUrl ? { url: song.artworkUrl100, itunesUrl } : null;

@@ -4,6 +4,7 @@ import { lookupItunesArtwork } from "@/features/music/itunes-artwork";
 import { lookupMusicBrainzArtwork } from "@/features/music/musicbrainz-artwork";
 import { lookupNicoArtwork } from "@/features/music/nico-artwork";
 import { cleanArtistName, cleanTrackTitle, normalizeName } from "@/features/music/track-identity";
+import { VIDEO_DURATION_TOLERANCE_MS } from "@/features/music/video-duration";
 
 export type ArtworkInput = { title: string; artist: string; durationMs: number | null };
 
@@ -554,7 +555,8 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
     if (!duration) return null;
     const [, hours = "0", minutes = "0", seconds = "0"] = duration;
     const length = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
-    if (!length || Math.abs(length * 1000 - track.durationMs) > 3000) return null;
+    if (!length || Math.abs(length * 1000 - track.durationMs) > VIDEO_DURATION_TOLERANCE_MS)
+      return null;
   }
   return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
@@ -588,8 +590,9 @@ export async function lookupTrackMetadata(
       itunesUrl = found?.itunesUrl;
       return found?.url;
     },
-    () => lookupYoutubeArtwork(cleaned),
     () => lookupMusicBrainzArtwork(timedTrack),
+    // API から取得した動画は閲覧者が表示を許可するまで使えないため、最後に探す。
+    () => lookupYoutubeArtwork(cleaned),
   ]) {
     try {
       const url = await lookup();

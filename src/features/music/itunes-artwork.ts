@@ -27,6 +27,8 @@ const searchResponse = z.object({ results: z.array(z.unknown()) });
 const appleId = z.number().int().positive();
 const songResult = z.object({
   kind: z.literal("song"),
+  trackPrice: z.number().positive(),
+  currency: z.literal("JPY"),
   trackId: appleId,
   artistId: appleId,
   collectionId: appleId,

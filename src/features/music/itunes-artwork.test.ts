@@ -21,6 +21,8 @@ function buildSong(overrides: Record<string, unknown> = {}) {
     trackViewUrl: "https://music.apple.com/jp/album/ame-a/1001?i=2001&uo=4",
     previewUrl: "https://audio-ssl.itunes.apple.com/preview.m4a",
     artworkUrl100: ARTWORK,
+    trackPrice: 255,
+    currency: "JPY",
     trackTimeMillis: 200_500,
     ...overrides,
   };
@@ -111,6 +113,9 @@ describe("一致の判定", () => {
   });
 
   it.each([
+    { name: "単曲購入不可", song: { trackPrice: -1 } },
+    { name: "価格不明", song: { trackPrice: undefined } },
+    { name: "国外の価格", song: { currency: "USD" } },
     { name: "違う曲名", song: { trackName: "Ame (B)" } },
     { name: "客演付きの曲名", song: { trackName: "Ame (A) [feat. Guest]" } },
     { name: "違う名義", song: { artistName: "Sample Artist & Guest" } },

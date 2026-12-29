@@ -512,7 +512,7 @@ const findCovers = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLImageElement>(".music-artwork img"),
 ];
 const findBadges = (container: HTMLElement) => [
-  ...container.querySelectorAll<HTMLImageElement>('img[src="/music/itunes-badge.svg"]'),
+  ...container.querySelectorAll<HTMLImageElement>('img[src="/music/itunes-badge.png"]'),
 ];
 
 /** 再生中・最近・両方の順位に同じ曲を出す */
@@ -548,7 +548,7 @@ it.each(songPlaces)("$placeでは、iTunes の画像を使う曲の曲名とバ�
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   }
   for (const badge of badges) {
-    expect(badge.querySelector("img")).toHaveAttribute("src", "/music/itunes-badge.svg");
+    expect(badge.querySelector("img")).toHaveAttribute("src", "/music/itunes-badge.png");
   }
   expect(findCovers(container)).toHaveLength(rows);
   expect(container.querySelector("a a")).toBeNull();

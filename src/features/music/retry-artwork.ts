@@ -1,4 +1,4 @@
-import { asc, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, like, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { musicArtwork, musicListen } from "@/db/schema/music";
 import { isArtworkLookupEnabled, refreshArtwork } from "@/features/music/artwork-cache";
@@ -50,5 +50,12 @@ async function findDueTracks() {
  * そのため件数を絞らずに渡す。先に絞ると、手動指定の曲だけで枠が埋まりうる。
  */
 export async function retryArtwork() {
+  // 再生履歴に残らなかった曲や公開停止中の曲も YouTube の削除期限の対象になる。
+  await db
+    .update(musicArtwork)
+    .set({ url: null })
+    .where(
+      and(like(musicArtwork.url, "https://i.ytimg.com/%"), lte(musicArtwork.expiresAt, new Date())),
+    );
   return refreshArtwork({ tracks: isArtworkLookupEnabled() ? await findDueTracks() : [] });
 }

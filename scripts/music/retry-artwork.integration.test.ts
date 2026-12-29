@@ -292,3 +292,19 @@ it("DB の失敗は 503 にし、曲の情報を応答にもログにも出さ�
     await sql`alter table music_artwork_unavailable rename to music_artwork`;
   }
 });
+
+it("公開を止めても履歴にない期限切れの YouTube URL だけは破棄する", async () => {
+  vi.stubEnv("MUSIC_PUBLIC", "false");
+  const url = "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg";
+  await addArtwork({ title: "expired", url, expiresInMs: -1 });
+  await addArtwork({ title: "valid", url, expiresInMs: HOUR });
+  await addArtwork({ title: "another", url: COVER_URL, expiresInMs: -1 });
+  await retryArtwork();
+  const rows = await sql`select track_key, url from music_artwork`;
+  expect(Object.fromEntries(rows.map((row) => [row.track_key, row.url]))).toEqual({
+    [keyOf("expired")]: null,
+    [keyOf("valid")]: url,
+    [keyOf("another")]: COVER_URL,
+  });
+  expect(fetchStub).not.toHaveBeenCalled();
+});

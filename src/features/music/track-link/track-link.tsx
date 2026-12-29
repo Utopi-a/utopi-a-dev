@@ -47,14 +47,14 @@ export function useCreditedArtwork({ track, isCurrent }: { track: Track; isCurre
       artwork: <TrackArtwork track={track} isCurrent={isCurrent} />,
       credit: (
         <CreditLink href={itunesUrl} name={`${track.title} / ${track.artist} Download on iTunes`}>
-          {/* biome-ignore lint/performance/noImgElement: 公式の SVG を加工せずに表示する */}
+          {/* biome-ignore lint/performance/noImgElement: バッジ を加工せずに表示する */}
           <img
             key={itunesUrl}
             className="music-itunes-badge"
             alt=""
             width={110}
             height={40}
-            src="/music/itunes-badge.svg"
+            src="/music/itunes-badge.png"
             onError={() => setFailedBadgeUrl(itunesUrl)}
           />
         </CreditLink>

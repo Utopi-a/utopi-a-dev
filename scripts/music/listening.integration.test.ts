@@ -178,8 +178,10 @@ async function sendPlayback({
   };
 }
 
-async function readMusic(query = "") {
-  const response = await getMusic(new Request(`http://localhost/api/music${query}`));
+async function readMusic(query = "", cookie = "") {
+  const response = await getMusic(
+    new Request(`http://localhost/api/music${query}`, { headers: { cookie } }),
+  );
   return {
     status: response.status,
     cacheControl: response.headers.get("cache-control"),
@@ -566,8 +568,7 @@ describe("端末が送った画像", () => {
     });
     return artwork;
   };
-  const playPano = (title: string) =>
-    submit({ type: "playing_now", payload: [listen({ title })] });
+  const playPano = (title: string) => submit({ type: "playing_now", payload: [listen({ title })] });
   const readUrl = async (): Promise<string | undefined> =>
     (await readMusic("?view=now")).body.nowPlaying?.artworkUrl;
   const requireUrl = async () => {
@@ -756,7 +757,10 @@ describe("端末が送った画像", () => {
     ["先頭だけが JPEG", () => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString("base64")],
     [
       "途中で切れた JPEG",
-      async () => Buffer.from(await createJpeg(), "base64").subarray(0, -40).toString("base64"),
+      async () =>
+        Buffer.from(await createJpeg(), "base64")
+          .subarray(0, -40)
+          .toString("base64"),
     ],
     ["PNG", async () => (await createImage().png().toBuffer()).toString("base64")],
     ["WebP", async () => (await createImage().webp().toBuffer()).toString("base64")],
@@ -1099,7 +1103,11 @@ describe("画面ごとの取得", () => {
     expect((await readMusic("?view=ranking&period=1y")).status).toBe(400);
   });
 
-  it.each(["now", "home", "ranking"])("%s も非公開なら 404、DB の障害中は 503 を返し、復旧すれば戻る", async (view) => {
+  it.each([
+    "now",
+    "home",
+    "ranking",
+  ])("%s も非公開なら 404、DB の障害中は 503 を返し、復旧すれば戻る", async (view) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await submitHistory();
     vi.stubEnv("MUSIC_PUBLIC", "false");
@@ -1183,11 +1191,7 @@ describe("画面ごとの取得", () => {
       { url: "https://example.com/a.jpg", itunes_url: ITUNES_URL, remainingMs: 1 },
       { artworkUrl: "https://example.com/a.jpg" },
     ],
-    [
-      "画像が無ければリンクも出さない",
-      { url: null, itunes_url: ITUNES_URL, remainingMs: 1 },
-      {},
-    ],
+    ["画像が無ければリンクも出さない", { url: null, itunes_url: ITUNES_URL, remainingMs: 1 }, {}],
   ])("Apple の画像と購入リンク: %s", async (_name, { url, itunes_url, remainingMs }, expected) => {
     await sql`insert into music_artwork ${sql({
       track_key: trackKey,
@@ -1196,7 +1200,13 @@ describe("画面ごとの取得", () => {
       expires_at: new Date(NOW.getTime() + remainingMs),
     })}`;
     await submit({ type: "playing_now", payload: [listen()] });
-    const readArtwork = ({ artworkUrl, itunesUrl }: { artworkUrl?: string; itunesUrl?: string }) => ({
+    const readArtwork = ({
+      artworkUrl,
+      itunesUrl,
+    }: {
+      artworkUrl?: string;
+      itunesUrl?: string;
+    }) => ({
       artworkUrl,
       itunesUrl,
     });
@@ -1228,6 +1238,7 @@ describe("画面ごとの取得", () => {
     expect(withPhone.nowPlaying).not.toHaveProperty("itunesUrl");
     expect(withPhone.recent[0]).toMatchObject({ artworkUrl: APPLE_URL, itunesUrl: ITUNES_URL });
 
+    expect((await stop()).status).toBe(200);
     const info = { release_mbid: "11111111-1111-4111-8111-111111111111" };
     await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:30:00Z", info })] });
     await submit({ type: "playing_now", payload: [listen({ info })] });
@@ -1273,8 +1284,18 @@ describe("画面ごとの取得", () => {
     await submit({ type: "single", payload: [listen({ at: "2026-12-28T02:00:00Z" })] });
     await submit({ type: "playing_now", payload: [listen()] });
 
-    const home = (await readMusic("?view=home")).body;
-    const { nowPlaying, recent, topTracks, topWorks } = (await readMusic()).body;
+    if (expected?.provider === "youtube") {
+      for (const query of ["", "?view=home", "?view=now", "?view=ranking"]) {
+        for (const cookie of ["", "music-youtube=0", "other-music-youtube=1"]) {
+          const { status, body } = await readMusic(query, cookie);
+          expect(status).toBe(200);
+          expect(JSON.stringify(body)).not.toContain(expected.id);
+        }
+      }
+    }
+    const cookie = "a=b; music-youtube=1";
+    const home = (await readMusic("?view=home", cookie)).body;
+    const { nowPlaying, recent, topTracks, topWorks } = (await readMusic("", cookie)).body;
     for (const track of [
       home.nowPlaying,
       home.recent[0],
@@ -1714,6 +1735,78 @@ describe("確認済みの日本語名", () => {
     }
   });
 
+  it.each([
+    [ENGLISH, JAPANESE],
+    [JAPANESE, ENGLISH],
+  ])("別表記の画像と購入先を一緒に補う %o → %o", async (source, target) => {
+    const artworkUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music/a/b/cover.jpg/100x100bb.jpg";
+    const itunesUrl = "https://itunes.apple.com/jp/album/night/100?i=200&app=itunes";
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await sql`insert into music_artwork ${sql({
+      track_key: buildListenKeys(source).trackKey,
+      url: artworkUrl,
+      itunes_url: itunesUrl,
+      expires_at: new Date(NOW.getTime() + 60_000),
+    })}`;
+    await sql`insert into music_artwork ${sql({
+      track_key: buildListenKeys(target).trackKey,
+      url: null,
+      expires_at: new Date(NOW.getTime() + 60_000),
+    })}`;
+    await submit({ type: "playing_now", payload: [listen(target)] });
+    expect((await readMusic("?view=home")).body.nowPlaying).toMatchObject({
+      artworkUrl,
+      itunesUrl,
+    });
+    await play({ ...target, at: "2026-12-28T00:00:00Z" });
+    const readTracks = async () => {
+      const { nowPlaying, recent, topTracks, topWorks } = (await readMusic()).body;
+      return [nowPlaying, recent[0], topTracks[0], topWorks[0]];
+    };
+    for (const track of await readTracks()) expect(track).toMatchObject({ artworkUrl, itunesUrl });
+    const own = "https://example.com/own.jpg";
+    await sql`update music_artwork set url = ${own} where track_key = ${buildListenKeys(target).trackKey}`;
+    for (const track of await readTracks()) {
+      expect(track.artworkUrl).toBe(own);
+      expect(track).not.toHaveProperty("itunesUrl");
+    }
+  });
+
+  it("別表記の画像が複数ある場合は補わず、期限切れと同意のない動画を表示しない", async () => {
+    const alias = { title: "Night Song", artist: "夜の楽団" };
+    const youtube = "https://i.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg";
+    for (const [from, url] of [
+      [ENGLISH, youtube],
+      [alias, "https://example.com/other.jpg"],
+    ] as const) {
+      await localize({ from, to: JAPANESE });
+      await sql`insert into music_artwork ${sql({
+        track_key: buildListenKeys(from).trackKey,
+        url,
+        expires_at: new Date(NOW.getTime() + 60_000),
+      })}`;
+    }
+    await play({ ...JAPANESE, at: "2026-12-28T00:00:00Z" });
+    const read = async (cookie = "") => (await readMusic("", cookie)).body.recent[0];
+    expect(await read("music-youtube=1")).not.toHaveProperty("artworkUrl");
+    await sql`update music_artwork set expires_at = ${NOW} where track_key = ${buildListenKeys(alias).trackKey}`;
+    expect(await read()).not.toHaveProperty("artworkUrl");
+    expect(await read()).not.toHaveProperty("video");
+    expect((await read("music-youtube=1")).artworkUrl).toBe(youtube);
+  });
+
+  it("日本語名にさらに別の対応がある場合、集計キーが異なる画像は補わない", async () => {
+    await localize({ from: ENGLISH, to: JAPANESE });
+    await localize({ from: JAPANESE, to: { ...JAPANESE, title: "真夜中の歌" } });
+    await sql`insert into music_artwork ${sql({
+      track_key: buildListenKeys(JAPANESE).trackKey,
+      url: "https://example.com/midnight.jpg",
+      expires_at: new Date(NOW.getTime() + 60_000),
+    })}`;
+    await play({ ...ENGLISH, at: "2026-12-28T00:00:00Z" });
+    expect((await readMusic()).body.recent[0]).not.toHaveProperty("artworkUrl");
+  });
+
   it("日英を合わせて初めて 10 位に入る曲・作品・アーティストを、絞る前に合算する", async () => {
     await localize({ from: ENGLISH, to: JAPANESE });
     const rivals = Array.from({ length: 10 }, (_, index) => ({
@@ -1836,7 +1929,10 @@ describe("確認済みの日本語名", () => {
   it("対応の登録が無ければ、日本語の曲名が同じでも歌手の違う録音は別の作品のままにする", async () => {
     await localize({ from: ENGLISH, to: JAPANESE });
     await localize({ from: COVER, to: JAPANESE_COVER });
-    await play({ ...ENGLISH, at: "2026-12-28T00:00:00Z" }, { ...COVER, at: "2026-12-28T01:00:00Z" });
+    await play(
+      { ...ENGLISH, at: "2026-12-28T00:00:00Z" },
+      { ...COVER, at: "2026-12-28T01:00:00Z" },
+    );
     expect((await readMusic()).body.topWorks).toEqual([
       { ...JAPANESE_COVER, count: 1, recordingCount: 1 },
       { ...JAPANESE, count: 1, recordingCount: 1 },

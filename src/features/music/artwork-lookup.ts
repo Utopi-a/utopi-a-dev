@@ -33,7 +33,7 @@ const EMPTY_COVER_HASH = "d41d8cd98f00b204e9800998ecf8427e";
 
 const CJK_CHARACTER = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
 const JAPANESE_CHARACTER = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
-const LIVE = /\blive\b|ライブ(?!ラリ)|ライヴ/;
+const LIVE = /(?<!\blove )\blive\b|(?<!ラブ|ド|ア)ライブ(?!ラリ)|ライヴ/;
 const REMIX = /\b(?:re)?mix\b|リミックス|ミックス/;
 const COVER =
   /\bcover(?:s|ed)?\b|\bkaraoke\b|originally performed|(?<!ス)カバー|カヴァー|歌ってみた|カラオケ|オルゴール/;
@@ -536,7 +536,7 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
 /**
  * 曲名とアーティスト名だけを外部の検索に送り、同じ録音と確かめられた画像の URL を返す。
  * 録音を Deezer の ID まで特定できたときだけ、日本語の曲名とアーティスト名も返す。
- * iTunes は、有効にしてあり、ほかのどこでも見つからなかったときだけ調べ、作品ページの URL も返す。
+ * iTunes で見つけた画像には、その曲を購入できるページの URL も付ける。
  * どこにも一致が無ければ URL は null になる。障害で調べきれなかったときは、「画像なし」と取り違えないよう例外を投げる。
  */
 export async function lookupTrackMetadata(
@@ -545,6 +545,9 @@ export async function lookupTrackMetadata(
   const failures: unknown[] = [];
   let localization: TrackLocalization | undefined;
   const cleaned = { ...track, artist: cleanArtistName(track.artist) };
+  const timedTrack =
+    track.durationMs === null ? cleaned : { ...track, artist: artworkArtistName(track.artist) };
+  let itunesUrl: string | undefined;
   for (const lookup of [
     async () => {
       const found = await lookupDeezer(cleaned);
@@ -552,24 +555,19 @@ export async function lookupTrackMetadata(
       return found.url;
     },
     () => lookupNicoArtwork(cleaned),
+    // YouTube の検索枠を、ストアで見つからない動画のために残す。
+    async () => {
+      if (process.env.MUSIC_ITUNES_LOOKUP !== "true") return null;
+      const found = await lookupItunesArtwork(timedTrack);
+      itunesUrl = found?.itunesUrl;
+      return found?.url;
+    },
     () => lookupYoutubeArtwork(cleaned),
-    // メンバー一覧を外した名前は、再生時間で録音を確かめられる曲にだけ使う
-    () =>
-      lookupMusicBrainzArtwork(
-        track.durationMs === null ? cleaned : { ...track, artist: artworkArtistName(track.artist) },
-      ),
+    () => lookupMusicBrainzArtwork(timedTrack),
   ]) {
     try {
       const url = await lookup();
-      if (url) return { url, localization };
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  if (process.env.MUSIC_ITUNES_LOOKUP === "true") {
-    try {
-      const found = await lookupItunesArtwork(cleaned);
-      if (found) return { url: found.url, itunesUrl: found.itunesUrl, localization };
+      if (url) return { url, localization, ...(itunesUrl ? { itunesUrl } : {}) };
     } catch (error) {
       failures.push(error);
     }

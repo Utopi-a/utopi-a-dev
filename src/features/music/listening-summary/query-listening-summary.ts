@@ -6,7 +6,9 @@ import {
   eq,
   gt,
   gte,
+  isNotNull,
   max,
+  or,
   type SQLWrapper,
   sql,
   sum,
@@ -48,6 +50,36 @@ function selectLiveArtwork({ now }: { now: Date }) {
     .from(musicArtwork)
     .where(gt(musicArtwork.expiresAt, now))
     .as("live_artwork");
+}
+
+/** 照合済みの別表記に限り、画像と購入先の組が一通りなら、画像のない表記にも使う。 */
+function selectSharedArtwork({ now }: { now: Date }) {
+  const artwork = selectLiveArtwork({ now });
+  const group = musicTrackLocalization.localizedTrackKey;
+  const target = alias(musicTrackLocalization, "localized_target");
+  return db
+    .select({
+      group,
+      url: sql<string>`min(${artwork.url})`.as("shared_url"),
+      itunesUrl: sql<string | null>`min(${artwork.itunesUrl})`.as("shared_itunes_url"),
+    })
+    .from(musicTrackLocalization)
+    .leftJoin(target, eq(target.trackKey, group))
+    .innerJoin(
+      artwork,
+      or(
+        eq(artwork.trackKey, musicTrackLocalization.trackKey),
+        // 日本語名に別の対応がある場合、集計キーの異なる録音の画像を混ぜない。
+        and(
+          eq(artwork.trackKey, group),
+          sql`coalesce(${target.localizedTrackKey}, ${group}) = ${group}`,
+        ),
+      ),
+    )
+    .where(isNotNull(artwork.url))
+    .groupBy(group)
+    .having(sql`count(distinct (${artwork.url}, ${artwork.itunesUrl})) = 1`)
+    .as("shared_artwork");
 }
 
 /** 日本語名を確認できた曲はその曲のキー、まだの曲は元のキー。同じ曲の日英の表記はここで一致する */
@@ -126,7 +158,7 @@ function describeFoundArtwork(artwork: StoredTrack["artwork"]) {
   return itunesUrl ? { artworkUrl, itunesUrl } : {};
 }
 
-function createPublicTrackBuilder() {
+function createPublicTrackBuilder(allowYoutube: boolean) {
   const findArtworkUrl = createArtworkUrlFinder();
   return (track: StoredTrack) => {
     const receivedTitle = cleanTrackTitle(track);
@@ -134,11 +166,13 @@ function createPublicTrackBuilder() {
     const knownUrl = findArtworkUrl(track);
     const artwork = knownUrl ? { artworkUrl: knownUrl } : describeFoundArtwork(track.artwork);
     const video = findTrackVideo({ artworkUrl: artwork.artworkUrl });
+    // 手動登録のリンクと異なり、API で見つけた動画は同意したブラウザだけに渡す。
+    const hideVideo = video?.provider === "youtube" && !knownUrl && !allowYoutube;
     return {
       title,
       artist: getArtistName(track),
-      ...artwork,
-      ...(video && { video }),
+      ...(!hideVideo && artwork),
+      ...(!hideVideo && video && { video }),
       ...describeCover({ work: track.work, titles: [receivedTitle, title] }),
     };
   };
@@ -199,6 +233,7 @@ function selectCurrentAndRecent({ now, recentLimit }: { now: Date; recentLimit: 
     .as("recent");
   const work = selectWorks().as("work");
   const artwork = selectLiveArtwork({ now });
+  const shared = selectSharedArtwork({ now });
   return db
     .select()
     .from(recent)
@@ -206,6 +241,7 @@ function selectCurrentAndRecent({ now, recentLimit }: { now: Date; recentLimit: 
     .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, recent.trackKey))
     .leftJoin(work, eq(work.sameTrackKey, selectSameTrackKey({ trackKey: recent.trackKey })))
     .leftJoin(artwork, eq(artwork.trackKey, recent.trackKey))
+    .leftJoin(shared, eq(shared.group, selectSameTrackKey({ trackKey: recent.trackKey })))
     .orderBy(desc(recent.listenedAt), desc(recent.trackKey));
 }
 
@@ -216,33 +252,38 @@ async function findTrackDetails({ trackKey, now }: { trackKey: string; now: Date
     .as("track");
   const work = selectWorks().as("work");
   const artwork = selectLiveArtwork({ now });
+  const shared = selectSharedArtwork({ now });
   const [details] = await db
     .select()
     .from(track)
     .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, track.trackKey))
     .leftJoin(work, eq(work.sameTrackKey, selectSameTrackKey({ trackKey: track.trackKey })))
-    .leftJoin(artwork, eq(artwork.trackKey, track.trackKey));
+    .leftJoin(artwork, eq(artwork.trackKey, track.trackKey))
+    .leftJoin(shared, eq(shared.group, selectSameTrackKey({ trackKey: track.trackKey })));
   return {
     localization: details.music_track_localization,
     work: details.work,
-    artwork: details.live_artwork,
+    artwork: details.live_artwork?.url ? details.live_artwork : details.shared_artwork,
   };
 }
 
 export async function queryListeningNow({
   now,
   recentLimit,
+  allowYoutube = false,
 }: {
   now: Date;
   recentLimit: number;
+  allowYoutube?: boolean;
 }): Promise<ListeningNow> {
   const rows = await selectCurrentAndRecent({ now, recentLimit });
   const current = rows[0]?.current;
-  const recent = rows.flatMap(
-    ({ recent: listen, music_track_localization: localization, work, live_artwork: artwork }) =>
-      listen ? [{ ...listen, localization, work, artwork }] : [],
-  );
-  const toPublicTrack = createPublicTrackBuilder();
+  const recent = rows.flatMap((row) => {
+    if (!row.recent) return [];
+    const artwork = row.live_artwork?.url ? row.live_artwork : row.shared_artwork;
+    return [{ ...row.recent, localization: row.music_track_localization, work: row.work, artwork }];
+  });
+  const toPublicTrack = createPublicTrackBuilder(allowYoutube);
 
   const describeCurrent = async (playing: NonNullable<typeof current>) => {
     // 再生中の曲のハッシュは DB に無いので、最近の記録に同じ曲が無いときだけ引き直す
@@ -377,6 +418,7 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
   const latestListen = alias(musicListen, "latest_listen");
   const latestRelease = alias(musicListen, "latest_release");
   const artwork = selectLiveArtwork({ now });
+  const shared = selectSharedArtwork({ now });
   return db
     .with(received, work, recording)
     .select({
@@ -392,7 +434,12 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
         originalTitle: work.originalTitle,
         originalArtist: work.originalArtist,
       },
-      artwork: { url: artwork.url, itunesUrl: artwork.itunesUrl },
+      artwork: {
+        url: sql<string | null>`coalesce(${artwork.url}, ${shared.url})`,
+        itunesUrl: sql<
+          string | null
+        >`case when ${artwork.url} is null then ${shared.itunesUrl} else ${artwork.itunesUrl} end`,
+      },
     })
     .from(entry)
     .innerJoin(recording, eq(recording.trackKey, entry.trackKey))
@@ -413,18 +460,21 @@ function selectRankings({ period, now }: { period: ListeningPeriod; now: Date })
     .leftJoin(musicTrackLocalization, eq(musicTrackLocalization.trackKey, entry.trackKey))
     .leftJoin(work, eq(work.sameTrackKey, recording.sameTrackKey))
     .leftJoin(artwork, eq(artwork.trackKey, entry.trackKey))
+    .leftJoin(shared, eq(shared.group, recording.sameTrackKey))
     .orderBy(entry.rank);
 }
 
 export async function queryListeningRanking({
   period,
   now,
+  allowYoutube = false,
 }: {
   period: ListeningPeriod;
+  allowYoutube?: boolean;
   now: Date;
 }): Promise<ListeningRanking> {
   const rows = await selectRankings({ period, now });
-  const toPublicTrack = createPublicTrackBuilder();
+  const toPublicTrack = createPublicTrackBuilder(allowYoutube);
   const pick = (list: RankingList) => rows.filter((row) => row.list === list);
 
   return {

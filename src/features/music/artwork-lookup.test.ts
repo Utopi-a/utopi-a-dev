@@ -1,8 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type ArtworkInput, lookupTrackMetadata } from "@/features/music/artwork-lookup";
-import { lookupItunesArtwork } from "@/features/music/itunes-artwork";
-
-vi.mock("@/features/music/itunes-artwork", () => ({ lookupItunesArtwork: vi.fn() }));
 
 async function lookupArtwork(input: ArtworkInput) {
   return (await lookupTrackMetadata(input)).url;
@@ -56,7 +53,8 @@ function respondWith(replies: Record<string, unknown>) {
   vi.stubGlobal("fetch", async (input: URL, init?: RequestInit) => {
     const url = new URL(input);
     requests.push({ url, init });
-    const query = url.searchParams.get("q") ?? url.searchParams.get("query");
+    const query =
+      url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("term");
     const reply = replies[`${url.host}${url.pathname}?${query}`];
     if (reply === undefined && url.hostname === "snapshot.search.nicovideo.jp")
       return Response.json({ data: [] });
@@ -86,7 +84,6 @@ beforeEach(() => {
   // YouTube の送信停止は 1 時間続くので、前のテストの分を終わらせる
   vi.advanceTimersByTime(60 * 60 * 1_000);
   requests.length = 0;
-  vi.mocked(lookupItunesArtwork).mockReset().mockResolvedValue(null);
   vi.stubEnv("YOUTUBE_API_KEY", "");
   vi.stubEnv("MUSIC_ITUNES_LOOKUP", "");
 });
@@ -786,16 +783,35 @@ test("YouTube の一時的な障害では、次の曲の送信を止めない", 
 
 const itunes = {
   url: "https://is1-ssl.mzstatic.com/image/thumb/example/100x100bb.jpg",
-  itunesUrl: "https://music.apple.com/jp/album/example/1?i=2",
+  itunesUrl: "https://itunes.apple.com/jp/album/example/1?i=2&app=itunes",
 };
 
-test("どこにも無ければ最後に iTunes を調べ、日本語名と一緒に返す", async () => {
+const ITUNES = "itunes.apple.com/search?Paper Comet Test Singer";
+const store = {
+  results: [
+    {
+      kind: "song",
+      artistId: 10,
+      trackId: 2,
+      collectionId: 1,
+      artistName: track.artist,
+      trackName: track.title,
+      trackTimeMillis: track.durationMs,
+      trackViewUrl: "https://music.apple.com/jp/album/example/1?i=2",
+      collectionName: "First Album",
+      artworkUrl100: itunes.url,
+      trackPrice: 255,
+      currency: "JPY",
+    },
+  ],
+};
+const stores = () => requests.filter(({ url }) => url.host === "itunes.apple.com");
+
+test("iTunes で見つけたら YouTube を検索せず、日本語名と一緒に返す", async () => {
   vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
-  vi.mocked(lookupItunesArtwork).mockImplementation(async () => {
-    expect(requests.at(-1)?.url.host).toBe("musicbrainz.org");
-    return itunes;
-  });
-  respondWith({ [COMBINED]: songs(song({ image: null })), [DETAIL]: japanese });
+  vi.stubEnv("YOUTUBE_API_KEY", "test");
+  respondWith({ [COMBINED]: songs(song({ image: null })), [DETAIL]: japanese, [ITUNES]: store });
+  expect(stores()).toHaveLength(0);
   expect(await lookupTrackMetadata({ ...track, artist: "Test Singer - Topic" })).toEqual({
     ...itunes,
     localization: {
@@ -805,14 +821,15 @@ test("どこにも無ければ最後に iTunes を調べ、日本語名と一緒
       deezerArtistId: 10,
     },
   });
-  expect(lookupItunesArtwork).toHaveBeenCalledExactlyOnceWith(track);
+  expect(stores()).toHaveLength(1);
+  expect(requests.at(-1)?.url.host).toBe("itunes.apple.com");
 });
 
 test("ほかで見つかった曲は iTunes に送らない", async () => {
   vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
   respondWith({ [COMBINED]: songs(song()), [DETAIL]: song() });
   expect(await lookupTrackMetadata(track)).toEqual({ url: cover("a") });
-  expect(lookupItunesArtwork).not.toHaveBeenCalled();
+  expect(stores()).toHaveLength(0);
 });
 
 test.each([
@@ -823,19 +840,22 @@ test.each([
   vi.stubEnv("MUSIC_ITUNES_LOOKUP", value);
   respondWith({ [COMBINED]: songs() });
   expect(await lookupTrackMetadata(track)).toEqual({ url: null });
-  expect(lookupItunesArtwork).not.toHaveBeenCalled();
+  expect(stores()).toHaveLength(0);
 });
 
 test("ほかの検索先が障害でも、iTunes で見つかれば返す", async () => {
   vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
-  vi.mocked(lookupItunesArtwork).mockResolvedValue(itunes);
-  respondWith({ [COMBINED]: new TypeError("network down") });
+  respondWith({ [COMBINED]: new TypeError("network down"), [ITUNES]: store });
   expect(await lookupTrackMetadata(track)).toEqual(itunes);
 });
 
 test("iTunes の障害は「画像なし」にせず例外にする", async () => {
   vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
-  vi.mocked(lookupItunesArtwork).mockRejectedValue(new Error("iTunes search failed"));
-  respondWith({ [COMBINED]: songs() });
+  respondWith({ [COMBINED]: songs(), [ITUNES]: new Error("offline") });
   await expect(lookupTrackMetadata(track)).rejects.toThrow("iTunes search failed");
+});
+
+test("ラブライブ！というアルバム名をライブ録音と誤認しない", async () => {
+  respondWith({ [COMBINED]: songs(song({ album: "ラブライブ！" })), [DETAIL]: song() });
+  expect(await lookupArtwork(track)).toBe(cover("a"));
 });

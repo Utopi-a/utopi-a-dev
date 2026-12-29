@@ -15,7 +15,7 @@ export default function MusicPage() {
   if (!isMusicPublic()) notFound();
   return (
     <PortfolioPage>
-      <MusicView />
+      <MusicView youtubeAvailable={Boolean(process.env.YOUTUBE_API_KEY)} />
     </PortfolioPage>
   );
 }

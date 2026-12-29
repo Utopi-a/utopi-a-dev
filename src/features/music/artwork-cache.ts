@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { musicArtwork, musicTrackLocalization } from "@/db/schema/music";
 import {
@@ -17,6 +17,8 @@ const LEASE_MS = 2 * MINUTE_MS;
 const FAILURE_RETRY_MS = 10 * MINUTE_MS;
 const MISS_RETRY_MS = 12 * 60 * MINUTE_MS;
 const FOUND_MS = 30 * 24 * 60 * MINUTE_MS;
+// 日次の削除が遅れても YouTube の 30 日の保存上限を超えないよう、余裕を持って失効させる。
+const YOUTUBE_MS = 27 * 24 * 60 * MINUTE_MS;
 
 type ArtworkTrack = {
   title: string;
@@ -60,11 +62,15 @@ async function claimLookup({ trackKey }: { trackKey: string }) {
     .values({ trackKey, ...lease })
     .onConflictDoUpdate({
       target: musicArtwork.trackKey,
-      set: lease,
+      // 再検索中や一時障害でも利用できる既知の画像だけ残す。Apple と YouTube は期限を延ばさない。
+      set: {
+        ...lease,
+        url: sql`case when ${musicArtwork.url} ~ '^https://((cdn-images|e-cdns-images)[.]dzcdn[.]net|nicovideo[.]cdn[.]nimg[.]jp|coverartarchive[.]org)/' then ${musicArtwork.url} end`,
+      },
       setWhere: lte(musicArtwork.expiresAt, now),
     })
-    .returning({ expiresAt: musicArtwork.expiresAt });
-  return claimed[0]?.expiresAt;
+    .returning({ expiresAt: musicArtwork.expiresAt, previousUrl: musicArtwork.url });
+  return claimed[0];
 }
 
 async function lookUpTrack(track: ArtworkTrack) {
@@ -79,7 +85,13 @@ async function lookUpTrack(track: ArtworkTrack) {
       durationMs: track.durationMs,
     });
     return url
-      ? { outcome: "found" as const, url, itunesUrl, localization, keepMs: FOUND_MS }
+      ? {
+          outcome: "found" as const,
+          url,
+          itunesUrl,
+          localization,
+          keepMs: url.startsWith("https://i.ytimg.com/") ? YOUTUBE_MS : FOUND_MS,
+        }
       : {
           outcome: "missed" as const,
           url: null,
@@ -164,11 +176,16 @@ export async function refreshArtwork({ tracks }: { tracks: ArtworkTrack[] }) {
 
   const candidates = await findLookupCandidates({ tracks });
   for (const [trackKey, track] of candidates.slice(0, MAX_LOOKUPS)) {
-    const leaseExpiresAt = await claimLookup({ trackKey });
-    if (!leaseExpiresAt) continue;
+    const lease = await claimLookup({ trackKey });
+    if (!lease) continue;
 
     const { outcome, ...result } = await lookUpTrack(track);
-    await saveLookup({ trackKey, leaseExpiresAt, ...result });
+    await saveLookup({
+      trackKey,
+      leaseExpiresAt: lease.expiresAt,
+      ...result,
+      url: outcome === "failed" ? lease.previousUrl : result.url,
+    });
     counts[outcome] += 1;
   }
   return counts;

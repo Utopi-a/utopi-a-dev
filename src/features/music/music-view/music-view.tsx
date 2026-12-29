@@ -12,6 +12,7 @@ import {
   usePlaybackPosition,
 } from "@/features/music/listening-summary/use-listening-summary";
 import { TrackLink, useCreditedArtwork } from "@/features/music/track-link/track-link";
+import { YoutubePreferences } from "@/features/music/youtube-preferences";
 import "@/features/music/music.css";
 
 const songRankings = [
@@ -23,7 +24,7 @@ type SongRanking = (typeof songRankings)[number]["id"];
 
 type SongRow = Track & { count: number; recordingCount?: number };
 
-export function MusicView() {
+export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boolean }) {
   const [period, setPeriod] = useState<ListeningPeriod>("7d");
   const [songRanking, setSongRanking] = useState<SongRanking>("topTracks");
   const { nowPlaying, recent, ranking, isPrivate, hasNowError, hasRankingError } =
@@ -37,6 +38,7 @@ export function MusicView() {
     <>
       <header className="pf-page-head">
         <h1 className="site-title">音楽</h1>
+        {youtubeAvailable && <YoutubePreferences />}
       </header>
 
       {nowPlaying ? (

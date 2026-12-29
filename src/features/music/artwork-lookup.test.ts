@@ -876,12 +876,16 @@ test("ラブライブ！というアルバム名をライブ録音と誤認し�
 });
 
 test.each([
-  ["PT3M10S", null],
-  ["PT3M24S", null],
+  ["PT3M4S", null],
+  ["PT3M5S", FOUND_VIDEO],
+  ["PT3M10S", FOUND_VIDEO],
+  ["PT3M24S", FOUND_VIDEO],
+  ["PT3M35S", FOUND_VIDEO],
+  ["PT3M36S", null],
   ["PT3M23S", FOUND_VIDEO],
   ["PT0S", null],
   ["invalid", null],
-])("動画の長さ %s が再生時間の前後3秒以内の場合だけ採用する", async (duration, expected) => {
+])("動画の長さ %s が再生時間の前後15秒以内の場合だけ採用する", async (duration, expected) => {
   vi.stubEnv("YOUTUBE_API_KEY", "test-key");
   respondWith({
     [COMBINED]: songs(),
@@ -890,5 +894,5 @@ test.each([
       items: [{ id: "abcdefghijk", contentDetails: { duration } }],
     },
   });
-  expect(await lookupArtwork(track)).toBe(expected);
+  expect(await lookupArtwork({ ...track, durationMs: 200_000 })).toBe(expected);
 });

@@ -54,6 +54,9 @@
     <string name="status_failing">送信できませんでした。再試行します</string>
     <string name="status_validating">トークンを確認しています</string>
 
+    <string name="keep_alive_channel">常駐監視</string>
+    <string name="keep_alive_text">選択したアプリの再生状態を監視しています</string>
+
     <string name="token_missing">トークンを入力してください</string>
     <string name="token_invalid">トークンが正しくありません</string>
     <string name="token_unreachable">トークンを確認できませんでした。通信状態を確かめて、もう一度お試しください</string>

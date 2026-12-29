@@ -205,6 +205,7 @@ public final class NowPlayingTest {
         片方をオフにしてももう片方の許可は続く();
         未送信の記録をアプリごとに見分ける();
         オフにした後の再生は数えない();
+        共有できる状態がそろう間だけ常駐する();
         サーバーへの要求が契約どおりになる();
         System.out.println("OK");
     }
@@ -1153,6 +1154,25 @@ public final class NowPlayingTest {
         counted.tracker.interrupt();
         counted.listen(500_000, 30_000);
         equal(1, counted.listens.size());
+    }
+
+    static void 共有できる状態がそろう間だけ常駐する() {
+        boolean[] values = {false, true};
+        for (boolean connected : values) {
+            for (boolean sharingEnabled : values) {
+                for (boolean hasSharedPlayers : values) {
+                    for (boolean hasAccess : values) {
+                        List<Boolean> state =
+                                Arrays.asList(connected, sharingEnabled, hasSharedPlayers, hasAccess);
+                        check(
+                                KeepAlivePolicy.shouldStayForeground(
+                                                connected, sharingEnabled, hasSharedPlayers, hasAccess)
+                                        == !state.contains(false),
+                                "接続・共有・対象アプリ・アクセス: " + state);
+                    }
+                }
+            }
+        }
     }
 
     static void サーバーへの要求が契約どおりになる() throws Exception {

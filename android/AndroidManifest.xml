@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.utopia.nowplaying"
-    android:versionCode="6"
-    android:versionName="1.5">
+    android:versionCode="7"
+    android:versionName="1.6">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 端末の設定で常駐の通知を切り替えられるようにするための宣言。アプリからは許可を求めない。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- 共有するアプリの候補と、一覧に出す名前とアイコンのために見る範囲。MediaApps の調べ方と合わせる。 -->
     <queries>
@@ -47,6 +51,7 @@
         <service
             android:name=".MediaListenerService"
             android:exported="true"
+            android:foregroundServiceType="specialUse"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
@@ -56,6 +61,9 @@
             <meta-data
                 android:name="android.service.notification.disabled_filter_types"
                 android:value="conversations|alerting|ongoing|silent" />
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Monitors active media sessions of user-selected players to share now-playing status and listening history." />
         </service>
     </application>
 </manifest>

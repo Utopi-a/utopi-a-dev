@@ -52,7 +52,7 @@ export const passwordRules: PasswordRuleDefinition[] = [
   },
   {
     id: "recommendedLength",
-    label: `${passwordPolicyLimits.recommendedLength}文字以上（推奨）`,
+    label: `${passwordPolicyLimits.recommendedLength}文字以上`,
     required: false,
     test: (password) => password.length >= passwordPolicyLimits.recommendedLength,
   },

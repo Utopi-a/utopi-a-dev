@@ -30,7 +30,7 @@ export function LoginView({
 
   return (
     <div className="mx-auto w-full max-w-sm space-y-6">
-      <h1 className="site-title">ログイン</h1>
+      <h1 className="site-title">{canSignUp ? "アカウント" : "ログイン"}</h1>
       {hasSocial ? (
         <>
           <SocialSignInButtons callbackURL={callbackURL} providers={socialProviders} />

@@ -35,10 +35,7 @@ export function AboutView() {
       <section className="pf-section">
         <h2 className="site-heading">スキル</h2>
         <div className="pf-section-body">
-          <p className="site-lead">
-            開発は AI
-            エージェントがいる前提で進めています。下の技術も、エージェントと組んで使うものです。
-          </p>
+          <p className="site-lead">AI エージェントと一緒に開発しています。</p>
           <dl className="pf-skills">
             {skillGroups.map((group) => (
               <div key={group.name} className="pf-skill-group">

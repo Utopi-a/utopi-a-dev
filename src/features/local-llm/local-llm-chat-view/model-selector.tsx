@@ -1,8 +1,5 @@
 import { Label } from "@/components/ui/label";
-import {
-  LOCAL_LLM_MODELS,
-  type LocalLlmModelDefinition,
-} from "@/features/local-llm/model-registry/local-llm-models";
+import { LOCAL_LLM_MODELS } from "@/features/local-llm/model-registry/local-llm-models";
 import { cn } from "@/lib/cn";
 
 type ModelSelectorProps = {
@@ -11,16 +8,6 @@ type ModelSelectorProps = {
   onSelectModel: (args: { modelId: string }) => void;
 };
 
-function formatModalities({ model }: { model: LocalLlmModelDefinition }) {
-  if (model.modalities.includes("audio")) {
-    return "テキスト + 画像 + 音声";
-  }
-  if (model.modalities.includes("image")) {
-    return "テキスト + 画像";
-  }
-  return "テキスト";
-}
-
 export function ModelSelector({
   selectedModelId,
   disabled = false,
@@ -28,7 +15,7 @@ export function ModelSelector({
 }: ModelSelectorProps) {
   return (
     <div className="space-y-2">
-      <Label htmlFor="local-llm-model">モデル</Label>
+      <Label htmlFor="local-llm-model">モデルと初回ダウンロード量</Label>
       <select
         id="local-llm-model"
         value={selectedModelId}
@@ -42,7 +29,7 @@ export function ModelSelector({
       >
         {LOCAL_LLM_MODELS.map((model) => (
           <option key={model.id} value={model.id}>
-            {model.label}（{formatModalities({ model })} · {model.estimatedDownload}）
+            {model.label}（{model.estimatedDownload}）
           </option>
         ))}
       </select>

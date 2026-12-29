@@ -363,7 +363,7 @@ export function LocalLlmChatView() {
       <PageHeader
         parent={{ href: "/lab", label: "Lab" }}
         title="ローカル LLM チャット"
-        description="WebGPU の利用可否を確認しています。"
+        description="WebGPU を確認中…"
       />
     );
   }
@@ -373,7 +373,7 @@ export function LocalLlmChatView() {
       <PageHeader
         parent={{ href: "/lab", label: "Lab" }}
         title="ローカル LLM チャット"
-        description="WebGPU が利用できないため、このブラウザでは実行できません。Chrome、Edge、Safari 26+ などをお試しください。"
+        description="WebGPU が使えません。Chrome、Edge、Safari 26 以降など、対応ブラウザで開いてください。"
       />
     );
   }
@@ -387,19 +387,13 @@ export function LocalLlmChatView() {
       <PageHeader
         parent={{ href: "/lab", label: "Lab" }}
         title="ローカル LLM チャット"
-        description="WebGPU + Transformers.js で端末内推論する実験です。会話内容はサーバーに送信されません。"
+        description="会話は端末の外に送信しません。"
       />
 
       {phase === "idle" ? (
         <div className="max-w-xl space-y-4 text-sm leading-relaxed text-muted-foreground">
           <ModelSelector selectedModelId={selectedModelId} onSelectModel={handleSelectModel} />
           <p>{selectedModel.description}</p>
-          <p>
-            初回のみ{" "}
-            <span className="font-medium text-foreground">{selectedModel.estimatedDownload}</span>
-            程度のダウンロードが発生します。2 回目以降はブラウザキャッシュから読み込まれます。
-          </p>
-          <ModelAttribution model={selectedModel} />
           {error ? (
             <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
               {error}
@@ -408,6 +402,7 @@ export function LocalLlmChatView() {
           <Button onClick={loadModel} disabled={!isInferenceClientReady}>
             モデルを読み込む
           </Button>
+          <ModelAttribution model={selectedModel} />
         </div>
       ) : null}
 
@@ -434,9 +429,10 @@ export function LocalLlmChatView() {
           </div>
 
           {messages.length === 0 ? (
-            <div className="rounded-xl border border-border/70 bg-card/50 p-4 sm:p-6">
-              <p className="mb-3 text-sm text-muted-foreground">例文をクリックして試せます。</p>
-              <ul className="flex flex-col gap-2">
+            modelRequiresImage({ model: activeModel }) ? (
+              <p className="text-sm text-muted-foreground">最初の質問に画像を添付してください。</p>
+            ) : (
+              <ul aria-label="質問の例" className="flex flex-col gap-2">
                 {activeModel.examples.map((example) => (
                   <li key={example}>
                     <button
@@ -449,19 +445,14 @@ export function LocalLlmChatView() {
                           audio: undefined,
                         })
                       }
-                      disabled={isGenerating || modelRequiresImage({ model: activeModel })}
+                      disabled={isGenerating}
                     >
                       {example}
                     </button>
                   </li>
                 ))}
               </ul>
-              {modelRequiresImage({ model: activeModel }) ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  画像入力モデルは、画像を添付して質問してください。
-                </p>
-              ) : null}
-            </div>
+            )
           ) : (
             <ChatMessageList
               messages={messages}
@@ -524,7 +515,7 @@ export function LocalLlmChatView() {
 
           <ModelAttribution model={activeModel} />
           {voice.state.status === "off" ? null : <VoiceAttribution />}
-          <p className="text-xs text-muted-foreground">免責: 生成内容は不正確な場合があります。</p>
+          <p className="text-xs text-muted-foreground">回答に誤りが含まれることがあります。</p>
         </div>
       ) : null}
     </div>

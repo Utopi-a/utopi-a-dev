@@ -9,14 +9,12 @@ export default function ForgotPasswordPage() {
   return (
     <PublicPageShell>
       <div className="mx-auto w-full max-w-sm space-y-6">
-        <div className="space-y-3">
-          <h1 className="site-title">パスワード再設定</h1>
+        <h1 className="site-title">パスワード再設定</h1>
+        {!usesResend ? (
           <p className="site-lead">
-            {usesResend
-              ? "登録したメールアドレスに再設定用のリンクを送ります。"
-              : "メール送信が未設定のため、再設定用のリンクはサーバーログに出力します。"}
+            メール送信が未設定です。再設定リンクはサーバーログに出力します。
           </p>
-        </div>
+        ) : null}
         <ForgotPasswordForm usesResend={usesResend} />
         <Link
           href="/login"

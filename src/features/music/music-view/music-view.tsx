@@ -1,7 +1,9 @@
 "use client";
 
+import { AudioLinesIcon, Disc3Icon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
+  type ListeningNow,
   type ListeningPeriod,
   listeningPeriods,
   type Track,
@@ -36,30 +38,40 @@ export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boo
 
   return (
     <>
-      <header className="pf-page-head">
+      <header className="music-head">
         <h1 className="site-title">音楽</h1>
         <YoutubePreferences available={youtubeAvailable} />
       </header>
 
       {nowPlaying ? (
-        <section className="pf-section">
-          <h2 className="site-heading">{nowPlaying.playback ? "再生中" : "直近の再生"}</h2>
-          <div className="pf-section-body music-now">
-            <TrackName track={nowPlaying} isCurrent>
-              {nowPlaying.playback ? (
-                <PlaybackPosition
-                  playback={{ ...nowPlaying.playback, receivedAt: nowPlaying.receivedAt }}
-                />
-              ) : null}
-            </TrackName>
-          </div>
+        <section className="music-now music-feature">
+          <TrackName
+            track={nowPlaying}
+            isCurrent
+            heading={
+              <h2 className="music-status">
+                {nowPlaying.playback ? (
+                  <AudioLinesIcon aria-hidden="true" />
+                ) : (
+                  <Disc3Icon aria-hidden="true" />
+                )}
+                {nowPlaying.playback ? "再生中" : "直近の再生"}
+              </h2>
+            }
+          >
+            {nowPlaying.playback ? (
+              <PlaybackPosition
+                playback={{ ...nowPlaying.playback, receivedAt: nowPlaying.receivedAt }}
+              />
+            ) : null}
+          </TrackName>
         </section>
       ) : null}
 
-      <section className="pf-section">
-        <h2 className="site-heading">よく聴く音楽</h2>
-        <div className="pf-section-body">
-          <fieldset className="music-choices">
+      <section>
+        <div className="music-toolbar">
+          <h2 className="site-heading">よく聴く音楽</h2>
+          <fieldset className="music-choices music-period">
             <legend className="sr-only">集計する期間</legend>
             {listeningPeriods.map(({ id, label }) => (
               <button
@@ -73,79 +85,98 @@ export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boo
               </button>
             ))}
           </fieldset>
-          {!ranking ? (
-            <PendingNote hasError={hasRankingError} />
-          ) : ranking.topTracks.length === 0 ? (
-            <p className="music-note">この期間の記録はありません</p>
-          ) : (
-            <div className="music-rankings">
-              <div>
-                <fieldset className="music-choices music-ranking-head">
-                  <legend className="sr-only">曲の集計単位</legend>
-                  {songRankings.map(({ id, label }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="music-choice"
-                      aria-pressed={id === songRanking}
-                      onClick={() => setSongRanking(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </fieldset>
-                <ol className="pf-list">
-                  {songs.map(({ count, recordingCount = 1, ...track }) => (
-                    <li key={`${track.artist}\n${track.title}`} className="music-row">
-                      <TrackName track={track} />
-                      <div className="music-meta music-counts">
-                        <span>{count}回</span>
-                        {recordingCount > 1 ? <span>{recordingCount}音源</span> : null}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-              <div>
-                <h3 className="music-subheading music-ranking-head">アーティスト</h3>
-                <ol className="pf-list">
-                  {ranking.topArtists.map(({ artist, count }) => (
-                    <li key={artist} className="music-row">
-                      <span className="music-title">{artist}</span>
-                      <span className="music-meta">{count}回</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          )}
         </div>
+        {!ranking ? (
+          <PendingNote hasError={hasRankingError} />
+        ) : ranking.topTracks.length === 0 ? (
+          <p className="music-note">この期間の記録はありません</p>
+        ) : (
+          <div className="music-rankings">
+            <div>
+              <fieldset className="music-choices music-ranking-head">
+                <legend className="sr-only">曲の集計単位</legend>
+                {songRankings.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="music-choice"
+                    aria-pressed={id === songRanking}
+                    onClick={() => setSongRanking(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </fieldset>
+              <ol className="music-songs">
+                {songs.map(({ count, recordingCount = 1, ...track }, index) => (
+                  <li
+                    key={`${track.artist}\n${track.title}`}
+                    className={!nowPlaying && index === 0 ? "music-row music-feature" : "music-row"}
+                  >
+                    <TrackName track={track} />
+                    <div className="music-meta music-counts">
+                      <span>{count}回</span>
+                      {recordingCount > 1 ? <span>{recordingCount}音源</span> : null}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div>
+              <h3 className="music-subheading music-ranking-head">アーティスト</h3>
+              <ol className="music-artists">
+                {ranking.topArtists.map(({ artist, count }) => (
+                  <li key={artist} className="music-row">
+                    <span className="music-title">{artist}</span>
+                    <span className="music-bar" aria-hidden="true">
+                      <span style={{ width: `${(count / ranking.topArtists[0].count) * 100}%` }} />
+                    </span>
+                    <span className="music-meta">{count}回</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        )}
       </section>
 
-      <section className="pf-section">
-        <h2 className="site-heading">最近聴いた曲</h2>
-        <div className="pf-section-body">
-          {!recent ? (
-            <PendingNote hasError={hasNowError} />
-          ) : recent.length === 0 ? (
-            <p className="music-note">まだ記録はありません</p>
-          ) : (
-            <ul className="pf-list music-recent">
-              {recent.map((listen, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行の状態は画像やバッジの URL ごとに分かれる
-                <li key={index} className="music-row">
-                  <TrackName track={listen} />
-                  <time dateTime={listen.listenedOn} className="music-meta">
-                    {listen.listenedOn.replaceAll("-", "/")}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+      <section>
+        <h2 className="site-heading music-toolbar">最近聴いた曲</h2>
+        {!recent ? (
+          <PendingNote hasError={hasNowError} />
+        ) : recent.length === 0 ? (
+          <p className="music-note">まだ記録はありません</p>
+        ) : (
+          groupByDay(recent).map(([date, listens]) => (
+            <div key={date}>
+              <h3 className="music-day">{date.replaceAll("-", " / ")}</h3>
+              <ul className="music-recent">
+                {listens.map((listen, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 同じ日に同じ曲を繰り返し聴くことがある。公開データに時刻は含めない。
+                  <li key={index}>
+                    <TrackName track={listen} />
+                    <time dateTime={date} className="sr-only">
+                      {date.replaceAll("-", "/")}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
       </section>
     </>
   );
+}
+
+function groupByDay(recent: ListeningNow["recent"]) {
+  const days = new Map<string, ListeningNow["recent"]>();
+  for (const listen of recent) {
+    const day = days.get(listen.listenedOn);
+    if (day) day.push(listen);
+    else days.set(listen.listenedOn, [listen]);
+  }
+  return [...days];
 }
 
 function PendingNote({ hasError }: { hasError: boolean }) {
@@ -195,19 +226,22 @@ function formatPlaybackTime(ms: number) {
 function TrackName({
   track,
   isCurrent,
+  heading,
   children,
 }: {
   track: Track;
   isCurrent?: boolean;
+  heading?: ReactNode;
   children?: ReactNode;
 }) {
   const { artwork, credit } = useCreditedArtwork({ track, isCurrent });
 
   return (
     <div className="music-track">
-      {artwork}
+      <span className="music-sleeve">{artwork}</span>
       <div className="music-track-text">
-        <span>
+        {heading}
+        <span className="music-track-title">
           <TrackLink track={track}>
             <span className="music-title">{track.title}</span>
           </TrackLink>
@@ -227,9 +261,9 @@ function TrackName({
               : `${track.cover.originalTitle} / ${track.cover.originalArtist}`}
           </span>
         ) : null}
-        {credit}
-        {children}
       </div>
+      {credit}
+      {children}
     </div>
   );
 }

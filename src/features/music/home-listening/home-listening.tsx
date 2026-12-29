@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import type { Track } from "@/features/music/listening-summary/listening-summary";
 import { useHomeListening } from "@/features/music/listening-summary/use-listening-summary";
@@ -39,10 +40,12 @@ function HomeTrack({
         aria-label={`${label}（音楽ページへ）`}
         title="音楽ページへ"
       >
-        <span className="music-home-label">{label}</span>
         {artwork}
+        <span className="music-home-label">
+          {label}
+          <ChevronRightIcon aria-hidden="true" />
+        </span>
       </Link>
-      {credit}
       <div className="music-home-song">
         <TrackLink track={track}>
           <span className="music-home-track">
@@ -51,6 +54,7 @@ function HomeTrack({
         </TrackLink>
         {track.cover !== undefined ? <span className="music-cover">カバー</span> : null}
       </div>
+      {credit}
     </>
   );
 }

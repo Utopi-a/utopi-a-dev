@@ -5,5 +5,11 @@
       "*/*": false,
       "*/*/*": false
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/music-artwork",
+      "schedule": "0 19 * * *"
+    }
+  ]
 }

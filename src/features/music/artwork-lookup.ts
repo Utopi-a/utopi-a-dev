@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { artworkArtistName } from "@/features/music/artwork-artist";
+import { lookupItunesArtwork } from "@/features/music/itunes-artwork";
 import { lookupMusicBrainzArtwork } from "@/features/music/musicbrainz-artwork";
 import { lookupNicoArtwork } from "@/features/music/nico-artwork";
 import { cleanArtistName, cleanTrackTitle, normalizeName } from "@/features/music/track-identity";
@@ -23,6 +24,7 @@ export type TrackLocalization = z.infer<typeof trackLocalization>;
 const REQUEST_TIMEOUT_MS = 3_000;
 const DURATION_TOLERANCE_MS = 3_000;
 const SINGLE_RESULT_TOLERANCE_MS = 1_000;
+const YOUTUBE_REFUSAL_COOLDOWN_MS = 60 * 60 * 1_000;
 
 const DEEZER_COVER_URL =
   /^https:\/\/(?:e-cdns-images|cdn-images)\.dzcdn\.net\/images\/cover\/([0-9a-f]{32})\/250x250-000000-80-0-0\.jpg$/;
@@ -31,7 +33,7 @@ const EMPTY_COVER_HASH = "d41d8cd98f00b204e9800998ecf8427e";
 
 const CJK_CHARACTER = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
 const JAPANESE_CHARACTER = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
-const LIVE = /\blive\b|ライブ(?!ラリ)|ライヴ/;
+const LIVE = /(?<!\blove )\blive\b|(?<!ラブ|ド|ア)ライブ(?!ラリ)|ライヴ/;
 const REMIX = /\b(?:re)?mix\b|リミックス|ミックス/;
 const COVER =
   /\bcover(?:s|ed)?\b|\bkaraoke\b|originally performed|(?<!ス)カバー|カヴァー|歌ってみた|カラオケ|オルゴール/;
@@ -41,6 +43,20 @@ const FEATURING = /\b(?:feat|ft|featuring)\b|フィーチャリング/;
 const EDITION =
   /\b(?:ver|version|edit|edition|remaster(?:ed)?|demo|extended|sped up|slowed)\b|バージョン|ヴァージョン|リマスター|エディット|エディション/;
 const TITLE_PART = /[([【]| [-–—/|] /g;
+
+const LEADING_LABEL = /^\s*[[［【(（]([^[\]［］【】()（）]*)[\]］】)）]\s*(\S.*)$/;
+const TRAILING_LABEL = /^\s*(\S.*?)\s*[[［【(（]([^[\]［］【】()（）]*)[\]］】)）]\s*$/;
+const VIDEO_LABEL =
+  /^(?:official|公式|(?:(?:official|公式) ?)?(?:mv|m\/v|music video)|official video)$/;
+const COVER_LABEL = /^(?:cover|covered|歌ってみた|カバー|カヴァー)$/;
+const COVER_CREDIT =
+  /^(\S.*?)\s*(?:[/／|｜–—-]\s*)?[[［【(（]?\s*\bcover(?:ed)? by[\s:：]+(.+?)[\]］】)）]?$/i;
+const PERFORMER_DELIMITER = /\s*[&,、×]\s*| x /;
+// 歌唱者名の後ろに付いた版の表記や補足は名前と切り分けられないので、採用しない
+const CREDIT_EXTRA = /[[\]【】()#|/]|\b(?:shorts?|teaser|trailer|preview|reaction)\b|予告|切り抜き/;
+const NAME_SEPARATOR = / [|–—-] |\s*\/\s*/;
+const UNOFFICIAL_CHANNEL =
+  /\b(?:fans?|fanclub|unofficial|covers?|clips?|lyrics?|karaoke|nightcore|remix(?:es)?|archives?|playlists?|music|translations?|subs?)\b|ファン|応援|非公式|切り抜き|まとめ|歌詞|カラオケ|翻訳/;
 
 const deezerTrack = z.object({
   id: z.number(),
@@ -71,11 +87,13 @@ async function fetchJson<T>({
   url,
   headers,
   schema,
+  onHttpError,
 }: {
   provider: string;
   url: URL;
   headers: Record<string, string>;
   schema: z.ZodType<T>;
+  onHttpError?: (status: number) => void;
 }): Promise<T> {
   let body: unknown;
   try {
@@ -86,6 +104,7 @@ async function fetchJson<T>({
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (response.ok) body = await response.json();
+    else onHttpError?.(response.status);
   } catch {
     // fetch の例外文はヘッダーの値（API キー）を含むことがあるため、cause にも残さない
     throw new Error(`${provider} search failed`);
@@ -362,9 +381,130 @@ function decodeYoutubeText(text: string) {
     .replaceAll("&amp;", "&");
 }
 
+/** 「しぐれうい / Ui Shigure」のように同じ名前を日本語と英字で並べた名義は、それぞれの表記も返す。 */
+function readArtistNames(artist: string) {
+  const name = normalizeName(cleanArtistName(artist));
+  const parts = name.split(NAME_SEPARATOR);
+  const [left, right] = parts;
+  const isBilingual =
+    parts.length === 2 &&
+    parts.every((part) => /\p{L}/u.test(part)) &&
+    isTranslatable(left, right) &&
+    !UNOFFICIAL_CHANNEL.test(name);
+  return isBilingual ? [name, left, right] : [name];
+}
+
+/** 併記の片側どうしだけが同じ名義は、別人の可能性があるので同じとみなさない。 */
+function isSameArtist(left: string[], right: string[]) {
+  return left.includes(right[0]) || right.includes(left[0]);
+}
+
+function removeLabels(title: string) {
+  let name = title;
+  let isCover = false;
+  for (;;) {
+    const [, leadingLabel = "", afterLabel = ""] = LEADING_LABEL.exec(name) ?? [];
+    const [, beforeLabel = "", trailingLabel = ""] = TRAILING_LABEL.exec(name) ?? [];
+    const found = [
+      { label: normalizeName(leadingLabel), rest: afterLabel },
+      { label: normalizeName(trailingLabel), rest: beforeLabel },
+    ].find(({ label }) => VIDEO_LABEL.test(label) || COVER_LABEL.test(label));
+    if (!found) return { name, isCover };
+    isCover ||= COVER_LABEL.test(found.label);
+    name = found.rest;
+  }
+}
+
+function removeTrailingArtist({ title, artistNames }: { title: string; artistNames: string[] }) {
+  for (const artist of artistNames) {
+    const name = cleanTrackTitle({ title, artist });
+    if (name !== title.trim()) return name;
+  }
+  return title;
+}
+
+type SungTitle = { song: string; isCover: boolean; credit: string | null };
+
+/** 動画の題名を、曲名・カバーかどうか・「covered by」の歌唱者に分ける。 */
+function readSungTitle({
+  title,
+  artistNames,
+}: {
+  title: string;
+  artistNames: string[];
+}): SungTitle {
+  const outer = removeLabels(title);
+  const [, coveredSong, performers] = COVER_CREDIT.exec(outer.name) ?? [];
+  const inner = removeLabels(
+    coveredSong ?? removeTrailingArtist({ title: outer.name, artistNames }),
+  );
+  return {
+    song: normalizeName(inner.name),
+    isCover: outer.isCover || inner.isCover || performers !== undefined,
+    credit: performers === undefined ? null : normalizeName(performers),
+  };
+}
+
+function readPerformers(credit: string) {
+  return new Set(credit.split(PERFORMER_DELIMITER));
+}
+
+function isCreditedTo({ credit, artistNames }: { credit: string; artistNames: string[] }) {
+  if (artistNames.includes(credit)) return true;
+  if ([LIVE, REMIX, INSTRUMENTAL, EDITION, CREDIT_EXTRA].some((extra) => extra.test(credit))) {
+    return false;
+  }
+  const performers = readPerformers(credit);
+  return artistNames.some((name) => performers.has(name));
+}
+
+function isSameSinging({
+  requested,
+  found,
+  artistNames,
+}: {
+  requested: SungTitle;
+  found: SungTitle;
+  artistNames: string[];
+}) {
+  if (requested.song !== found.song) return false;
+  // 再生履歴の曲名はカバーの表記が省かれることがある。逆に、カバーと分かっている曲へ原曲の動画は使わない
+  if (requested.isCover && !found.isCover) return false;
+  if (found.credit !== null && !isCreditedTo({ credit: found.credit, artistNames })) return false;
+  if (requested.credit === null) return true;
+  if (found.credit === null) return false;
+  const [wanted, actual] = [requested.credit, found.credit].map(readPerformers);
+  return wanted.size === actual.size && [...wanted].every((name) => actual.has(name));
+}
+
+type YoutubeVideo = { id: string; title: string; author: string };
+
+function findMatchingVideos({ track, videos }: { track: ArtworkInput; videos: YoutubeVideo[] }) {
+  const exact = videos.filter(
+    ({ title, author }) =>
+      isSameName(cleanArtistName(author), track.artist) &&
+      isSameName(cleanTrackTitle({ title, artist: author }), track.title),
+  );
+  if (exact.length > 0) return exact;
+
+  const trackArtist = readArtistNames(track.artist);
+  const requested = readSungTitle({ title: track.title, artistNames: trackArtist });
+  return videos.filter(({ title, author }) => {
+    const channel = readArtistNames(author);
+    if (!isSameArtist(channel, trackArtist)) return false;
+    const artistNames = [...channel, ...trackArtist];
+    return isSameSinging({ requested, found: readSungTitle({ title, artistNames }), artistNames });
+  });
+}
+
+// 利用上限はキー全体にかかるので、曲ごとではなくプロセス全体で送信を止める
+let youtubeRefusedUntil = 0;
+
 async function lookupYoutubeArtwork(track: ArtworkInput) {
   const apiKey = process.env.YOUTUBE_API_KEY;
   if (!apiKey) return null;
+  // 調べられていない曲が「画像なし」として長く保存されないよう、送信を止めている間も例外にする
+  if (Date.now() < youtubeRefusedUntil) throw new Error("YouTube search failed");
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
   url.search = new URLSearchParams({
     part: "snippet",
@@ -372,39 +512,68 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
     maxResults: "10",
     q: `${track.title} ${track.artist}`,
   }).toString();
-  const { items } = await fetchJson({
+  const options = {
     provider: "YouTube",
-    url,
     headers: { "x-goog-api-key": apiKey },
-    schema: youtubeVideos,
-  });
-  const videoIds = new Set(
-    items
-      .filter(({ snippet }) => {
-        const title = decodeYoutubeText(snippet.title);
-        const author = decodeYoutubeText(snippet.channelTitle);
-        return (
-          isSameName(cleanArtistName(author), track.artist) &&
-          isSameName(cleanTrackTitle({ title, artist: author }), track.title)
-        );
-      })
-      .map(({ id }) => id.videoId),
-  );
+    onHttpError: (status: number) => {
+      if (status === 403 || status === 429) {
+        youtubeRefusedUntil = Date.now() + YOUTUBE_REFUSAL_COOLDOWN_MS;
+      }
+    },
+  };
+  const { items } = await fetchJson({ ...options, url, schema: youtubeVideos });
+  const videos = items.map(({ id, snippet }) => ({
+    id: id.videoId,
+    title: decodeYoutubeText(snippet.title),
+    author: decodeYoutubeText(snippet.channelTitle),
+  }));
+  const videoIds = new Set(findMatchingVideos({ track, videos }).map(({ id }) => id));
   const [videoId] = videoIds;
-  return videoId && videoIds.size === 1 ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
+  if (!videoId || videoIds.size !== 1) return null;
+  // search.list は尺を返さない。候補が 1 本に決まってから別録音や短縮版を除く。
+  if (track.durationMs !== null) {
+    const details = new URL("https://www.googleapis.com/youtube/v3/videos");
+    details.search = new URLSearchParams({
+      part: "contentDetails",
+      fields: "items(id,contentDetails/duration)",
+      id: videoId,
+    }).toString();
+    const { items } = await fetchJson({
+      ...options,
+      url: details,
+      schema: z.object({
+        items: z.array(
+          z.object({ id: z.string(), contentDetails: z.object({ duration: z.string() }) }),
+        ),
+      }),
+    });
+    const item = items.find((video) => video.id === videoId);
+    const duration = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(
+      item?.contentDetails.duration ?? "",
+    );
+    if (!duration) return null;
+    const [, hours = "0", minutes = "0", seconds = "0"] = duration;
+    const length = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+    if (!length || Math.abs(length * 1000 - track.durationMs) > 3000) return null;
+  }
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
 /**
  * 曲名とアーティスト名だけを外部の検索に送り、同じ録音と確かめられた画像の URL を返す。
  * 録音を Deezer の ID まで特定できたときだけ、日本語の曲名とアーティスト名も返す。
+ * iTunes で見つけた画像には、その曲を購入できるページの URL も付ける。
  * どこにも一致が無ければ URL は null になる。障害で調べきれなかったときは、「画像なし」と取り違えないよう例外を投げる。
  */
 export async function lookupTrackMetadata(
   track: ArtworkInput,
-): Promise<{ url: string | null; localization?: TrackLocalization }> {
+): Promise<{ url: string | null; localization?: TrackLocalization; itunesUrl?: string }> {
   const failures: unknown[] = [];
   let localization: TrackLocalization | undefined;
   const cleaned = { ...track, artist: cleanArtistName(track.artist) };
+  const timedTrack =
+    track.durationMs === null ? cleaned : { ...track, artist: artworkArtistName(track.artist) };
+  let itunesUrl: string | undefined;
   for (const lookup of [
     async () => {
       const found = await lookupDeezer(cleaned);
@@ -412,16 +581,19 @@ export async function lookupTrackMetadata(
       return found.url;
     },
     () => lookupNicoArtwork(cleaned),
+    // YouTube の検索枠を、ストアで見つからない動画のために残す。
+    async () => {
+      if (process.env.MUSIC_ITUNES_LOOKUP !== "true") return null;
+      const found = await lookupItunesArtwork(timedTrack);
+      itunesUrl = found?.itunesUrl;
+      return found?.url;
+    },
     () => lookupYoutubeArtwork(cleaned),
-    // メンバー一覧を外した名前は、再生時間で録音を確かめられる曲にだけ使う
-    () =>
-      lookupMusicBrainzArtwork(
-        track.durationMs === null ? cleaned : { ...track, artist: artworkArtistName(track.artist) },
-      ),
+    () => lookupMusicBrainzArtwork(timedTrack),
   ]) {
     try {
       const url = await lookup();
-      if (url) return { url, localization };
+      if (url) return { url, localization, ...(itunesUrl ? { itunesUrl } : {}) };
     } catch (error) {
       failures.push(error);
     }

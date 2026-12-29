@@ -11,8 +11,8 @@ import {
   useMusicListening,
   usePlaybackPosition,
 } from "@/features/music/listening-summary/use-listening-summary";
-import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
-import { TrackLink } from "@/features/music/track-link/track-link";
+import { TrackLink, useCreditedArtwork } from "@/features/music/track-link/track-link";
+import { YoutubePreferences } from "@/features/music/youtube-preferences";
 import "@/features/music/music.css";
 
 const songRankings = [
@@ -24,7 +24,7 @@ type SongRanking = (typeof songRankings)[number]["id"];
 
 type SongRow = Track & { count: number; recordingCount?: number };
 
-export function MusicView() {
+export function MusicView({ youtubeAvailable = false }: { youtubeAvailable?: boolean }) {
   const [period, setPeriod] = useState<ListeningPeriod>("7d");
   const [songRanking, setSongRanking] = useState<SongRanking>("topTracks");
   const { nowPlaying, recent, ranking, isPrivate, hasNowError, hasRankingError } =
@@ -38,6 +38,7 @@ export function MusicView() {
     <>
       <header className="pf-page-head">
         <h1 className="site-title">音楽</h1>
+        <YoutubePreferences available={youtubeAvailable} />
       </header>
 
       {nowPlaying ? (
@@ -131,7 +132,7 @@ export function MusicView() {
           ) : (
             <ul className="pf-list music-recent">
               {recent.map((listen, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行の状態は TrackArtwork が曲ごとに作り直す
+                // biome-ignore lint/suspicious/noArrayIndexKey: 日付までしか届かず、同じ日の同じ曲を区別できない。行の状態は画像やバッジの URL ごとに分かれる
                 <li key={index} className="music-row">
                   <TrackName track={listen} />
                   <time dateTime={listen.listenedOn} className="music-meta">
@@ -200,9 +201,11 @@ function TrackName({
   isCurrent?: boolean;
   children?: ReactNode;
 }) {
+  const { artwork, credit } = useCreditedArtwork({ track, isCurrent });
+
   return (
     <div className="music-track">
-      <TrackArtwork track={track} isCurrent={isCurrent} />
+      {artwork}
       <div className="music-track-text">
         <span>
           <TrackLink track={track}>
@@ -224,6 +227,7 @@ function TrackName({
               : `${track.cover.originalTitle} / ${track.cover.originalArtist}`}
           </span>
         ) : null}
+        {credit}
         {children}
       </div>
     </div>

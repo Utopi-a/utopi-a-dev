@@ -10,6 +10,8 @@ export type Track = {
   title: string;
   artist: string;
   artworkUrl?: string | null;
+  /** artworkUrl が Apple の画像のときだけ付く、同じ曲の購入リンク */
+  itunesUrl?: string;
   /** 同じ曲と確かめた動画。特定できなければキーごと省く */
   video?: { provider: "youtube" | "niconico"; id: string };
   /** 無ければ通常の曲か不明、null は曲名からカバーとだけ分かり原曲は不明 */

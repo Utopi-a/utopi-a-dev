@@ -6,7 +6,7 @@ const THUMB_INFO_URL = "https://ext.nicovideo.jp/api/getthumbinfo/";
 const TIMEOUT_MS = 3_000;
 const DURATION_TOLERANCE_MS = 2_000;
 
-const THUMBNAIL_URL = /^https:\/\/nicovideo\.cdn\.nimg\.jp\/thumbnails\/(\d+)\/(\d+)\.\d+$/;
+const THUMBNAIL_URL = /^https:\/\/nicovideo\.cdn\.nimg\.jp\/thumbnails\/(\d+)\/(\d+)(?:\.\d+)?$/;
 
 const searchResponse = z.object({
   data: z.array(

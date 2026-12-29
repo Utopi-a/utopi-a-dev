@@ -20,6 +20,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const COVER_URL =
   "https://cdn-images.dzcdn.net/images/cover/0123456789abcdef0123456789abcdef/250x250-000000-80-0-0.jpg";
+const APPLE_ARTWORK = {
+  url: "https://is1-ssl.mzstatic.com/image/thumb/Music/a/b/cover.jpg/100x100bb.jpg",
+  itunesUrl: "https://itunes.apple.com/jp/album/night/100?i=200&app=itunes",
+};
 const RELEASE_MBID = "11111111-1111-4111-8111-111111111111";
 
 const databaseName = `music_artwork_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -63,6 +67,7 @@ async function respondAsProvider(input: Parameters<typeof fetch>[0]) {
   if (host === "api.deezer.com" && pathname === "/search/artist") {
     return Response.json({ data: [{ id: 10, name: "Example" }] });
   }
+  if (host === "itunes.apple.com") return Response.json({ resultCount: 0, results: [] });
   if (host === "snapshot.search.nicovideo.jp") return Response.json({ data: [] });
   if (host === "musicbrainz.org" && pathname === "/ws/2/recording/") {
     return Response.json({ recordings: [], count: 0 });
@@ -127,6 +132,7 @@ beforeEach(async () => {
   vi.stubEnv("MUSIC_ARTWORK_LOOKUP", "true");
   vi.stubEnv("MUSIC_YOUTUBE_COVERS", "");
   vi.stubEnv("YOUTUBE_API_KEY", "");
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "");
   fetchStub.mockReset().mockImplementation(respondAsProvider);
   vi.stubGlobal("fetch", fetchStub);
   searchDeezer.mockReset().mockImplementation(deezerFound);
@@ -496,6 +502,22 @@ it.each([
   expect(JSON.stringify(log.mock.calls)).not.toContain("夜の歌");
 });
 
+it("Deezer の画像は検索障害時には残し、再検索が該当なしで完了したときに外す", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const tracks = [timedTrack("夜の歌")];
+  await refreshArtwork({ tracks });
+  vi.setSystemTime(NOW.getTime() + 30 * DAY);
+  searchDeezer.mockImplementation(() => new Response(null, { status: 503 }));
+  expect(await refreshArtwork({ tracks })).toEqual({ found: 0, missed: 0, failed: 1 });
+  expect([...(await sql`select url, expires_at from music_artwork`)]).toEqual([
+    { url: COVER_URL, expires_at: new Date(NOW.getTime() + 30 * DAY + 10 * MINUTE) },
+  ]);
+  vi.setSystemTime(NOW.getTime() + 30 * DAY + 10 * MINUTE);
+  searchDeezer.mockImplementation(deezerMissed);
+  expect(await refreshArtwork({ tracks })).toEqual({ found: 0, missed: 1, failed: 0 });
+  expect([...(await sql`select url from music_artwork`)]).toEqual([{ url: null }]);
+});
+
 it("止まった検索は 2 分後に引き継ぎ、遅れて届いた古い結果で上書きしない", async () => {
   let finishFirst: (response: Response) => void = () => {};
   searchDeezer.mockReturnValueOnce(
@@ -530,13 +552,99 @@ it.each([
   expect(JSON.stringify(log.mock.calls)).not.toContain("夜の歌");
 });
 
-it("保存する行は曲のハッシュと画像と期限だけにする", async () => {
+function enableStore() {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  searchDeezer.mockImplementation(deezerMissed);
+  fetchStub.mockImplementation(async (input) => {
+    if (new URL(String(input)).host !== "itunes.apple.com") return respondAsProvider(input);
+    return Response.json({
+      results: [
+        {
+          kind: "song",
+          trackId: 200,
+          artistId: 1,
+          collectionId: 100,
+          artistName: "Example",
+          trackName: "夜の歌",
+          collectionName: "Album",
+          trackTimeMillis: 180000,
+          trackPrice: 255,
+          currency: "JPY",
+          artworkUrl100: APPLE_ARTWORK.url,
+          trackViewUrl: "https://music.apple.com/jp/album/night/100?i=200",
+        },
+      ],
+    });
+  });
+}
+
+it("Apple の画像と購入リンクを組で保存し、すべての曲の表示に出す", async () => {
+  enableStore();
+  expect(
+    await submit({
+      type: "single",
+      payload: [listen({ at: "2026-12-28T02:00:00Z", info: { duration_ms: 180_000 } })],
+    }),
+  ).toBe(200);
+  await runScheduled();
+  await play();
+  expect([...(await sql`select url, itunes_url, expires_at from music_artwork`)]).toEqual([
+    {
+      url: APPLE_ARTWORK.url,
+      itunes_url: APPLE_ARTWORK.itunesUrl,
+      expires_at: new Date(NOW.getTime() + 30 * DAY),
+    },
+  ]);
+  const body = await readMusic();
+  for (const shown of [body.nowPlaying, body.recent[0], body.topTracks[0], body.topWorks[0]]) {
+    expect(shown).toMatchObject({
+      artworkUrl: APPLE_ARTWORK.url,
+      itunesUrl: APPLE_ARTWORK.itunesUrl,
+    });
+  }
+});
+
+it.each([
+  ["別の配信元の画像が見つかった", deezerFound, COVER_URL],
+  ["画像が見つからない", deezerMissed, null],
+  ["検索に失敗した", () => new Response(null, { status: 503 }), null],
+])("期限後の検索で%sときは、Apple の画像と購入リンクをどちらも残さない", async (_name, respond, url) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  enableStore();
+  await play({ info: { duration_ms: 180_000 } });
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "");
+  vi.setSystemTime(NOW.getTime() + 30 * DAY);
+  searchDeezer.mockImplementation(respond);
+  await play();
+  expect([...(await sql`select url, itunes_url from music_artwork`)]).toEqual([
+    { url, itunes_url: null },
+  ]);
+  const { nowPlaying } = await readMusic();
+  expect(nowPlaying.artworkUrl).toBe(url ?? undefined);
+  expect(nowPlaying).not.toHaveProperty("itunesUrl");
+});
+
+it("期限後の検索を始めた時点で、前の画像と購入リンクを一緒に消す", async () => {
+  enableStore();
+  await refreshArtwork({ tracks: [timedTrack("夜の歌")] });
+  vi.setSystemTime(NOW.getTime() + 30 * DAY);
+  let duringLookup: unknown[] = [];
+  searchDeezer.mockImplementation(async (query) => {
+    duringLookup = [...(await sql`select url, itunes_url from music_artwork`)];
+    return deezerFound(query);
+  });
+  await refreshArtwork({ tracks: [track("夜の歌")] });
+  expect(duringLookup).toEqual([{ url: null, itunes_url: null }]);
+});
+
+it("保存する行は曲のハッシュと画像と購入リンクと期限だけにする", async () => {
   await play();
   const rows = await sql`select * from music_artwork`;
   expect([...rows]).toEqual([
     {
       track_key: buildListenKeys({ title: "夜の歌", artist: "Example" }).trackKey,
       url: COVER_URL,
+      itunes_url: null,
       expires_at: new Date(NOW.getTime() + 30 * DAY),
     },
   ]);

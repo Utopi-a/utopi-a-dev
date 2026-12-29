@@ -117,7 +117,7 @@ async function addArtwork({
   await getSql()`
     insert into music_artwork (track_key, url, expires_at) values (${trackKey}, ${url}, ${expiresAt})
   `;
-  return { track_key: trackKey, url, expires_at: expiresAt };
+  return { track_key: trackKey, url, itunes_url: null, expires_at: expiresAt };
 }
 
 /** 時刻はマイクロ秒まで比べるため、文字列で読む。 */

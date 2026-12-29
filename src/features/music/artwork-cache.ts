@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { musicArtwork, musicTrackLocalization } from "@/db/schema/music";
 import {
@@ -17,6 +17,8 @@ const LEASE_MS = 2 * MINUTE_MS;
 const FAILURE_RETRY_MS = 10 * MINUTE_MS;
 const MISS_RETRY_MS = 12 * 60 * MINUTE_MS;
 const FOUND_MS = 30 * 24 * 60 * MINUTE_MS;
+// 日次の削除が遅れても YouTube の 30 日の保存上限を超えないよう、余裕を持って失効させる。
+const YOUTUBE_MS = 27 * 24 * 60 * MINUTE_MS;
 
 type ArtworkTrack = {
   title: string;
@@ -54,33 +56,53 @@ async function findLookupCandidates({ tracks }: { tracks: ArtworkTrack[] }) {
 /** 期限の切れた行か、まだ無い行だけを取る。同時に呼ばれても、期限を受け取れるのは 1 つだけ。 */
 async function claimLookup({ trackKey }: { trackKey: string }) {
   const now = new Date();
-  const lease = { url: null, expiresAt: new Date(now.getTime() + LEASE_MS) };
+  const lease = { url: null, itunesUrl: null, expiresAt: new Date(now.getTime() + LEASE_MS) };
   const claimed = await db
     .insert(musicArtwork)
     .values({ trackKey, ...lease })
     .onConflictDoUpdate({
       target: musicArtwork.trackKey,
-      set: lease,
+      // 再検索中や一時障害でも利用できる既知の画像だけ残す。Apple と YouTube は期限を延ばさない。
+      set: {
+        ...lease,
+        url: sql`case when ${musicArtwork.url} ~ '^https://((cdn-images|e-cdns-images)[.]dzcdn[.]net|nicovideo[.]cdn[.]nimg[.]jp|coverartarchive[.]org)/' then ${musicArtwork.url} end`,
+      },
       setWhere: lte(musicArtwork.expiresAt, now),
     })
-    .returning({ expiresAt: musicArtwork.expiresAt });
-  return claimed[0]?.expiresAt;
+    .returning({ expiresAt: musicArtwork.expiresAt, previousUrl: musicArtwork.url });
+  return claimed[0];
 }
 
 async function lookUpTrack(track: ArtworkTrack) {
   try {
-    const { url, localization } = await lookupTrackMetadata({
+    const {
+      url,
+      itunesUrl = null,
+      localization,
+    } = await lookupTrackMetadata({
       title: cleanTrackTitle(track),
       artist: track.artist,
       durationMs: track.durationMs,
     });
     return url
-      ? { outcome: "found" as const, url, localization, keepMs: FOUND_MS }
-      : { outcome: "missed" as const, url: null, localization, keepMs: MISS_RETRY_MS };
+      ? {
+          outcome: "found" as const,
+          url,
+          itunesUrl,
+          localization,
+          keepMs: url.startsWith("https://i.ytimg.com/") ? YOUTUBE_MS : FOUND_MS,
+        }
+      : {
+          outcome: "missed" as const,
+          url: null,
+          itunesUrl: null,
+          localization,
+          keepMs: MISS_RETRY_MS,
+        };
   } catch {
     // 例外は曲名を含みうるので、中身はログに出さない
     console.error("[music] artwork lookup failed");
-    return { outcome: "failed" as const, url: null, keepMs: FAILURE_RETRY_MS };
+    return { outcome: "failed" as const, url: null, itunesUrl: null, keepMs: FAILURE_RETRY_MS };
   }
 }
 
@@ -106,16 +128,18 @@ async function saveLookup({
   trackKey,
   leaseExpiresAt,
   url,
+  itunesUrl,
   keepMs,
   localization,
 }: {
   trackKey: string;
   leaseExpiresAt: Date;
   url: string | null;
+  itunesUrl: string | null;
   keepMs: number;
   localization?: TrackLocalization;
 }) {
-  const result = { url, expiresAt: new Date(Date.now() + keepMs) };
+  const result = { url, itunesUrl, expiresAt: new Date(Date.now() + keepMs) };
   const ownLease = and(
     eq(musicArtwork.trackKey, trackKey),
     eq(musicArtwork.expiresAt, leaseExpiresAt),
@@ -152,11 +176,16 @@ export async function refreshArtwork({ tracks }: { tracks: ArtworkTrack[] }) {
 
   const candidates = await findLookupCandidates({ tracks });
   for (const [trackKey, track] of candidates.slice(0, MAX_LOOKUPS)) {
-    const leaseExpiresAt = await claimLookup({ trackKey });
-    if (!leaseExpiresAt) continue;
+    const lease = await claimLookup({ trackKey });
+    if (!lease) continue;
 
     const { outcome, ...result } = await lookUpTrack(track);
-    await saveLookup({ trackKey, leaseExpiresAt, ...result });
+    await saveLookup({
+      trackKey,
+      leaseExpiresAt: lease.expiresAt,
+      ...result,
+      url: outcome === "failed" ? lease.previousUrl : result.url,
+    });
     counts[outcome] += 1;
   }
   return counts;

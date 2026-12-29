@@ -30,17 +30,21 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
+  const allowYoutube =
+    request.headers.get("cookie")?.split(/;\s*/).includes("music-youtube=1") ?? false;
   try {
     if (view === "ranking") {
-      return respond({ body: { period, ...(await queryListeningRanking({ period, now })) } });
+      return respond({
+        body: { period, ...(await queryListeningRanking({ period, now, allowYoutube })) },
+      });
     }
     if (view) {
       const recentLimit = view === "home" ? 1 : RECENT_LIMIT;
-      return respond({ body: await queryListeningNow({ now, recentLimit }) });
+      return respond({ body: await queryListeningNow({ now, allowYoutube, recentLimit }) });
     }
     const [listeningNow, ranking] = await Promise.all([
-      queryListeningNow({ now, recentLimit: RECENT_LIMIT }),
-      queryListeningRanking({ period, now }),
+      queryListeningNow({ now, allowYoutube, recentLimit: RECENT_LIMIT }),
+      queryListeningRanking({ period, now, allowYoutube }),
     ]);
     return respond({ body: { ...listeningNow, period, ...ranking } });
   } catch {

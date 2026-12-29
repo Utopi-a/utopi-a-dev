@@ -583,14 +583,15 @@ export async function lookupTrackMetadata(
       return found.url;
     },
     () => lookupNicoArtwork(cleaned),
-    // YouTube の検索枠を、ストアで見つからない動画のために残す。
+    () => lookupMusicBrainzArtwork(timedTrack),
+    // iTunes の画像には購入バッジの表示が伴うので、ジャケットの検索先の中では最後にする。
+    // YouTube の検索枠は、ここまでで見つからない動画のために残す。
     async () => {
       if (process.env.MUSIC_ITUNES_LOOKUP !== "true") return null;
       const found = await lookupItunesArtwork(timedTrack);
       itunesUrl = found?.itunesUrl;
       return found?.url;
     },
-    () => lookupMusicBrainzArtwork(timedTrack),
     // API から取得した動画は閲覧者が表示を許可するまで使えないため、最後に探す。
     () => lookupYoutubeArtwork(cleaned),
   ]) {

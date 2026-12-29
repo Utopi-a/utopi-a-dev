@@ -846,6 +846,36 @@ test("ほかで見つかった曲は iTunes に送らない", async () => {
   expect(stores()).toHaveLength(0);
 });
 
+test("MusicBrainz と iTunes の両方に候補があれば MusicBrainz の画像を使い、iTunes に送らない", async () => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  respondWith({
+    [COMBINED]: songs(),
+    [RECORDING_SEARCH]: recordings(recording()),
+    [`coverartarchive.org/release-group/${GROUP_ID}/front-250?null`]: coverRedirect(),
+    [ITUNES]: store,
+  });
+  expect(await lookupTrackMetadata(track)).toEqual({ url: GROUP_COVER });
+  expect(stores()).toHaveLength(0);
+});
+
+test("MusicBrainz が障害なら iTunes で補い、YouTube には送らない", async () => {
+  vi.stubEnv("MUSIC_ITUNES_LOOKUP", "true");
+  vi.stubEnv("YOUTUBE_API_KEY", "test-key");
+  respondWith({
+    [COMBINED]: songs(),
+    [RECORDING_SEARCH]: new TypeError("network down"),
+    [ITUNES]: store,
+    [YOUTUBE]: { items: [video()] },
+  });
+  expect(await lookupTrackMetadata(track)).toEqual(itunes);
+  expect(requests.map(({ url }) => url.host)).toEqual([
+    "api.deezer.com",
+    "snapshot.search.nicovideo.jp",
+    "musicbrainz.org",
+    "itunes.apple.com",
+  ]);
+});
+
 test.each([
   "",
   "false",

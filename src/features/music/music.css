@@ -97,7 +97,8 @@
 .music-artists .music-row::before {
   content: counter(rank);
   color: var(--muted-foreground);
-  inline-size: 2ch;
+  inline-size: 3ch;
+  white-space: nowrap;
   text-align: end;
   font-size: var(--site-step--1);
   font-variant-numeric: tabular-nums;
@@ -409,7 +410,7 @@
 }
 
 .music-songs .music-row {
-  grid-template-columns: 2ch auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
 }
 
 .music-songs .music-track {

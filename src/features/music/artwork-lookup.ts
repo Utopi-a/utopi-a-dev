@@ -2,13 +2,13 @@ import { z } from "zod";
 import { artworkArtistName } from "@/features/music/artwork-artist";
 import { lookupMusicBrainzArtwork } from "@/features/music/musicbrainz-artwork";
 import { lookupNicoArtwork } from "@/features/music/nico-artwork";
-import { cleanTrackTitle, normalizeName } from "@/features/music/track-identity";
+import { cleanArtistName, cleanTrackTitle, normalizeName } from "@/features/music/track-identity";
 
 export type ArtworkInput = { title: string; artist: string; durationMs: number | null };
 
 const REQUEST_TIMEOUT_MS = 3_000;
 const DURATION_TOLERANCE_MS = 3_000;
-const LOCALIZED_DURATION_TOLERANCE_MS = 1_000;
+const SINGLE_RESULT_TOLERANCE_MS = 1_000;
 
 const DEEZER_COVER_URL =
   /^https:\/\/(?:e-cdns-images|cdn-images)\.dzcdn\.net\/images\/cover\/([0-9a-f]{32})\/250x250-000000-80-0-0\.jpg$/;
@@ -133,7 +133,7 @@ function pickExactCover({ track, matches }: { track: ArtworkInput; matches: Deez
   return covers.values().next().value ?? null;
 }
 
-async function isLocalizedMatch({
+async function isSingleResultMatch({
   track,
   candidate,
   language,
@@ -144,8 +144,19 @@ async function isLocalizedMatch({
 }) {
   if (
     track.durationMs === null ||
-    Math.abs(candidate.duration * 1_000 - track.durationMs) > LOCALIZED_DURATION_TOLERANCE_MS ||
-    !(isSameName(candidate.title, track.title) || isTranslatable(candidate.title, track.title))
+    Math.abs(candidate.duration * 1_000 - track.durationMs) > SINGLE_RESULT_TOLERANCE_MS
+  ) {
+    return false;
+  }
+  // 客演名は録音の識別に残し、検索結果が 1 件で名義と尺が一致した画像に限って補足を許す
+  const title = normalizeName(candidate.title);
+  const base = title.replace(/ \(feat\. [^()]+\)$/, "");
+  if (base !== title && isSameName(base, track.title)) {
+    return !candidate.title_version?.trim() && isSameName(candidate.artist.name, track.artist);
+  }
+  if (
+    !isSameName(candidate.title, track.title) &&
+    !(isTranslatable(candidate.title, track.title) && isTranslatable(base, track.title))
   ) {
     return false;
   }
@@ -188,7 +199,7 @@ async function lookupDeezerArtwork(track: ArtworkInput) {
   const [candidate] = candidates;
   if (total !== 1 || data.length !== 1 || !candidate) return null;
   const cover = readDeezerCover(candidate);
-  return cover && (await isLocalizedMatch({ track, candidate, language })) ? cover : null;
+  return cover && (await isSingleResultMatch({ track, candidate, language })) ? cover : null;
 }
 
 /** YouTube の検索結果は、題名の記号を HTML の文字参照にして返す。 */
@@ -221,10 +232,10 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
     items
       .filter(({ snippet }) => {
         const title = decodeYoutubeText(snippet.title);
-        const author = decodeYoutubeText(snippet.channelTitle).replace(/ - Topic$/, "");
+        const author = decodeYoutubeText(snippet.channelTitle);
         return (
-          isSameName(author, track.artist) &&
-          isSameName(cleanTrackTitle({ title, artist: track.artist }), track.title)
+          isSameName(cleanArtistName(author), track.artist) &&
+          isSameName(cleanTrackTitle({ title, artist: author }), track.title)
         );
       })
       .map(({ id }) => id.videoId),
@@ -233,26 +244,25 @@ async function lookupYoutubeArtwork(track: ArtworkInput) {
   return videoId && videoIds.size === 1 ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
 }
 
-function lookupMusicBrainzWithArtistName(track: ArtworkInput) {
-  // メンバー一覧を外した名前は同名の別人と紛れるため、再生時間で録音を確かめられる曲にだけ使う
-  const artist = track.durationMs === null ? track.artist : artworkArtistName(track.artist);
-  return lookupMusicBrainzArtwork({ ...track, artist });
-}
-
 /**
  * 曲名とアーティスト名だけを外部の検索に送り、同じ録音と確かめられた画像の URL を返す。
  * どこにも一致が無ければ null を返す。障害で調べきれなかったときは、「画像なし」と取り違えないよう例外を投げる。
  */
 export async function lookupArtwork(track: ArtworkInput): Promise<string | null> {
   const failures: unknown[] = [];
+  const cleaned = { ...track, artist: cleanArtistName(track.artist) };
   for (const lookup of [
-    lookupDeezerArtwork,
-    lookupNicoArtwork,
-    lookupYoutubeArtwork,
-    lookupMusicBrainzWithArtistName,
+    () => lookupDeezerArtwork(cleaned),
+    () => lookupNicoArtwork(cleaned),
+    () => lookupYoutubeArtwork(cleaned),
+    // メンバー一覧を外した名前は、再生時間で録音を確かめられる曲にだけ使う
+    () =>
+      lookupMusicBrainzArtwork(
+        track.durationMs === null ? cleaned : { ...track, artist: artworkArtistName(track.artist) },
+      ),
   ]) {
     try {
-      const url = await lookup(track);
+      const url = await lookup();
       if (url) return url;
     } catch (error) {
       failures.push(error);

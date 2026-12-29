@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { buildListenKeys, cleanTrackTitle } from "@/features/music/track-identity";
+import { buildListenKeys, cleanArtistName, cleanTrackTitle } from "@/features/music/track-identity";
+
+describe("cleanArtistName", () => {
+  it.each([
+    ["MAISONdes - Topic", "MAISONdes"],
+    ["MAISONdes  - Topic", "MAISONdes"],
+    ["Example - Topic - Topic", "Example - Topic"],
+    ["ＥＸＡＭＰＬＥ  Band - Topic", "ＥＸＡＭＰＬＥ  Band"],
+  ])("%s は %s にする", (artist, expected) => {
+    expect(cleanArtistName(artist)).toBe(expected);
+  });
+
+  it.each([
+    "MAISONdes",
+    "Topic",
+    " - Topic",
+    "Example-Topic",
+    "Example -Topic",
+    "Example – Topic",
+    "Example - topic",
+    "Example - Topics",
+    "Example - Topic Band",
+    "Example / Topic",
+  ])("%s は変えない", (artist) => {
+    expect(cleanArtistName(artist)).toBe(artist);
+  });
+});
 
 describe("cleanTrackTitle", () => {
   it.each([
@@ -44,6 +70,33 @@ describe("cleanTrackTitle", () => {
     expect(cleanTrackTitle({ title: "Night / A / B", artist: "A / B" })).toBe("Night");
     expect(cleanTrackTitle({ title: "Night / A / B", artist: "A" })).toBe("Night / A / B");
   });
+
+  it.each([
+    ["】MOTTAI／P丸様。", "P丸様。", "MOTTAI"],
+    ["】MOTTAI / P丸様。", "P丸様。", "MOTTAI"],
+    ["】【MV】MOTTAI／P丸様。", "P丸様。", "MOTTAI"],
+    ["】MOTTAI【Live】／P丸様。", "P丸様。", "MOTTAI【Live】"],
+    ["【Live】MOTTAI／P丸様。", "P丸様。", "【Live】MOTTAI"],
+    ["MOTTAI／P丸様。", "P丸様。 - Topic", "MOTTAI"],
+    ["Night - Example - Topic", "Example - Topic", "Night"],
+    ["Night／A／B", "A／B", "Night"],
+  ])("%s（%s）は %s にする", (title, artist, expected) => {
+    expect(cleanTrackTitle({ title, artist })).toBe(expected);
+  });
+
+  it.each([
+    ["】MOTTAI", "P丸様。"],
+    ["】MOTTAI／別の人", "P丸様。"],
+    ["】MOTTAI／P丸様。（Live）", "P丸様。"],
+    ["MOTTAI／別の人", "P丸様。 - Topic"],
+    ["MOTTAI/P丸様。", "P丸様。"],
+    ["MOTTAI｜P丸様。", "P丸様。"],
+    ["MOTTAI - Topic", "P丸様。 - Topic"],
+    ["／P丸様。", "P丸様。"],
+    ["】／P丸様。", "P丸様。"],
+  ])("%s（%s）は変えない", (title, artist) => {
+    expect(cleanTrackTitle({ title, artist })).toBe(title);
+  });
 });
 
 describe("buildListenKeys", () => {
@@ -52,6 +105,12 @@ describe("buildListenKeys", () => {
 
   it("動画の表示とアーティスト名の有無だけが違う曲を、同じ曲とみなす", () => {
     expect(trackKey("【MV】ＮＩＧＨＴ / example")).toBe(trackKey("Night"));
+  });
+
+  it("自動生成チャンネルの名義と崩れた題名を、本来の名義と曲名と同じ曲とみなす", () => {
+    const expected = buildListenKeys({ title: "MOTTAI", artist: "P丸様。" });
+    expect(buildListenKeys({ title: "MOTTAI", artist: "P丸様。 - Topic" })).toEqual(expected);
+    expect(buildListenKeys({ title: "】MOTTAI／P丸様。", artist: "P丸様。" })).toEqual(expected);
   });
 
   it.each([

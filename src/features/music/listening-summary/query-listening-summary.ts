@@ -14,7 +14,7 @@ import {
 } from "@/features/music/listening-summary/listening-summary";
 import { computeCurrentPositionMs } from "@/features/music/live-playback";
 import { createArtworkUrlFinder } from "@/features/music/track-artwork";
-import { buildListenKeys, cleanTrackTitle } from "@/features/music/track-identity";
+import { buildListenKeys, cleanArtistName, cleanTrackTitle } from "@/features/music/track-identity";
 import { getTokyoIsoDate } from "@/lib/date/get-tokyo-iso-date";
 
 const TOP_LIMIT = 10;
@@ -43,7 +43,12 @@ type StoredTrack = {
 function describeCover({ work, title }: { work: Work; title: string }) {
   if (!work) return hasCoverLabel(title) ? { cover: null } : {};
   if (!work.isCover) return {};
-  return { cover: { originalTitle: work.originalTitle, originalArtist: work.originalArtist } };
+  return {
+    cover: {
+      originalTitle: work.originalTitle,
+      originalArtist: cleanArtistName(work.originalArtist),
+    },
+  };
 }
 
 function createPublicTrackBuilder() {
@@ -54,7 +59,7 @@ function createPublicTrackBuilder() {
     const video = findTrackVideo({ artworkUrl });
     return {
       title,
-      artist: track.artist,
+      artist: cleanArtistName(track.artist),
       artworkUrl,
       ...(video && { video }),
       ...describeCover({ work: track.work, title }),
@@ -304,6 +309,9 @@ export async function queryListeningRanking({
       count: row.count,
       recordingCount: row.recordingCount,
     })),
-    topArtists: pick("artists").map(({ artist, count }) => ({ artist, count })),
+    topArtists: pick("artists").map(({ artist, count }) => ({
+      artist: cleanArtistName(artist),
+      count,
+    })),
   };
 }

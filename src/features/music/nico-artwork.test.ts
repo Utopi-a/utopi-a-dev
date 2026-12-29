@@ -53,6 +53,12 @@ it("題名・長さ・投稿者が一致した動画のサムネイルを、公�
   });
 });
 
+it("末尾に「.数字」が付かない古い動画のサムネイルも返す", async () => {
+  const oldThumbnailUrl = "https://nicovideo.cdn.nimg.jp/thumbnails/100/100";
+  respondWith({ videos: [{ ...video, thumbnailUrl: oldThumbnailUrl }] });
+  await expect(lookupNicoArtwork(track)).resolves.toBe(oldThumbnailUrl);
+});
+
 it.each([
   ["全角半角と大文字小文字", "ＥＸＡＭＰＬＥ &amp; co"],
   ["10 進の文字参照", "Example &#38; Co"],
@@ -103,6 +109,12 @@ it.each([
   "https://nicovideo.cdn.nimg.jp/thumbnails/100/101.200",
   "https://nicovideo.cdn.nimg.jp/thumbnails/100/100.200?size=1",
   "https://nicovideo.cdn.nimg.jp/thumbnails/100/100.200/../1",
+  "https://nicovideo.cdn.nimg.jp/thumbnails/101/100",
+  "https://nicovideo.cdn.nimg.jp/thumbnails/100/101",
+  "https://nicovideo.cdn.nimg.jp/thumbnails/101/101",
+  "https://nicovideo.cdn.nimg.jp/thumbnails/100/100.",
+  "https://nicovideo.cdn.nimg.jp/thumbnails/100/100?size=1",
+  "https://nicovideo.cdn.nimg.jp/thumbnails/100/100/../1",
 ])("決まった形でない画像の URL は返さない: %s", async (url) => {
   respondWith({ videos: [{ ...video, thumbnailUrl: url }] });
   await expect(lookupNicoArtwork(track)).resolves.toBeNull();

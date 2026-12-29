@@ -234,7 +234,7 @@ function TrackName({
   heading?: ReactNode;
   children?: ReactNode;
 }) {
-  const { artwork, credit } = useCreditedArtwork({ track, isCurrent });
+  const { artwork, credit } = useCreditedArtwork({ track, isCurrent, inList: !isCurrent });
 
   return (
     <div className="music-track">

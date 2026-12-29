@@ -1,4 +1,3 @@
-import { ArrowUpRightIcon, SearchIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { Track } from "@/features/music/listening-summary/listening-summary";
 import { TrackArtwork } from "@/features/music/track-artwork/track-artwork";
@@ -7,7 +6,7 @@ const YOUTUBE_THUMBNAIL_PREFIX = "https://i.ytimg.com/";
 const PHONE_ARTWORK_PREFIX = "/api/music/artwork/";
 
 export function TrackLink({ track, children }: { track: Track; children: ReactNode }) {
-  const { href, action, Icon } = resolveDestination(track);
+  const { href, action } = resolveDestination(track);
   const name = `${track.title} / ${track.artist} を ${action}（新しいタブで開く）`;
 
   return (
@@ -20,9 +19,6 @@ export function TrackLink({ track, children }: { track: Track; children: ReactNo
       title={name}
     >
       {children}
-      <span className="music-track-link-suffix" aria-hidden="true">
-        <Icon className="music-track-link-icon" />
-      </span>
     </a>
   );
 }
@@ -31,7 +27,15 @@ export function TrackLink({ track, children }: { track: Track; children: ReactNo
  * 提供元の表示は画像を使う条件なので、画像と組で返す。
  * ホームでは画像が音楽ページへのリンクの中にあり、提供元へのリンクは外に置く必要がある。
  */
-export function useCreditedArtwork({ track, isCurrent }: { track: Track; isCurrent?: boolean }) {
+export function useCreditedArtwork({
+  track,
+  isCurrent,
+  inList = false,
+}: {
+  track: Track;
+  isCurrent?: boolean;
+  inList?: boolean;
+}) {
   const { itunesUrl, artworkUrl, video } = track;
   const [failedBadgeUrl, setFailedBadgeUrl] = useState<string>();
 
@@ -43,18 +47,33 @@ export function useCreditedArtwork({ track, isCurrent }: { track: Track; isCurre
         credit: null,
       };
     }
+    const badge = inList
+      ? {
+          className: "music-itunes-badge music-itunes-small",
+          width: 79,
+          height: 16,
+          src: "/music/itunes-small.svg",
+          action: "を iTunes Store で開く",
+        }
+      : {
+          className: "music-itunes-badge",
+          width: 110,
+          height: 40,
+          src: "/music/itunes-badge.png",
+          action: "Download on iTunes",
+        };
     return {
       artwork: <TrackArtwork track={track} isCurrent={isCurrent} />,
       credit: (
-        <CreditLink href={itunesUrl} name={`${track.title} / ${track.artist} Download on iTunes`}>
+        <CreditLink href={itunesUrl} name={`${track.title} / ${track.artist} ${badge.action}`}>
           {/* biome-ignore lint/performance/noImgElement: バッジ を加工せずに表示する */}
           <img
             key={itunesUrl}
-            className="music-itunes-badge"
+            className={badge.className}
             alt=""
-            width={110}
-            height={40}
-            src="/music/itunes-badge.png"
+            width={badge.width}
+            height={badge.height}
+            src={badge.src}
             onError={() => setFailedBadgeUrl(itunesUrl)}
           />
         </CreditLink>
@@ -98,26 +117,23 @@ function buildYoutubeUrl(videoId: string) {
 }
 
 function resolveDestination({ title, artist, itunesUrl, video }: Track) {
-  if (itunesUrl) return { href: itunesUrl, action: "iTunes で購入", Icon: ArrowUpRightIcon };
+  if (itunesUrl) return { href: itunesUrl, action: "iTunes で購入" };
 
   switch (video?.provider) {
     case "youtube":
       return {
         href: buildYoutubeUrl(video.id),
         action: "YouTube で聴く",
-        Icon: ArrowUpRightIcon,
       };
     case "niconico":
       return {
         href: `https://www.nicovideo.jp/watch/${encodeURIComponent(video.id)}`,
         action: "ニコニコ動画で聴く",
-        Icon: ArrowUpRightIcon,
       };
     default:
       return {
         href: `https://music.youtube.com/search?${new URLSearchParams({ q: `${title} ${artist}` })}`,
         action: "YouTube Music で検索",
-        Icon: SearchIcon,
       };
   }
 }

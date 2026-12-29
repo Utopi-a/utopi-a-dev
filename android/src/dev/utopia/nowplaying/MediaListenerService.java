@@ -47,12 +47,13 @@ public final class MediaListenerService extends NotificationListenerService {
     }
 
     private void syncForeground(boolean active) {
-        if (active == foreground) return;
         if (!active) {
+            if (!foreground) return;
             stopForeground(STOP_FOREGROUND_REMOVE);
             foreground = false;
             return;
         }
+        // Android 15 は例外を出さずに開始を無視することがあるため、有効化は foreground の値で省かず毎回試す。
         try {
             Notification notification = keepAliveNotification();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -77,6 +78,8 @@ public final class MediaListenerService extends NotificationListenerService {
                         getString(R.string.keep_alive_channel),
                         NotificationManager.IMPORTANCE_MIN);
         channel.setShowBadge(false);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_note)
@@ -89,7 +92,10 @@ public final class MediaListenerService extends NotificationListenerService {
                         PendingIntent.getActivity(
                                 this,
                                 0,
-                                new Intent(this, MainActivity.class),
+                                new Intent(this, MainActivity.class)
+                                        .addFlags(
+                                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                                        | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .build();
     }

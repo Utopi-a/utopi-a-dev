@@ -6,6 +6,13 @@ export type LabEntry = {
   href?: string;
 };
 
+export const authStudioEntry: LabEntry = {
+  id: "auth-studio",
+  title: "認証 Studio",
+  description: "ログインすると、ダッシュボードとアカウント設定を開けます。",
+  status: "active",
+};
+
 export const labEntries: LabEntry[] = [
   {
     id: "utopia-live2d",
@@ -15,12 +22,7 @@ export const labEntries: LabEntry[] = [
     status: "active",
     href: "/lab/utopia",
   },
-  {
-    id: "auth-studio",
-    title: "認証 Studio",
-    description: "Better Auth（メール / SSO）とログイン後エリア。Lab 上部の Studio から入る。",
-    status: "active",
-  },
+  authStudioEntry,
   {
     id: "ammo-ledger",
     title: "実包管理帳簿",
@@ -38,7 +40,7 @@ export const labEntries: LabEntry[] = [
   {
     id: "blog-engine",
     title: "ブログ基盤",
-    description: "記事の下書き・公開は /lab/blog/manage で整備予定。",
+    description: "記事の下書き・公開の管理。",
     status: "planned",
   },
   {

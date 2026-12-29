@@ -1,14 +1,21 @@
-import { headers } from "next/headers";
+"use client";
+
+import { usePathname } from "next/navigation";
 import { SiteNavDesktop } from "@/components/layout/site-header/site-nav-desktop";
 import { SiteNavMobileSheet } from "@/components/layout/site-header/site-nav-mobile-sheet";
+import type { PublicNavItem } from "@/features/portfolio/site-config";
 
-export async function SiteNav() {
-  const pathname = (await headers()).get("x-pathname") ?? "/";
+type SiteNavProps = {
+  items: ReadonlyArray<PublicNavItem>;
+};
+
+export function SiteNav({ items }: SiteNavProps) {
+  const pathname = usePathname();
 
   return (
     <>
-      <SiteNavDesktop pathname={pathname} />
-      <SiteNavMobileSheet pathname={pathname} />
+      <SiteNavDesktop items={items} pathname={pathname} />
+      <SiteNavMobileSheet items={items} pathname={pathname} />
     </>
   );
 }

@@ -14,15 +14,11 @@
   /* ホームの名前だけはスケールの外。サイトで唯一の大きな要素にする */
   --site-step-name: clamp(3rem, 1.7727rem + 5.4545vw, 6rem);
 
-  /*
-   * 書体の読み込みは site-fonts.ts。本文は欧文だけ Web フォントで、和文は後ろの内蔵ゴシックで出る。
-   * 見出しの明朝は Web フォントで、後ろの内蔵明朝は差し替わるまでと読み込めなかったときの代わり。
-   * 和文の字幅はどちらも 1em なので、差し替わっても見出しの折り返しはほぼ変わらない
-   */
+  /* 見出しの和文フォントが届くまでは本文と同じゴシックで組む。 */
   --site-sans:
     var(--font-site-latin), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", YuGothic,
     sans-serif;
-  --site-serif: var(--font-site-display), "Hiragino Mincho ProN", "Yu Mincho", YuMincho, serif;
+  --site-display: var(--font-site-display), var(--site-sans);
 
   /* 説明文は補足（muted）より一段濃くし、名前・説明・補足の 3 段を濃さで分ける */
   --site-text-body: color-mix(in oklch, var(--foreground) 80%, var(--background));
@@ -58,17 +54,11 @@
   }
 }
 
-/*
- * 明朝は見出しと一覧の項目名だけ。文節での改行（auto-phrase）も 1〜2 行の見出しに限る。
- * 複数行のリードや本文にかけると、長い文節の手前で行が切れて行末が大きく凸凹になる。
- * palt は付けない。Shippori Mincho B1 の配信版には palt がなく、付けると代わりの内蔵明朝だけが詰まり、
- * 差し替えのときに見出しの幅が変わる。
- * 余白は preflight で 0 になっているので、ここでは margin を指定しない（space-y-* を打ち消さないため）
- */
+/* 複数行の本文まで文節ごとに折ると行末が不揃いになるため、見出しに限る。 */
 .site-title,
 .site-heading {
-  font-family: var(--site-serif);
-  font-weight: 600;
+  font-family: var(--site-display);
+  font-weight: 700;
   word-break: auto-phrase;
   text-wrap: balance;
 }
@@ -76,7 +66,6 @@
 .site-title {
   font-size: var(--site-step-3);
   line-height: 1.4;
-  /* palt がない分、大きい h1 だけ字間を少し詰める（名前は -0.04em） */
   letter-spacing: -0.02em;
 }
 
@@ -107,9 +96,10 @@
 }
 
 .site-brand {
-  font-family: var(--site-serif);
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-family: var(--site-display);
+  font-weight: 700;
+  font-size: var(--site-step-1);
+  letter-spacing: -0.025em;
 }
 
 .site-brand,
@@ -127,7 +117,8 @@
 }
 
 .site-nav-link {
-  padding: 0.25rem 0.5rem;
+  padding: 0.5rem;
+  font-weight: 600;
   font-size: var(--site-step--1);
 }
 
@@ -151,6 +142,9 @@
 .site-nav-link[aria-current="page"],
 .site-sheet-link[aria-current="page"] {
   color: var(--primary);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.45em;
 }
 
 .site-brand:focus-visible,
@@ -163,20 +157,14 @@
 
 .site-footer-inner {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 1rem;
-  padding-block: 2rem;
+  padding-block: 1.5rem;
   border-block-start: 1px solid var(--border);
   font-size: var(--site-step--1);
   color: var(--muted-foreground);
-}
-
-@media (min-width: 40rem) {
-  .site-footer-inner {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

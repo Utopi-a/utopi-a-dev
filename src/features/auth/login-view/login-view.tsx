@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { LoginAuthTabs } from "@/features/auth/login-view/login-auth-tabs";
 import { SignInForm } from "@/features/auth/sign-in-form/sign-in-form";
@@ -30,44 +29,35 @@ export function LoginView({
   const hasSocial = socialProviders.length > 0;
 
   return (
-    <div className="mx-auto w-full max-w-md">
-      <Card className="border-border/70 shadow-sm">
-        <CardHeader className="space-y-2">
-          <CardTitle className="text-2xl">ログイン</CardTitle>
-          <CardDescription>
-            メールとパスワード、または SSO でログインできます。ログイン後は Lab から Studio
-            を開きます。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {hasSocial ? (
-            <>
-              <SocialSignInButtons callbackURL={callbackURL} providers={socialProviders} />
-              <div className="flex items-center gap-3">
-                <Separator className="flex-1" />
-                <span className="text-xs text-muted-foreground">または</span>
-                <Separator className="flex-1" />
-              </div>
-            </>
-          ) : null}
+    <div className="mx-auto w-full max-w-sm space-y-6">
+      <h1 className="site-title">ログイン</h1>
+      {hasSocial ? (
+        <>
+          <SocialSignInButtons callbackURL={callbackURL} providers={socialProviders} />
+          <div className="flex items-center gap-3">
+            <Separator className="flex-1" />
+            <span className="text-xs text-muted-foreground">または</span>
+            <Separator className="flex-1" />
+          </div>
+        </>
+      ) : null}
 
-          {canSignUp ? (
-            <LoginAuthTabs
-              callbackURL={callbackURL}
-              sendsVerificationEmail={sendsVerificationEmail}
-              requiresEmailVerification={requiresEmailVerification}
-            />
-          ) : (
-            <SignInForm callbackURL={callbackURL} />
-          )}
+      {canSignUp ? (
+        <LoginAuthTabs
+          callbackURL={callbackURL}
+          sendsVerificationEmail={sendsVerificationEmail}
+          requiresEmailVerification={requiresEmailVerification}
+        />
+      ) : (
+        <SignInForm callbackURL={callbackURL} />
+      )}
 
-          <p className="text-center text-sm text-muted-foreground">
-            <Link href="/lab" className="hover:text-primary">
-              Lab に戻る
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
+      <Link
+        href="/lab"
+        className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary"
+      >
+        Lab に戻る
+      </Link>
     </div>
   );
 }

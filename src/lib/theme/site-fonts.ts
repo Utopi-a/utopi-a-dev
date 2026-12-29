@@ -1,13 +1,14 @@
-import { Manrope, Shippori_Mincho_B1 } from "next/font/google";
+import { LINE_Seed_JP, Manrope } from "next/font/google";
 
 /**
- * 名前・ページ見出し・節見出し・一覧の項目名に使う和文の Web フォント。600 の 1 ウェイトだけ読む。
+ * 名前・各見出し・一覧の項目名・サイト名に使う和文の Web フォント。700 の 1 ウェイトだけ読む。
  * Google の和文フォントは unicode-range で 120 前後の片に分かれ、ページで使う字の片だけが落ちる。
  * 日本語の片は preload できないので preload: false にする（サブセットなしで preload すると next/font がエラーにする）
  */
-export const siteDisplayFont = Shippori_Mincho_B1({
+export const siteDisplayFont = LINE_Seed_JP({
   variable: "--font-site-display",
-  weight: "600",
+  weight: "700",
+  adjustFontFallback: false,
   display: "swap",
   preload: false,
 });

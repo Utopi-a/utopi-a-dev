@@ -13,7 +13,7 @@ import {
 } from "@/features/utopia-live2d/utopia-live2d-stage";
 
 const voiceLabel = {
-  off: "マイクで話す",
+  off: "マイクの声に合わせて口を動かす",
   starting: "マイクを準備中",
   on: "マイクを止める",
   denied: "マイクを使えません",
@@ -50,16 +50,16 @@ export function UtopiaLive2DView() {
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-6 sm:space-y-8">
       <PageHeader
         parent={{ href: "/lab", label: "Lab" }}
         title="ゆーとぴあちゃん"
-        description="カーソルを目で追い、まばたきし、髪が揺れます。頭を撫でたり顔をタップしたりすると反応します。"
+        description="頭をなでたり、顔をタップしたりすると反応します。"
       />
 
       <div className="flex flex-col items-center gap-8 lg:flex-row lg:items-start">
         {/* 話す欄に幅を残すため、横に並べるときはモデルを小さくする */}
-        <div className="w-full max-w-md lg:w-80 lg:shrink-0">
+        <div className="w-full max-w-[min(17rem,32svh)] lg:w-80 lg:max-w-none lg:shrink-0">
           <UtopiaLive2DStage
             handleRef={handleRef}
             voiceLevelRef={mouthLevelRef}
@@ -110,7 +110,7 @@ export function UtopiaLive2DView() {
           </section>
 
           <section className="space-y-3">
-            <h2 className="site-heading">声</h2>
+            <h2 className="site-heading">口パク</h2>
             <Button
               variant={voice.state === "on" ? "default" : "outline"}
               className="w-full"

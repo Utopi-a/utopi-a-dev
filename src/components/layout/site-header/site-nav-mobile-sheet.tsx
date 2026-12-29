@@ -14,17 +14,18 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { publicNavItems } from "@/features/portfolio/site-config";
+import type { PublicNavItem } from "@/features/portfolio/site-config";
 import { SocialLinks } from "@/features/portfolio/social-links/social-links";
 import { cn } from "@/lib/cn";
 import { siteFontVariables } from "@/lib/theme/site-fonts";
 import { ThemeToggle } from "@/lib/theme/theme-toggle";
 
 type SiteNavMobileSheetProps = {
+  items: ReadonlyArray<PublicNavItem>;
   pathname: string;
 };
 
-export function SiteNavMobileSheet({ pathname }: SiteNavMobileSheetProps) {
+export function SiteNavMobileSheet({ items, pathname }: SiteNavMobileSheetProps) {
   return (
     <Sheet>
       <SheetTrigger asChild className="md:hidden">
@@ -42,8 +43,12 @@ export function SiteNavMobileSheet({ pathname }: SiteNavMobileSheetProps) {
           <SheetDescription>サイト内のページへ移動</SheetDescription>
         </SheetHeader>
 
-        <nav className="flex flex-1 flex-col px-4 pt-16" aria-label="モバイル">
-          {publicNavItems.map((item) => {
+        {/* 横向きなど低い画面ではリンクだけをスクロールし、閉じるボタンとフッターを常に残す */}
+        <nav
+          className="mt-15 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 py-1"
+          aria-label="モバイル"
+        >
+          {items.map((item) => {
             const active = isNavActive({ pathname, href: item.href });
 
             return (
@@ -61,7 +66,7 @@ export function SiteNavMobileSheet({ pathname }: SiteNavMobileSheetProps) {
           })}
         </nav>
 
-        <SheetFooter className="mt-auto p-0">
+        <SheetFooter className="mt-auto shrink-0 p-0">
           <div className="flex w-full items-center justify-between gap-4 border-t border-border px-6 py-5">
             <SocialLinks />
             <ThemeToggle />

@@ -1,10 +1,8 @@
 "use client";
 
 import { Loader2Icon } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { BrowserInferenceClient } from "@/features/local-llm/browser-inference-client/browser-inference-client";
 import type {
   DownloadProgress,
@@ -362,31 +360,21 @@ export function LocalLlmChatView() {
 
   if (webGpuAvailability === "checking") {
     return (
-      <div className="flex flex-col gap-8">
-        <PageHeader
-          parent={{ href: "/lab", label: "Lab" }}
-          title="ローカル LLM チャット"
-          description="WebGPU の利用可否を確認しています。"
-        />
-        <Button render={<Link href="/lab" />} variant="outline" nativeButton={false}>
-          Lab に戻る
-        </Button>
-      </div>
+      <PageHeader
+        parent={{ href: "/lab", label: "Lab" }}
+        title="ローカル LLM チャット"
+        description="WebGPU の利用可否を確認しています。"
+      />
     );
   }
 
   if (webGpuAvailability === "unavailable") {
     return (
-      <div className="flex flex-col gap-8">
-        <PageHeader
-          parent={{ href: "/lab", label: "Lab" }}
-          title="ローカル LLM チャット"
-          description="WebGPU が利用できないため、このブラウザでは実行できません。Chrome、Edge、Safari 26+ などをお試しください。"
-        />
-        <Button render={<Link href="/lab" />} variant="outline" nativeButton={false}>
-          Lab に戻る
-        </Button>
-      </div>
+      <PageHeader
+        parent={{ href: "/lab", label: "Lab" }}
+        title="ローカル LLM チャット"
+        description="WebGPU が利用できないため、このブラウザでは実行できません。Chrome、Edge、Safari 26+ などをお試しください。"
+      />
     );
   }
 
@@ -403,44 +391,35 @@ export function LocalLlmChatView() {
       />
 
       {phase === "idle" ? (
-        <Card className="border-border/70 bg-card/70">
-          <CardHeader>
-            <CardTitle className="text-base">モデルを読み込む</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm leading-relaxed text-muted-foreground">
-            <ModelSelector selectedModelId={selectedModelId} onSelectModel={handleSelectModel} />
-            <p>{selectedModel.description}</p>
-            <p>
-              初回のみ{" "}
-              <span className="font-medium text-foreground">{selectedModel.estimatedDownload}</span>
-              程度のダウンロードが発生します。2 回目以降はブラウザキャッシュから読み込まれます。
+        <div className="max-w-xl space-y-4 text-sm leading-relaxed text-muted-foreground">
+          <ModelSelector selectedModelId={selectedModelId} onSelectModel={handleSelectModel} />
+          <p>{selectedModel.description}</p>
+          <p>
+            初回のみ{" "}
+            <span className="font-medium text-foreground">{selectedModel.estimatedDownload}</span>
+            程度のダウンロードが発生します。2 回目以降はブラウザキャッシュから読み込まれます。
+          </p>
+          <ModelAttribution model={selectedModel} />
+          {error ? (
+            <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+              {error}
             </p>
-            <ModelAttribution model={selectedModel} />
-            {error ? (
-              <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <Button onClick={loadModel} disabled={!isInferenceClientReady}>
-              モデルを読み込む
-            </Button>
-          </CardContent>
-        </Card>
+          ) : null}
+          <Button onClick={loadModel} disabled={!isInferenceClientReady}>
+            モデルを読み込む
+          </Button>
+        </div>
       ) : null}
 
       {phase === "loading" ? (
-        <Card className="border-border/70 bg-card/70">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Loader2Icon className="size-4 animate-spin" />
-              {selectedModel.label} を読み込み中
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">{loadingMessage}</p>
-            <ModelDownloadProgress items={progressItems} />
-          </CardContent>
-        </Card>
+        <div className="max-w-xl space-y-4">
+          <h2 className="site-heading flex items-center gap-2">
+            <Loader2Icon className="size-4 animate-spin" />
+            {selectedModel.label} を読み込み中
+          </h2>
+          <p className="text-sm text-muted-foreground">{loadingMessage}</p>
+          <ModelDownloadProgress items={progressItems} />
+        </div>
       ) : null}
 
       {phase === "ready" || phase === "generating" ? (
@@ -548,10 +527,6 @@ export function LocalLlmChatView() {
           <p className="text-xs text-muted-foreground">免責: 生成内容は不正確な場合があります。</p>
         </div>
       ) : null}
-
-      <Button render={<Link href="/lab" />} variant="outline" nativeButton={false}>
-        Lab に戻る
-      </Button>
     </div>
   );
 }

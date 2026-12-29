@@ -12,7 +12,7 @@
  * ページ見出しも 1 列目から始める。ほかのページの「見出しの左端 = 内容の左端」をここでも保つ
  */
 .pf-page > .gallery-head,
-.pf-page > .gallery-mosaic {
+.pf-page > .gallery-head + * {
   grid-column: 1 / -1;
 }
 
@@ -177,10 +177,9 @@
   line-height: 1.5;
 }
 
-/* 機種名は一覧の項目名と同じ扱いで見出し書体にし、露出の値（ゴシック）と書体の違いで分ける */
 .gallery-viewer-camera {
-  font-family: var(--site-serif);
-  font-weight: 600;
+  font-family: var(--site-display);
+  font-weight: 700;
   letter-spacing: 0.01em;
 }
 

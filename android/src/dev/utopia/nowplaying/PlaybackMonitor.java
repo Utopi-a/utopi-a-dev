@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * 対象アプリの再生状態を見張って送る。状態の読み取りも再生状態の通信も 1 本のスレッドで順に行う。
@@ -72,7 +73,8 @@ final class PlaybackMonitor {
                 }
             };
 
-    private volatile boolean connected;
+    /** 接続中のサービスに、フォアグラウンドを保つかを伝える先。切断中は null。main スレッドでだけ書き換える。 */
+    private volatile Consumer<Boolean> attachedService;
     private boolean watching;
     private volatile PlaybackReporter.Delivery delivery = PlaybackReporter.Delivery.WAITING;
     /** main スレッドでだけ読み書きする。 */
@@ -143,6 +145,7 @@ final class PlaybackMonitor {
         boolean saved = true;
         if (shared) settings.sharePlayer(player);
         else saved = settings.unsharePlayer(player);
+        syncKeepAlive();
         worker.post(this::syncSessions);
         if (shared) worker.post(history::resume);
         return saved;
@@ -171,14 +174,27 @@ final class PlaybackMonitor {
         statusListener = listener;
     }
 
-    void setConnected(boolean connected) {
-        this.connected = connected;
+    /** main スレッドで呼ぶ。 */
+    void attachService(Consumer<Boolean> service) {
+        attachedService = service;
+        connectionChanged();
+    }
+
+    /** main スレッドで呼ぶ。後からつながった別のサービスを切断扱いにしないよう、登録中のものだけを外す。 */
+    void detachService(Consumer<Boolean> service) {
+        if (attachedService != service) return;
+        attachedService = null;
+        connectionChanged();
+    }
+
+    private void connectionChanged() {
+        syncKeepAlive();
         worker.post(this::syncSessions);
         notifyStatus();
     }
 
     boolean connected() {
-        return connected;
+        return attachedService != null;
     }
 
     boolean hasAccess() {
@@ -187,7 +203,23 @@ final class PlaybackMonitor {
 
     /** 許可があるのに切断されていれば、つなぎ直すようシステムに頼む。 */
     void reconnect() {
-        if (!connected && hasAccess()) NotificationListenerService.requestRebind(listener);
+        if (!connected() && hasAccess()) NotificationListenerService.requestRebind(listener);
+        syncKeepAlive();
+    }
+
+    /** 通信中の worker を待たずに反映する。開始を断られたときに試し直せるよう、前回と同じ値でも伝える。 */
+    private void syncKeepAlive() {
+        main.post(
+                () -> {
+                    Consumer<Boolean> service = attachedService;
+                    if (service == null) return;
+                    service.accept(
+                            KeepAlivePolicy.shouldStayForeground(
+                                    connected(),
+                                    settings.mode() == Settings.Mode.ON,
+                                    !sharesNothing(),
+                                    hasAccess()));
+                });
     }
 
     boolean validating() {
@@ -220,6 +252,7 @@ final class PlaybackMonitor {
         validationFailure = status;
         if (status == MusicApi.OK) {
             settings.turnOn(token);
+            syncKeepAlive();
             worker.post(this::syncSessions);
             worker.post(history::resume);
         }
@@ -230,12 +263,14 @@ final class PlaybackMonitor {
         validation = null;
         validationFailure = MusicApi.OK;
         settings.turnOff();
+        syncKeepAlive();
         worker.post(this::syncSessions);
     }
 
     private void syncSessions() {
+        syncKeepAlive();
         List<MediaController> active = Collections.emptyList();
-        boolean shouldWatch = connected && settings.mode() == Settings.Mode.ON;
+        boolean shouldWatch = connected() && settings.mode() == Settings.Mode.ON;
         try {
             if (shouldWatch && !watching) {
                 sessions.addOnActiveSessionsChangedListener(sessionsListener, listener, worker);
@@ -280,7 +315,7 @@ final class PlaybackMonitor {
     }
 
     private boolean canShare() {
-        return connected && settings.mode() == Settings.Mode.ON && hasAccess();
+        return connected() && settings.mode() == Settings.Mode.ON && hasAccess();
     }
 
     private Observation observe(long now) {

@@ -130,7 +130,8 @@ function findMetadataUrl({
   const url = new URL(href);
   url.hash = "";
   for (const [key, value] of [...url.searchParams]) {
-    if (/^utm_/.test(key)) url.searchParams.delete(key);
+    if (/^utm_/.test(key) || (url.hostname.endsWith(".slideshare.net") && key === "from_search"))
+      url.searchParams.delete(key);
     else if (url.hostname === "speakerdeck.com" && key === "slide" && /^[1-9]\d{0,3}$/.test(value))
       continue;
     else if (!/^(?:id|pid|p)$/.test(key) || !/^\d{1,20}$/.test(value)) return null;

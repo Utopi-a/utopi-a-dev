@@ -38,7 +38,8 @@ const loadMetadata = unstable_cache(
     return withSlot(async () => {
       signal.throwIfAborted();
       if (embed) {
-        const player = await getOEmbed({ href, signal }).catch(() => null);
+        // 一時的な失敗は外側で扱い、代わりのカードを 1 日キャッシュしない
+        const player = await getOEmbed({ href, signal });
         if (player) return { embed: player };
         signal.throwIfAborted();
       }

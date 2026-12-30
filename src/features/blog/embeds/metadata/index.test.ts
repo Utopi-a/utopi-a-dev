@@ -460,3 +460,20 @@ describe("要求の数", () => {
     expect(maxOpen).toBe(6);
   });
 });
+
+it("oEmbed の一時エラーを取得済みカードにせず、5 分後に再試行する", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const href = "https://speakerdeck.com/user/temporary-outage";
+  const src = "https://speakerdeck.com/player/31f86a9069ae0132dede22511952b5a3";
+  const api = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ html: `<iframe src="${src}"></iframe>` }));
+  expect(await getLinkMetadata({ href })).toBeNull();
+  expect(await getLinkMetadata({ href })).toBeNull();
+  expect(api).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(Date.now() + 301000);
+  expect(await getLinkMetadata({ href })).toMatchObject({ embed: { src } });
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(requests).toEqual([]);
+});

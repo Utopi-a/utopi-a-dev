@@ -3,6 +3,7 @@ import { findAudioEmbed } from "./audio-embed";
 import { findCommunityEmbed } from "./community-embed";
 import { findDeveloperEmbed } from "./developer-embed";
 import { findDocumentEmbed } from "./document-embed";
+import { findNumberedSlideShare } from "./oembed";
 import { findSiteEmbed } from "./site-embed";
 
 type FindEmbed = (url: URL) => Embed | null;
@@ -299,6 +300,7 @@ export function findMediaEmbed({ href }: { href: string }): Embed | null {
   return (
     embedFinders.get(url.hostname)?.(url) ??
     findSiteEmbed(url) ??
+    findNumberedSlideShare(url) ??
     findAudioEmbed(url) ??
     findCommunityEmbed(url) ??
     findDeveloperEmbed(url) ??

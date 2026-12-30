@@ -26,7 +26,7 @@ const findSpeakerDeck: FindRequest = ({ pathname, searchParams }) => {
     pageUrl: `https://speakerdeck.com/${user}/${slug}`,
     findEmbed: (html) => {
       const id =
-        /^<iframe [^<>]*?\ssrc="https:\/\/speakerdeck\.com\/player\/([\da-f]{24,32})"/.exec(
+        /^<iframe(?=\s)[^<>]*?\ssrc="https:\/\/speakerdeck\.com\/player\/([\da-f]{24,32})"/.exec(
           html,
         )?.[1];
       if (!id) return null;
@@ -50,7 +50,7 @@ function buildSlideShareEmbed({ path }: { path: string }): Embed {
 }
 
 /** 今の共有 URL は oEmbed が 404 を返す。末尾の番号だけで公式の埋め込みを開けるので、通信も要らない。 */
-function findNumberedSlideShare({ hostname, pathname }: URL): Embed | null {
+export function findNumberedSlideShare({ hostname, pathname }: URL): Embed | null {
   if (!slideShareHosts.includes(hostname)) return null;
   const id = /^\/slideshow\/[^/]+\/([1-9]\d{0,11})\/?$/.exec(pathname)?.[1];
   return id ? buildSlideShareEmbed({ path: id }) : null;

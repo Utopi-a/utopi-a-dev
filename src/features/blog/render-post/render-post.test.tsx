@@ -278,3 +278,12 @@ test("Apple Music の提携リンクは公式プレーヤーと広告表記を�
   vi.stubEnv("BLOG_AFFILIATE_ENABLED", "false");
   expect((await render({ body })).html).not.toContain("music.apple.com");
 });
+
+test("SlideShare の番号付き URL は検索画面から貼っても通信なしで埋め込みになる", async () => {
+  const body =
+    "https://www.slideshare.net/slideshow/business-quotes-for-2011/6435157?from_search=1";
+  const { html, links } = await render({ body });
+  expect(html).toContain('src="https://www.slideshare.net/slideshow/embed_code/6435157"');
+  expect(links[0].href).toBe(body);
+  expect(getLinkMetadata).not.toHaveBeenCalled();
+});

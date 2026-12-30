@@ -20,6 +20,12 @@ type BlogFixtures = {
   visitor: Page;
 };
 
+export async function submitSignIn({ page, account }: { page: Page; account: Account }) {
+  await page.getByLabel("メールアドレス", { exact: true }).fill(account.email);
+  await page.getByLabel("パスワード", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+}
+
 export async function signIn({
   page,
   account,
@@ -30,9 +36,7 @@ export async function signIn({
   next: string;
 }) {
   await page.goto(`/login?${new URLSearchParams({ next })}`);
-  await page.getByLabel("メールアドレス", { exact: true }).fill(account.email);
-  await page.getByLabel("パスワード", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await submitSignIn({ page, account });
   await page.waitForURL((url) => url.pathname === next);
 }
 

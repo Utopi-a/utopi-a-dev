@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Toaster } from "@/components/ui/sonner";
 import { SignOutButton } from "@/features/auth/sign-out-button/sign-out-button";
+import { blogStudioPwa } from "@/features/blog/studio/blog-studio-pwa";
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+  applicationName: blogStudioPwa.name,
+  manifest: blogStudioPwa.manifestPath,
+  appleWebApp: { capable: true, statusBarStyle: "default", title: blogStudioPwa.name },
+};
 
 export default function BlogStudioLayout({ children }: { children: React.ReactNode }) {
   return (

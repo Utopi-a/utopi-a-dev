@@ -1,8 +1,8 @@
 "use client";
 
 import { Analytics } from "@vercel/analytics/next";
-import { stripUrlQueryAndHash } from "./strip-url-query-and-hash/strip-url-query-and-hash";
+import { filterAnalyticsEvent } from "./filter-analytics-event/filter-analytics-event";
 
 export function SiteAnalytics() {
-  return <Analytics beforeSend={(event) => stripUrlQueryAndHash({ event })} />;
+  return <Analytics beforeSend={(event) => filterAnalyticsEvent({ event })} />;
 }

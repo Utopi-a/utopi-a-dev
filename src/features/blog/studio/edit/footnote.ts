@@ -4,10 +4,8 @@ import { getSource, parseMarkdown } from "@/features/blog/markdown/parse-markdow
 import { collectText } from "@/features/blog/markdown/plain-text";
 import type { Edit } from "./markdown-input";
 
-/** `text` は一覧で見分けるための、記法を除いた 1 行の文字列。 */
 type Footnote = { id: string; text: string };
 
-/** 本文で実際に脚注として働く定義を、書かれた順に返す。 */
 export function listFootnotes({ value }: { value: string }): Footnote[] {
   const footnotes = new Map<string, Footnote>();
   visit(parseMarkdown({ body: value }), "footnoteDefinition", (node) => {
@@ -26,7 +24,6 @@ export function listFootnotes({ value }: { value: string }): Footnote[] {
   return [...footnotes.values()];
 }
 
-/** 選択範囲の直後に脚注の参照を入れる。新しい脚注なら、本文の末尾に定義も足す。 */
 export function insertFootnote({
   value,
   start,

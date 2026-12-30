@@ -16,7 +16,6 @@ function parseTags({ text }: { text: string }) {
   return [...new Set(tags)];
 }
 
-/** カーソルがあるタグの範囲。前後の空白は含めない。 */
 function findTagRange({ text, caret }: { text: string; caret: number }) {
   let from = Math.min(caret, text.length);
   while (from > 0 && !SEPARATOR.test(text[from - 1])) from--;

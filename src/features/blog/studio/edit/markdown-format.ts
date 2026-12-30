@@ -43,7 +43,7 @@ const FENCED = {
   mathBlock: { char: "$", minLength: 2, language: "", placeholder: "数式", nodeType: "math" },
 } as const;
 
-/** 選択範囲かカーソル位置に書式を付ける。同じ書式が付いていれば外す。改行は LF を前提にする。 */
+/** 改行は LF を前提にする。 */
 export function formatMarkdown({
   value,
   start,
@@ -93,12 +93,9 @@ function makeEdit({
   return { from, to, text, selectStart: from + select.from, selectEnd: from + select.to };
 }
 
-// ---- 行内の書式 ----
-
 const BLOCK_PREFIX =
   /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)|#{1,6}(?=[ \t]|$)))*[ \t]*(?:\[[ xX]\][ \t]+)?/;
 
-/** 選択範囲のうち、行頭の記号と前後の空白を除いた文字を行ごとに返す。 */
 function findContentRanges({ value, start, end }: Target): Range[] {
   const ranges: Range[] = [];
   for (let lineStart = findLineStart({ value, at: start }); lineStart <= end; ) {
@@ -190,7 +187,6 @@ function formatEmphasis({ target, format }: { target: Target; format: EmphasisFo
   });
 }
 
-/** 選択範囲を含む書式を探す。カーソルだけのときは、書式の端に接しているものを含めない。 */
 function findEnclosing({
   value,
   range,
@@ -211,7 +207,6 @@ function findEnclosing({
   return null;
 }
 
-/** 囲みの記号だけを外し、元の選択を保つ。 */
 function unwrap({
   value,
   range,
@@ -383,8 +378,6 @@ function formatSpan({ target, format }: { target: Target; format: SpanFormat }) 
   });
 }
 
-// ---- 行の書式 ----
-
 type Line = { quote: string; indent: string; marker: string; content: string };
 
 const LINE =
@@ -445,7 +438,6 @@ function findLines({ value, start, end }: Target): Range {
   return { from: findLineStart({ value, at: start }), to: findLineEnd({ value, at: last }) };
 }
 
-/** 端の空行を除く。文字のある行が無ければ最初の行だけを返す。 */
 function findFilledLines({
   target,
   isFilled,
@@ -534,7 +526,6 @@ function formatLines({
   });
 }
 
-/** 項目の 2 行目以降は、新しい項目にしない。 */
 function isContinuation({ line, previous }: { line: Line; previous: Line | undefined }) {
   return (
     previous !== undefined &&
@@ -653,8 +644,6 @@ function replaceLines({
   return makeEdit({ from, to, text, select });
 }
 
-// ---- 独立した段落になる書式 ----
-
 /** リストの項目の中では、字下げを保たないとリストが途切れる。 */
 function isInsideListItem({ value, from, line }: { value: string; from: number; line: Line }) {
   const width = getWidth(line.indent);
@@ -696,7 +685,6 @@ function placeBlock({
   return { text: `${lead}${block}${tail}`, blockStart: lead.length };
 }
 
-/** 文のある行にカーソルだけがあるときは、文を変えずに行の前か後ろへ入れる。 */
 function findInsertion({ value, start, end }: Target): Range & { prefix: string } {
   const { from, to } = findLines({ value, start, end });
   const lineStart = findLineStart({ value, at: to });
@@ -806,8 +794,6 @@ function findNodes<Type extends Nodes["type"]>({
   return found;
 }
 
-// ---- 改行 ----
-
 function insertBreak({ target }: { target: Target }) {
   const { value, start, end } = target;
   const selected = trimRange({ value, from: start, to: end });
@@ -837,8 +823,6 @@ function insertBreak({ target }: { target: Target }) {
   const text = `${mark}\n${line.quote}${indent}`;
   return makeEdit({ from: at, to: at, text, select: { from: text.length, to: text.length } });
 }
-
-// ---- リンクと画像 ----
 
 const LINK =
   /(?<!!)\[((?:[^[\]\\\n]|\\.)*)\](?:\((?:<[^<>\n]*>|[^\s()<>]*)\)|\[(?!\^)[^[\]\n]+\])/g;
@@ -876,13 +860,16 @@ function formatLink({
     const { name, isDefined } = findReferenceName({ value, url });
     const link = `${open}${label}][${name}]`;
     if (isDefined) return makeEdit({ from, to, text: link, select: labelRange });
-    const rest = value.slice(to);
+    // 書きかけのコードや数式の末尾に追記すると、定義もその一部になってしまう。
+    const block = findOpenFence(value);
+    const limit = block !== null && block >= to ? block : value.length;
+    const rest = value.slice(to, limit);
     const definition = `[${name}]: ${printDestination(destination)}`;
-    const text = `${link}${rest}${separateDefinition({ value, rest })}${definition}`;
+    const text = `${link}${rest}${separateDefinition({ value: value.slice(0, limit), rest })}${definition}`;
     return makeEdit({
       from,
-      to: value.length,
-      text: value.endsWith("\n") ? `${text}\n` : text,
+      to: limit,
+      text: limit < value.length ? `${text}\n\n` : value.endsWith("\n") ? `${text}\n` : text,
       select: isPlaceholder
         ? labelRange
         : { from: text.length - destination.length, to: text.length },
@@ -979,4 +966,17 @@ function separateDefinition({ value, rest }: { value: string; rest: string }) {
   const isAfterDefinition = rest.trim() !== "" && DEFINITION_LINE.test(lastLine);
   const newlines = isAfterDefinition ? 1 : 2;
   return "\n".repeat(Math.max(0, newlines - (rest.endsWith("\n") ? 1 : 0)));
+}
+
+export function findOpenFence(value: string): number | null {
+  let open: { marker: string; offset: number } | null = null;
+  for (const fence of value.matchAll(/^ {0,3}(`{3,}|~{3,}|[$]{2,})(.*)$/gm)) {
+    const [, marker, rest] = fence;
+    if (open) {
+      if (marker.startsWith(open.marker) && !rest.trim()) open = null;
+    } else if (marker[0] === "~" || !rest.includes(marker[0])) {
+      open = { marker, offset: fence.index };
+    }
+  }
+  return open?.offset ?? null;
 }

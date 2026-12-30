@@ -17,7 +17,6 @@ function apply({ marked, format }: { marked: string; format: MarkdownFormat }) {
     : `${result.slice(0, selectStart)}‹${result.slice(selectStart, selectEnd)}›${result.slice(selectEnd)}`;
 }
 
-/** 位置を除いた構文木を `strong(文字)` の形で返す。 */
 function outline(marked: string) {
   const print = (node: Nodes): string => {
     if (node.type === "text") return node.value;
@@ -227,6 +226,11 @@ describe("リンクと画像", () => {
   });
 
   it.each<Case>([
+    [
+      "reference",
+      "‹公式›です\n\n~~~ts\nconst a=1;",
+      "[公式][ref-1]です\n\n[ref-1]: ‹https://›\n\n~~~ts\nconst a=1;",
+    ],
     ["reference", "‹公式›です", "[公式][ref-1]です\n\n[ref-1]: ‹https://›"],
     ["reference", "‹公式›\n", "[公式][ref-1]\n\n[ref-1]: ‹https://›\n"],
     ["reference", "‹https://a.example›", "[‹リンクの文字›][ref-1]\n\n[ref-1]: https://a.example"],

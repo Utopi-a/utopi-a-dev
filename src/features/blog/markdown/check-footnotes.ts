@@ -14,14 +14,13 @@ const TOKENS = /\r\n?|\n|\\[^\r\n]|https?:\/\/\S*|\[\^((?:\\[^\s]|[^[\]\\\s]){1,
 export function checkFootnotes({ body, tree }: { body: string; tree: Root }): CheckIssue[] {
   const definitions = new Map<string, FootnoteDefinition>();
   const missing = new Map<string, MissingReference>();
-  /** どの定義の中から参照しているか。定義の外は null */
-  const references = new Map<FootnoteDefinition | null, Set<string>>();
+  const referencesByOwner = new Map<FootnoteDefinition | null, Set<string>>();
   const issues: CheckIssue[] = [];
 
   const addReference = (owner: FootnoteDefinition | null, identifier: string) => {
-    const identifiers = references.get(owner);
+    const identifiers = referencesByOwner.get(owner);
     if (identifiers) identifiers.add(identifier);
-    else references.set(owner, new Set([identifier]));
+    else referencesByOwner.set(owner, new Set([identifier]));
   };
 
   const walk = (node: Nodes, owner: FootnoteDefinition | null, depth: number) => {
@@ -66,11 +65,11 @@ export function checkFootnotes({ body, tree }: { body: string; tree: Root }): Ch
   }
 
   // Set は反復中に足した値もたどるので、表示される脚注の中からの参照まで行き着く
-  const displayed = new Set(references.get(null));
+  const displayed = new Set(referencesByOwner.get(null));
   for (const identifier of displayed) {
     const definition = definitions.get(identifier);
     if (!definition) continue;
-    for (const nested of references.get(definition) ?? []) displayed.add(nested);
+    for (const nested of referencesByOwner.get(definition) ?? []) displayed.add(nested);
   }
   for (const [identifier, { label, position }] of definitions) {
     if (displayed.has(identifier)) continue;

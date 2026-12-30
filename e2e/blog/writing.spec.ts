@@ -74,6 +74,9 @@ test("320px で太字と表を挿入し、リストを続けてから終了す�
   await studio.getByRole("button", { name: "表を挿入" }).click();
   await expect(field).toHaveValue("**例**\n\n| 色 | 個数 |\n| --- | --- |\n| 赤 | 2 |\n");
   await expectNoHorizontalScroll({ page: studio });
+  await field.fill("$$\n- x");
+  await field.press("Enter");
+  await expect(field).toHaveValue("$$\n- x\n");
   await field.fill("- [x] 完了");
   await field.press("Enter");
   await expect(field).toHaveValue("- [x] 完了\n- [ ] ");

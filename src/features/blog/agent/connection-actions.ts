@@ -16,7 +16,9 @@ const revokeSchema = z.object({ tokenId: blogIdSchema });
 export async function approveAgentAction(input: unknown): Promise<BlogResult<AgentConnection>> {
   const owner = await resolveBlogOwner();
   if (!owner.ok) return owner;
-  const parsed = connectionRequestSchema.safeParse(input);
+  const parsed = connectionRequestSchema
+    .extend({ canPublish: z.boolean().optional() })
+    .safeParse(input);
   if (!parsed.success) {
     return { ok: false, code: "invalid", error: "接続の URL が正しくありません。" };
   }

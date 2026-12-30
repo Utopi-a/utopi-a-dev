@@ -11,20 +11,23 @@ export type BlogContent = {
 
 declare const actorBrand: unique symbol;
 
-/** ログイン中の持ち主。resolveBlogOwner だけが作る。公開・取り下げ・採否の判断にはこれが要る。 */
+/** ログイン中の持ち主。改稿案の採否にはこれが要る。 */
 export type OwnerActor = {
   readonly type: "owner";
   readonly userId: string;
   readonly [actorBrand]: true;
 };
 
-/** 接続済みのエージェント。resolveBlogAgent だけが作る。 */
+/** 接続済みのエージェント。 */
 export type AgentActor = {
   readonly type: "agent";
   readonly userId: string;
   readonly tokenId: string;
+  readonly canPublish?: boolean;
   readonly [actorBrand]: true;
 };
+
+export type PublisherActor = OwnerActor | (AgentActor & { readonly canPublish: true });
 
 export type BlogActor = OwnerActor | AgentActor;
 

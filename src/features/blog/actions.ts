@@ -167,7 +167,7 @@ export async function withdrawPostAction(
 ): Promise<BlogResult<SavedPost>> {
   const result = await runOwnerAction({
     name: "withdrawPost",
-    schema: postIdInput,
+    schema: postIdInput.extend({ expectedRevision: blogRevisionNumberSchema }),
     input,
     run: ({ owner, input }) => withdrawPost({ owner, ...input }),
   });
@@ -191,12 +191,17 @@ export async function undoPublishAction(
 export async function deletePostAction(
   input: ActionInput<typeof deletePost>,
 ): Promise<BlogResult<null>> {
-  return runOwnerAction({
+  const result = await runOwnerAction({
     name: "deletePost",
-    schema: postIdInput,
+    schema: postIdInput.extend({
+      expectedRevision: blogRevisionNumberSchema,
+      expectedPublished: z.literal(false),
+    }),
     input,
     run: ({ owner, input }) => deletePost({ owner, ...input }),
   });
+  if (result.ok) updateTag(BLOG_PUBLIC_CACHE_TAG);
+  return result;
 }
 
 export async function listRevisionsAction(

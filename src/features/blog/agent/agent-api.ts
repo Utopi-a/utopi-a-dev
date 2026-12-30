@@ -1,13 +1,24 @@
 import { type Context, Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { resolveBlogAgent } from "@/features/blog/agent/agent-tokens";
 import { uploadAsset } from "@/features/blog/assets/assets";
 import { describeError } from "@/features/blog/describe-error";
-import type { AgentActor, BlogErrorCode, BlogFailure } from "@/features/blog/model";
+import type { AgentActor, BlogErrorCode, BlogFailure, PublisherActor } from "@/features/blog/model";
 import { findPostIssues } from "@/features/blog/posts/find-post-issues";
-import { createPost, getPost, listPosts, saveDraft } from "@/features/blog/posts/posts";
+import {
+  createPost,
+  deletePost,
+  getPost,
+  listPosts,
+  publishPost,
+  saveDraft,
+  withdrawPost,
+} from "@/features/blog/posts/posts";
 import { listProducts } from "@/features/blog/products/products";
 import { createProposal } from "@/features/blog/proposals/proposals";
+import { BLOG_PUBLIC_CACHE_TAG } from "@/features/blog/public-posts/blog-public-cache-tag";
 import {
   blogContentSchema,
   blogIdSchema,
@@ -43,9 +54,11 @@ const createProposalSchema = z.object({
   note: z.string().trim().min(1).max(5000),
   commentIds: z.array(blogIdSchema).max(100),
 });
+const publicationSchema = z.object({ expectedRevision: blogRevisionNumberSchema });
+const deletePostSchema = publicationSchema.extend({ confirmDelete: z.literal(true) });
 
 type AgentEnv = { Variables: { agent: AgentActor } };
-type AgentContext = Context<AgentEnv>;
+type PublisherEnv = { Variables: { agent: AgentActor; publisher: PublisherActor } };
 
 const postNotFound: BlogFailure = {
   ok: false,
@@ -53,7 +66,7 @@ const postNotFound: BlogFailure = {
   error: "記事が見つかりません。",
 };
 
-function respondFailure({ c, failure }: { c: AgentContext; failure: BlogFailure }) {
+function respondFailure({ c, failure }: { c: Context; failure: BlogFailure }) {
   const { code, error, currentRevision } = failure;
   return c.json({ code, error, currentRevision }, statusByCode[code]);
 }
@@ -62,7 +75,7 @@ async function readBody<Schema extends z.ZodType>({
   c,
   schema,
 }: {
-  c: AgentContext;
+  c: Context;
   schema: Schema;
 }): Promise<{ ok: true; value: z.output<Schema> } | { ok: false; response: Response }> {
   const json = await readLimitedJson({ request: c.req.raw, maxBytes: maxJsonBytes });
@@ -89,14 +102,22 @@ async function readBody<Schema extends z.ZodType>({
   return { ok: true, value: parsed.data };
 }
 
-async function findPost({ c }: { c: AgentContext }) {
+async function findPost({ c }: { c: Context<AgentEnv> }) {
   const id = blogIdSchema.safeParse(c.req.param("id"));
   if (!id.success) return postNotFound;
   return getPost({ actor: c.get("agent"), postId: id.data });
 }
 
+/** 公開を許可していない接続には、操作があることも知らせない。 */
+const requirePublisher = createMiddleware<PublisherEnv>(async (c, next) => {
+  const agent = c.get("agent");
+  if (agent.canPublish !== true) return c.notFound();
+  c.set("publisher", { ...agent, canPublish: true });
+  await next();
+});
+
 /**
- * エージェントが使う API。下書き・改稿案・画像の追加までで、公開・取り下げ・削除・接続の管理は置かない。
+ * エージェントが使う API。公開・取り下げ・削除は、持ち主が許可した接続だけが使える。接続の管理は置かない。
  */
 export const agentApi = new Hono<AgentEnv>().basePath("/api/blog/agent");
 
@@ -149,6 +170,50 @@ agentApi.put("/posts/:id/draft", async (c) => {
   if (!body.ok) return body.response;
   const saved = await saveDraft({ actor: c.get("agent"), postId: id.data, ...body.value });
   return saved.ok ? c.json({ saved: saved.value }) : respondFailure({ c, failure: saved });
+});
+
+agentApi.post("/posts/:id/publish", requirePublisher, async (c) => {
+  const id = blogIdSchema.safeParse(c.req.param("id"));
+  if (!id.success) return respondFailure({ c, failure: postNotFound });
+  const body = await readBody({ c, schema: publicationSchema });
+  if (!body.ok) return body.response;
+  const { expectedRevision } = body.value;
+  const saved = await publishPost({ owner: c.get("publisher"), postId: id.data, expectedRevision });
+  if (!saved.ok) return respondFailure({ c, failure: saved });
+  revalidateTag(BLOG_PUBLIC_CACHE_TAG, { expire: 0 });
+  return c.json({ saved: saved.value });
+});
+
+agentApi.post("/posts/:id/withdraw", requirePublisher, async (c) => {
+  const id = blogIdSchema.safeParse(c.req.param("id"));
+  if (!id.success) return respondFailure({ c, failure: postNotFound });
+  const body = await readBody({ c, schema: publicationSchema });
+  if (!body.ok) return body.response;
+  const { expectedRevision } = body.value;
+  const saved = await withdrawPost({
+    owner: c.get("publisher"),
+    postId: id.data,
+    expectedRevision,
+  });
+  if (!saved.ok) return respondFailure({ c, failure: saved });
+  revalidateTag(BLOG_PUBLIC_CACHE_TAG, { expire: 0 });
+  return c.json({ saved: saved.value });
+});
+
+agentApi.delete("/posts/:id", requirePublisher, async (c) => {
+  const id = blogIdSchema.safeParse(c.req.param("id"));
+  if (!id.success) return respondFailure({ c, failure: postNotFound });
+  const body = await readBody({ c, schema: deletePostSchema });
+  if (!body.ok) return body.response;
+  const deleted = await deletePost({
+    owner: c.get("publisher"),
+    postId: id.data,
+    expectedRevision: body.value.expectedRevision,
+    expectedPublished: false,
+  });
+  if (!deleted.ok) return respondFailure({ c, failure: deleted });
+  revalidateTag(BLOG_PUBLIC_CACHE_TAG, { expire: 0 });
+  return c.json({ deleted: { postId: id.data } });
 });
 
 agentApi.post("/posts/:id/proposals", async (c) => {

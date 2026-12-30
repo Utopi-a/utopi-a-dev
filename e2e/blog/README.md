@@ -13,10 +13,12 @@ pnpm test:blog-e2e
 
 | ファイル | 確かめること |
 | --- | --- |
+| `mcp.spec.ts` | ChatGPT と Claude の認可、取り消し、権限別のツールと原稿の公開・削除 |
 | `agent-workflow.spec.ts` | CLI の接続、下書き、メモ、改稿案、反映、公開 |
 | `quick-post.spec.ts` | 写真付きの短文、取り消し、一覧・記事・feed・sitemap からの消去、応答が届かなかった後の再送、別の端末の更新後の取り消し、持ち主ごとの書きかけ |
 | `install.spec.ts` | ホーム画面に置くアプリの登録情報、実包帳簿との区別、起動からログインを経て短文の入力まで |
 | `publication.spec.ts` | 更新の公開、過去の版の復元、取り下げ |
+| `delete.spec.ts` | 下書きの削除、公開中の原稿の取り下げから削除まで、確認中に別の端末で直された原稿や公開された原稿を消さないこと |
 | `edit-conflict.spec.ts` | 2 つの端末、2 つのタブでの編集 |
 | `confidentiality.spec.ts` | 匿名と持ち主でない利用者に下書きが漏れないこと |
 | `service-worker.spec.ts` | CacheStorage にブログの応答が残らないこと |

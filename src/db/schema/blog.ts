@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  boolean,
   date,
   index,
   integer,
@@ -71,6 +72,9 @@ export const blogRevision = pgTable(
   (table) => [uniqueIndex("blog_revision_post_number_idx").on(table.postId, table.number)],
 );
 
+/** 削除後の再送で同じ短文が再公開されないよう、本文や著者を含まない ID だけを残す。 */
+export const blogDeletedPost = pgTable("blog_deleted_post", { id: text("id").primaryKey() });
+
 /** エージェントの接続。秘密の値は端末だけが持ち、ここには SHA-256 だけを置く。 */
 export const blogAgentToken = pgTable("blog_agent_token", {
   id: text("id").primaryKey(),
@@ -78,6 +82,7 @@ export const blogAgentToken = pgTable("blog_agent_token", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  canPublish: boolean("can_publish").notNull().default(false),
   tokenHash: text("token_hash").notNull().unique(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   expiresAt: timestamp("expires_at").notNull(),

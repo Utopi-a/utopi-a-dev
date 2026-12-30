@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentActor, BlogContent, BlogResult, OwnerActor } from "@/features/blog/model";
+import type {
+  AgentActor,
+  BlogContent,
+  BlogResult,
+  OwnerActor,
+  PublisherActor,
+} from "@/features/blog/model";
 
 // 認証のセッションと Next.js の実行環境だけを差し替え、DB と原稿の処理は本物を使う
 const sessionState = vi.hoisted(() => ({
@@ -39,6 +45,8 @@ const owner = { type: "owner", userId: ownerUser.id } as OwnerActor;
 const visitor = { type: "owner", userId: visitorUser.id } as OwnerActor;
 const agent = { type: "agent", userId: ownerUser.id, tokenId: "agent-token" } as AgentActor;
 const visitorAgent = { ...agent, userId: visitorUser.id } as AgentActor;
+const publisherAgent = { ...agent, canPublish: true } as PublisherActor;
+const visitorPublisherAgent = { ...visitorAgent, canPublish: true } as PublisherActor;
 
 beforeAll(async () => {
   const databaseUrl = process.env.E2E_DATABASE_URL;
@@ -483,8 +491,9 @@ describe("公開と取り下げ", () => {
     unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
     expect(await publicPosts.getPublicPost({ slug })).toEqual(published);
 
-    const withdrawn = await posts.withdrawPost({ owner, postId });
-    expect(await posts.withdrawPost({ owner, postId })).toEqual(withdrawn);
+    const withdrawn = await posts.withdrawPost({ owner, postId, expectedRevision: 1 });
+    expect(withdrawn).toEqual({ ok: true, value: { postId, slug, revision: 1 } });
+    expect(await posts.withdrawPost({ owner, postId, expectedRevision: 1 })).toEqual(withdrawn);
     expect(await publicPosts.getPublicPost({ slug })).toBeNull();
     expect(await publicPosts.listPublicPosts()).toEqual([]);
     expect(unwrap(await posts.getPublishedContent({ owner, postId }))).toBeNull();
@@ -495,7 +504,7 @@ describe("公開と取り下げ", () => {
     });
   });
 
-  it("一度公開した原稿は、取り下げても URL の変更と削除を断る", async () => {
+  it("一度公開した原稿は、取り下げても URL の変更を断る", async () => {
     const { postId } = await createArticle();
     const other = await createArticle();
     expect(await posts.changeSlug({ owner, postId, slug: "charger" })).toMatchObject({
@@ -507,17 +516,53 @@ describe("公開と取り下げ", () => {
       code: "invalid",
     });
     unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
-    unwrap(await posts.withdrawPost({ owner, postId }));
+    unwrap(await posts.withdrawPost({ owner, postId, expectedRevision: 1 }));
     expect(await posts.changeSlug({ owner, postId, slug: "other" })).toMatchObject({
       ok: false,
       code: "invalid",
     });
-    expect(await posts.deletePost({ owner, postId })).toMatchObject({ ok: false, code: "invalid" });
-    expect(await posts.deletePost({ owner, postId: other.postId })).toEqual({
-      ok: true,
-      value: null,
+  });
+
+  it("古い版を見たままの取り下げを断り、公開を続ける", async () => {
+    const { postId, slug } = await createArticle();
+    unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
+    unwrap(
+      await posts.saveDraft({
+        actor: owner,
+        postId,
+        expectedRevision: 1,
+        content: contentOf({ body: "見ていない本文" }),
+      }),
+    );
+    expect(await posts.withdrawPost({ owner, postId, expectedRevision: 1 })).toMatchObject({
+      ok: false,
+      code: "conflict",
+      currentRevision: 2,
     });
-    expect((await posts.listPosts({ actor: owner })).map(({ id }) => id)).toEqual([postId]);
+    expect(await publicPosts.getPublicPost({ slug })).toMatchObject(contentOf());
+    unwrap(await posts.withdrawPost({ owner, postId, expectedRevision: 2 }));
+    expect(await publicPosts.getPublicPost({ slug })).toBeNull();
+  });
+
+  it("公開を許可したエージェントは、公開・取り下げ・削除を持ち主と同じ検査のもとで行える", async () => {
+    const { postId, slug } = await createArticle();
+    const target = { owner: publisherAgent, postId, expectedRevision: 1 };
+    unwrap(await posts.publishPost(target));
+    expect(await publicPosts.getPublicPost({ slug })).toMatchObject(contentOf());
+    expect(await posts.deletePost({ ...target, expectedPublished: false })).toMatchObject({
+      ok: false,
+      code: "invalid",
+    });
+    unwrap(await posts.withdrawPost(target));
+    expect(await publicPosts.getPublicPost({ slug })).toBeNull();
+    unwrap(await posts.deletePost({ ...target, expectedPublished: false }));
+    expect(await posts.listPosts({ actor: owner })).toEqual([]);
+
+    const broken = await createArticle({ body: `![写真](/blog/media/${crypto.randomUUID()})` });
+    expect(await posts.publishPost({ ...target, postId: broken.postId })).toMatchObject({
+      ok: false,
+      code: "invalid",
+    });
   });
 
   it("検索は記号を文字として扱い、題名・概要・本文・タグから探す", async () => {
@@ -536,6 +581,176 @@ describe("公開と取り下げ", () => {
       expect({ query, ids: found.map(({ id }) => id) }).toEqual({ query, ids: [postId] });
     }
     expect(await publicPosts.searchPublicPosts({ query: " \0 " })).toEqual([]);
+  });
+});
+
+describe("原稿の削除", () => {
+  const remove = ({
+    postId,
+    expectedRevision = 1,
+    expectedPublished = false,
+  }: {
+    postId: string;
+    expectedRevision?: number;
+    expectedPublished?: boolean;
+  }) => posts.deletePost({ owner, postId, expectedRevision, expectedPublished });
+
+  it("公開したことのない下書きだけを消し、ほかの原稿を残す", async () => {
+    const { postId } = await createArticle();
+    const other = await createArticle();
+    expect(await remove({ postId })).toEqual({ ok: true, value: null });
+    expect(await posts.getPost({ actor: owner, postId })).toMatchObject({ code: "not-found" });
+    expect((await posts.listPosts({ actor: owner })).map(({ id }) => id)).toEqual([other.postId]);
+    expect(await remove({ postId })).toMatchObject({ ok: false, code: "not-found" });
+  });
+
+  it("取り下げた原稿を関連する行ごと消し、そこから作った記事は残す", async () => {
+    const { postId, slug } = await createArticle();
+    const productId = `product-${crypto.randomUUID()}`;
+    unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
+    unwrap(
+      await comments.addComment({
+        owner,
+        postId,
+        expectedRevision: 1,
+        blockIndex: null,
+        body: "メモ",
+      }),
+    );
+    await propose({ postId, baseRevision: 1, body: "案" });
+    await sql`insert into blog_product (id, user_id, name, links)
+      values (${productId}, ${ownerUser.id}, '充電器', '[]')`;
+    await sql`insert into blog_product_click (post_id, product_id, provider, day, count)
+      values (${postId}, ${productId}, 'shop', '2026-12-30', 1)`;
+    const derived = unwrap(
+      await posts.createPost({
+        actor: owner,
+        id: crypto.randomUUID(),
+        kind: "article",
+        content: contentOf({ title: "続き" }),
+        sourcePostId: postId,
+      }),
+    );
+
+    unwrap(await posts.withdrawPost({ owner, postId, expectedRevision: 1 }));
+    expect(await remove({ postId })).toEqual({ ok: true, value: null });
+
+    const [left] = await sql`select
+      (select count(*)::int from blog_post where id = ${postId}) as posts,
+      (select count(*)::int from blog_revision where post_id = ${postId}) as revisions,
+      (select count(*)::int from blog_comment where post_id = ${postId}) as comments,
+      (select count(*)::int from blog_proposal where post_id = ${postId}) as proposals,
+      (select count(*)::int from blog_product_click where post_id = ${postId}) as clicks`;
+    expect(left).toEqual({ posts: 0, revisions: 0, comments: 0, proposals: 0, clicks: 0 });
+    expect(await sql`select id from blog_product where id = ${productId}`).toHaveLength(1);
+    expect(await publicPosts.getPublicPost({ slug })).toBeNull();
+    expect(unwrap(await posts.getPost({ actor: owner, postId: derived.postId }))).toMatchObject({
+      title: "続き",
+      sourcePostId: null,
+    });
+  });
+
+  it.each([
+    false,
+    true,
+  ])("公開中の原稿は expectedPublished: %s でも消さない", async (expectedPublished) => {
+    const { postId, slug } = await createArticle();
+    unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
+    expect(await remove({ postId, expectedPublished })).toMatchObject({
+      ok: false,
+      code: "invalid",
+      error: expect.stringContaining("取り下げ"),
+    });
+    expect(await publicPosts.getPublicPost({ slug })).toMatchObject(contentOf());
+    expect(await revisionNumbers(postId)).toEqual([1]);
+  });
+
+  it("公開中と思っている呼び出しでは、取り下げ済みの原稿も消さない", async () => {
+    const { postId } = await createArticle();
+    unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
+    unwrap(await posts.withdrawPost({ owner, postId, expectedRevision: 1 }));
+    expect(await remove({ postId, expectedPublished: true })).toMatchObject({
+      ok: false,
+      code: "invalid",
+    });
+    expect(unwrap(await posts.getPost({ actor: owner, postId }))).toMatchObject(contentOf());
+  });
+
+  it("古い版を見たままの削除を断る", async () => {
+    const { postId } = await createArticle();
+    const content = contentOf({ body: "見ていない本文" });
+    unwrap(await posts.saveDraft({ actor: owner, postId, expectedRevision: 1, content }));
+    expect(await remove({ postId, expectedRevision: 1 })).toMatchObject({
+      ok: false,
+      code: "conflict",
+      currentRevision: 2,
+    });
+    expect(unwrap(await posts.getPost({ actor: owner, postId }))).toMatchObject({
+      ...content,
+      revision: 2,
+    });
+  });
+
+  it.each([
+    { change: "公開", code: "invalid" },
+    { change: "保存", code: "conflict" },
+  ])("別の画面の$changeが commit される直前の削除は、待ってから断る", async ({ change, code }) => {
+    if (!admin) throw new Error("一時 DB の外から見る接続がありません");
+    const observer = admin;
+    const { postId } = await createArticle();
+    let removed: ReturnType<typeof remove> | undefined;
+    await sql.begin(async (tx) => {
+      if (change === "公開") {
+        await tx`update blog_post set published_at = now(), published_revision_id =
+          (select id from blog_revision where post_id = ${postId}) where id = ${postId}`;
+      } else {
+        await tx`update blog_post set body = '別の画面の本文', revision = 2 where id = ${postId}`;
+        await tx`insert into blog_revision (id, post_id, number, title, excerpt, body, origin)
+          values (${crypto.randomUUID()}, ${postId}, 2, '', '', '別の画面の本文', 'owner')`;
+      }
+      removed = remove({ postId });
+      await vi.waitFor(async () => {
+        const waiting = await observer`select 1 from pg_stat_activity
+          where datname = ${databaseName} and wait_event_type = 'Lock'`;
+        expect(waiting).toHaveLength(1);
+      }, 5_000);
+    });
+    expect(await removed).toMatchObject({ ok: false, code });
+    expect(unwrap(await posts.getPost({ actor: owner, postId }))).toMatchObject(
+      change === "公開" ? { isPublished: true } : { body: "別の画面の本文", revision: 2 },
+    );
+  });
+
+  it("別の持ち主とそのエージェントは、公開中でも取り下げ後でも操作できない", async () => {
+    const { postId, slug } = await createArticle();
+    unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
+    const attempt = () =>
+      Promise.all(
+        [visitor, visitorPublisherAgent].flatMap((stranger) => {
+          const target = { owner: stranger, postId, expectedRevision: 1 };
+          return [
+            posts.publishPost(target),
+            posts.withdrawPost(target),
+            posts.deletePost({ ...target, expectedPublished: false }),
+          ];
+        }),
+      );
+    const expectNotFound = (results: Awaited<ReturnType<typeof attempt>>) => {
+      expect(results).toHaveLength(6);
+      for (const result of results) {
+        expect(result).toMatchObject({ ok: false, code: "not-found" });
+        // 他人の原稿があることも、その版も知らせない
+        expect(result).not.toHaveProperty("currentRevision");
+      }
+    };
+    expectNotFound(await attempt());
+    expect(await publicPosts.getPublicPost({ slug })).toMatchObject(contentOf());
+    unwrap(await posts.withdrawPost({ owner, postId, expectedRevision: 1 }));
+    expectNotFound(await attempt());
+    expect(unwrap(await posts.getPost({ actor: owner, postId }))).toMatchObject({
+      ...contentOf(),
+      isPublished: false,
+    });
   });
 });
 
@@ -598,7 +813,7 @@ describe("エージェントの書き込み", () => {
   it("持ち主が編集していなくても、一度公開した原稿は上書きできない", async () => {
     const { postId } = await createAgentArticle();
     unwrap(await posts.publishPost({ owner, postId, expectedRevision: 1 }));
-    unwrap(await posts.withdrawPost({ owner, postId }));
+    unwrap(await posts.withdrawPost({ owner, postId, expectedRevision: 1 }));
     expect(
       await posts.saveDraft({
         actor: agent,
@@ -796,8 +1011,8 @@ describe("別の利用者", () => {
       posts.saveDraft({ actor: visitorAgent, postId, expectedRevision: 1, content }),
       posts.changeSlug({ ...asVisitor, slug: "taken-over" }),
       posts.publishPost({ ...asVisitor, expectedRevision: 1 }),
-      posts.withdrawPost(asVisitor),
-      posts.deletePost(asVisitor),
+      posts.withdrawPost({ ...asVisitor, expectedRevision: 1 }),
+      posts.deletePost({ ...asVisitor, expectedRevision: 1, expectedPublished: false }),
       posts.listRevisions(asVisitor),
       posts.getRevisionContent({ ...asVisitor, revisionId: revision.id }),
       posts.getPublishedContent(asVisitor),
@@ -867,6 +1082,7 @@ describe("Server Actions", () => {
           id: crypto.randomUUID(),
           body: "本文",
           expectedRevision: 1,
+          expectedPublished: false,
         });
         expect({ name, result }).toMatchObject({ name, result: { ok: false, code } });
       }
@@ -899,7 +1115,7 @@ describe("Server Actions", () => {
     expect(cacheCalls.updateTag).toEqual([]);
     unwrap(await actions.publishPostAction({ postId: id, expectedRevision: 2 }));
     expect(cacheCalls.updateTag).toEqual(["blog-public"]);
-    unwrap(await actions.withdrawPostAction({ postId: id }));
+    unwrap(await actions.withdrawPostAction({ postId: id, expectedRevision: 2 }));
     expect(cacheCalls.updateTag).toEqual(["blog-public", "blog-public"]);
   });
 
@@ -919,9 +1135,18 @@ describe("Server Actions", () => {
       code: "conflict",
     });
 
-    unwrap(await actions.withdrawPostAction({ postId: input.id }));
+    unwrap(await actions.withdrawPostAction({ postId: input.id, expectedRevision: 1 }));
     // 公開に戻さず、公開できたとも伝えない
     expect(await actions.quickPublishAction(input)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await publicPosts.listPublicPosts()).toEqual([]);
+  });
+
+  it("削除後に同じ短文を再送しても再公開しない",async()=>{
+    const input={id:crypto.randomUUID(),body:"削除する短文"};
+    const {postId,revision:expectedRevision}=unwrap(await actions.quickPublishAction(input));
+    unwrap(await actions.withdrawPostAction({postId,expectedRevision}));
+    unwrap(await actions.deletePostAction({postId,expectedRevision,expectedPublished:false}));
+    expect(await actions.quickPublishAction(input)).toMatchObject({ok:false,code:"conflict"});
     expect(await publicPosts.listPublicPosts()).toEqual([]);
   });
 
@@ -967,7 +1192,7 @@ describe("Server Actions", () => {
       expect(await publicBodies()).toEqual(["別の画面の更新"]);
       expect(cacheCalls.updateTag).toEqual([]);
 
-      unwrap(await actions.withdrawPostAction({ postId: undo.postId }));
+      unwrap(await actions.withdrawPostAction({ postId: undo.postId, expectedRevision: 2 }));
       expect(await publicBodies()).toEqual([]);
     });
 
@@ -1087,7 +1312,7 @@ describe("Server Actions", () => {
 
     it("別の画面で取り下げた短文を公開に戻さない", async () => {
       const id = await publishFirst();
-      unwrap(await actions.withdrawPostAction({ postId: id }));
+      unwrap(await actions.withdrawPostAction({ postId: id, expectedRevision: 1 }));
       const before = await readPost(id);
 
       expect(await resend({ id })).toMatchObject({ ok: false, code: "conflict" });

@@ -1,12 +1,13 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { blogComment, blogPost, blogRevision } from "@/db/schema/blog";
+import { blogComment, blogDeletedPost, blogPost, blogRevision } from "@/db/schema/blog";
 import type {
   BlogActor,
   BlogContent,
   BlogPostKind,
   BlogResult,
   OwnerActor,
+  PublisherActor,
 } from "@/features/blog/model";
 import { insertPost } from "./insert-post";
 import { findPublishError, publishRevision } from "./publish-revision";
@@ -151,7 +152,7 @@ export async function publishPost({
   postId,
   expectedRevision,
 }: {
-  owner: OwnerActor;
+  owner: PublisherActor;
   postId: string;
   expectedRevision: number;
 }): Promise<BlogResult<SavedPost>> {
@@ -176,16 +177,21 @@ export async function publishPost({
 export async function withdrawPost({
   owner,
   postId,
+  expectedRevision,
 }: {
-  owner: OwnerActor;
+  owner: PublisherActor;
   postId: string;
+  expectedRevision: number;
 }): Promise<BlogResult<SavedPost>> {
-  const [withdrawn] = await db
-    .update(blogPost)
-    .set({ publishedRevisionId: null })
-    .where(and(eq(blogPost.id, postId), eq(blogPost.userId, owner.userId)))
-    .returning(savedPostColumns);
-  return withdrawn ? { ok: true, value: withdrawn } : postNotFound;
+  return db.transaction(async (tx) => {
+    const post = await lockPost({ tx, postId, userId: owner.userId });
+    if (!post) return postNotFound;
+    if (post.revision !== expectedRevision) {
+      return revisionConflict({ currentRevision: post.revision });
+    }
+    await tx.update(blogPost).set({ publishedRevisionId: null }).where(eq(blogPost.id, postId));
+    return { ok: true, value: { postId, slug: post.slug, revision: post.revision } };
+  });
 }
 
 /** 公開した直後の取り消し。別の画面で更新が公開されていたら、その版を巻き込まないよう何もしない。 */
@@ -220,22 +226,37 @@ export async function undoPublish({
   });
 }
 
+/** 版・メモ・改稿案・クリック数も一緒に消え、元に戻せない。公開中の原稿は取り下げてからでないと消せない。 */
 export async function deletePost({
   owner,
   postId,
+  expectedRevision,
+  expectedPublished,
 }: {
-  owner: OwnerActor;
+  owner: PublisherActor;
   postId: string;
+  expectedRevision: number;
+  /** 呼び出し側から見て公開中かどうか。false のときだけ削除する */
+  expectedPublished: boolean;
 }): Promise<BlogResult<null>> {
-  const ownPost = and(eq(blogPost.id, postId), eq(blogPost.userId, owner.userId));
-  const deleted = await db
-    .delete(blogPost)
-    .where(and(ownPost, isNull(blogPost.publishedAt)))
-    .returning({ id: blogPost.id });
-  if (deleted.length > 0) return { ok: true, value: null };
-  const [post] = await db.select({ id: blogPost.id }).from(blogPost).where(ownPost);
-  if (!post) return postNotFound;
-  return { ok: false, code: "invalid", error: "一度公開した原稿は削除できません" };
+  return db.transaction(async (tx) => {
+    const post = await lockPost({ tx, postId, userId: owner.userId });
+    if (!post) return postNotFound;
+    if (post.revision !== expectedRevision) {
+      return revisionConflict({ currentRevision: post.revision });
+    }
+    if (post.publishedRevisionId || expectedPublished) {
+      return {
+        ok: false,
+        code: "invalid",
+        error: "公開中の原稿は削除できません。先に公開を取り下げてください。",
+        currentRevision: post.revision,
+      };
+    }
+    await tx.insert(blogDeletedPost).values({ id: postId });
+    await tx.delete(blogPost).where(eq(blogPost.id, postId));
+    return { ok: true, value: null };
+  });
 }
 
 /** 過去の版の中身で新しい版を作る。履歴は消えない。 */

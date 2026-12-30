@@ -17,6 +17,7 @@ export type AgentConnection = {
   name: string;
   createdAt: string;
   expiresAt: string;
+  canPublish: boolean;
   lastUsedAt: string | null;
 };
 
@@ -30,6 +31,7 @@ function toConnection({ row }: { row: typeof blogAgentToken.$inferSelect }): Age
   return {
     id: row.id,
     name: row.name,
+    canPublish: row.canPublish,
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
@@ -42,12 +44,29 @@ export async function resolveBlogAgent({
 }: {
   request: Request;
 }): Promise<BlogResult<AgentActor>> {
-  const token = bearerPattern.exec(request.headers.get("authorization") ?? "")?.[1];
+  return resolveConnection({ request, source: "cli" });
+}
+
+export function resolveBlogMcpAgent({ request }: { request: Request }) {
+  return resolveConnection({ request, source: "mcp" });
+}
+
+async function resolveConnection({
+  request,
+  source,
+}: {
+  request: Request;
+  source: "cli" | "mcp";
+}): Promise<BlogResult<AgentActor>> {
+  const pattern = source === "mcp" ? /^Bearer (mcp_[A-Za-z0-9_-]{43})$/i : bearerPattern;
+  const token = pattern.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!token) return invalidConnection;
 
+  const hash = (source === "mcp" ? "mcp:" : "") + createHash("sha256").update(token).digest("hex");
   const [row] = await db
     .select({
       id: blogAgentToken.id,
+      canPublish: blogAgentToken.canPublish,
       userId: blogAgentToken.userId,
       expiresAt: blogAgentToken.expiresAt,
       revokedAt: blogAgentToken.revokedAt,
@@ -56,7 +75,7 @@ export async function resolveBlogAgent({
     })
     .from(blogAgentToken)
     .innerJoin(user, eq(user.id, blogAgentToken.userId))
-    .where(eq(blogAgentToken.tokenHash, createHash("sha256").update(token).digest("hex")));
+    .where(eq(blogAgentToken.tokenHash, hash));
   const now = new Date();
   if (!row || row.revokedAt || row.expiresAt <= now) return invalidConnection;
   if (!row.emailVerified || !getOwnerEmails().includes(row.email.toLowerCase())) {
@@ -81,24 +100,36 @@ export async function resolveBlogAgent({
     );
   return {
     ok: true,
-    value: { type: "agent", userId: row.userId, tokenId: row.id } as AgentActor,
+    value: {
+      type: "agent",
+      userId: row.userId,
+      tokenId: row.id,
+      ...(row.canPublish && { canPublish: true }),
+    } as AgentActor,
   };
 }
 
-/** 端末が作った秘密の値の SHA-256 を許可する。秘密の値そのものはサーバーにも画面にも出さない。 */
+/** CLI または OAuth で発行したトークンのハッシュに、持ち主が選んだ権限を結び付ける。 */
 export async function approveAgent({
   owner,
   tokenHash,
   name,
+  canPublish = false,
+  source = "cli",
 }: {
   owner: OwnerActor;
   tokenHash: string;
+  canPublish?: boolean;
+  source?: "mcp" | "cli";
   name: string;
 }): Promise<BlogResult<AgentConnection>> {
   const parsed = connectionRequestSchema.safeParse({ tokenHash, name });
   if (!parsed.success) {
     return { ok: false, code: "invalid", error: "接続の URL が正しくありません。" };
   }
+  // CLI と MCP を区別し、URL から渡されたハッシュや表示名で公開権限を指定できないようにする。
+  const hash = (source === "mcp" ? "mcp:" : "") + parsed.data.tokenHash;
+
   const now = new Date();
   const [created] = await db
     .insert(blogAgentToken)
@@ -106,7 +137,8 @@ export async function approveAgent({
       id: crypto.randomUUID(),
       userId: owner.userId,
       name: parsed.data.name,
-      tokenHash: parsed.data.tokenHash,
+      tokenHash: hash,
+      canPublish,
       createdAt: now,
       expiresAt: new Date(now.getTime() + connectionLifetimeMs),
     })
@@ -120,7 +152,8 @@ export async function approveAgent({
     .from(blogAgentToken)
     .where(
       and(
-        eq(blogAgentToken.tokenHash, parsed.data.tokenHash),
+        eq(blogAgentToken.tokenHash, hash),
+        eq(blogAgentToken.canPublish, canPublish),
         eq(blogAgentToken.userId, owner.userId),
       ),
     );

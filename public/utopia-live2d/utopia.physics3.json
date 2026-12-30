@@ -437,7 +437,7 @@
                         "Y": 3.0
                     },
                     "Mobility": 0.96,
-                    "Delay": 0.46,
+                    "Delay": 0.8,
                     "Acceleration": 1.8,
                     "Radius": 3.0
                 }
@@ -536,7 +536,7 @@
                         "Y": 8.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.78,
+                    "Delay": 1.02,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 },
@@ -546,7 +546,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.78,
+                    "Delay": 1.02,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 }
@@ -754,7 +754,7 @@
                         "Y": 8.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.67,
+                    "Delay": 1.12,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 },
@@ -764,7 +764,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.67,
+                    "Delay": 1.12,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 }
@@ -952,7 +952,7 @@
                         "Y": 11.331697
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.57,
+                    "Delay": 1.2,
                     "Acceleration": 1.3,
                     "Radius": 11.331697
                 }
@@ -1160,7 +1160,7 @@
                         "Y": 8.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.74,
+                    "Delay": 1.06,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 },
@@ -1170,7 +1170,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 0.74,
+                    "Delay": 1.06,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 }
@@ -1367,7 +1367,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.96,
-                    "Delay": 0.46,
+                    "Delay": 0.83,
                     "Acceleration": 1.8,
                     "Radius": 16.0
                 }
@@ -1554,7 +1554,7 @@
                         "Y": 8.0
                     },
                     "Mobility": 0.96,
-                    "Delay": 0.86,
+                    "Delay": 0.57,
                     "Acceleration": 1.8,
                     "Radius": 8.0
                 },
@@ -1564,7 +1564,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.96,
-                    "Delay": 0.86,
+                    "Delay": 0.57,
                     "Acceleration": 1.8,
                     "Radius": 8.0
                 }
@@ -1652,7 +1652,7 @@
                         "Y": 12.768952
                     },
                     "Mobility": 0.96,
-                    "Delay": 0.82,
+                    "Delay": 0.51,
                     "Acceleration": 1.8,
                     "Radius": 12.768952
                 }
@@ -1751,7 +1751,7 @@
                         "Y": 8.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 1.08,
+                    "Delay": 0.76,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 },
@@ -1761,7 +1761,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 1.08,
+                    "Delay": 0.76,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 }
@@ -1860,7 +1860,7 @@
                         "Y": 8.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 1.04,
+                    "Delay": 0.8,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 },
@@ -1870,7 +1870,7 @@
                         "Y": 16.0
                     },
                     "Mobility": 0.92,
-                    "Delay": 1.04,
+                    "Delay": 0.8,
                     "Acceleration": 1.3,
                     "Radius": 8.0
                 }

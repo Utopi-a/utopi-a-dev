@@ -386,6 +386,29 @@ def rig_face(client: Client):
                   "key": {"ParamMouthForm": form, "ParamMouthOpenY": opening},
                   "operations": [{"type": "scale", "factors": [0.66, 1.04], "pivot": [0.5, 0.5]}]}
                  for form in (-1, 0, 1) for opening in (0, 0.5, 1)])
+    # 自動生成の閉位置では口内の三角形が裏返り、開き始めにも残る。非表示になる口内に厚みを残す。
+    edit(client, "keyform_apply", changes=[
+        {"op": "paste", "target": f"mesh:{meshes['mouth open']}",
+         "key": {"ParamMouthForm": form, "ParamMouthOpenY": 0, "ParamMouthRound": rounding},
+         "from": {"ParamMouthForm": form, "ParamMouthOpenY": 0.5, "ParamMouthRound": rounding},
+         "ratio": 0.32}
+        for form in (-1, 0, 1) for rounding in (0, 1)
+    ])
+    # 口内の原画の中心は閉じた線より約 31 px 下。唇が離れるときに口が二つに見えないよう、
+    # 閉位置で線に合わせ、開くにつれて下あご側に伸ばす。移動量の単位は各キーの高さ。
+    changes = []
+    for form, closed_shift, half_shift in ((-1, 3.55, 0.62), (0, 2.24, 0.57), (1, 1.61, 0.45)):
+        for rounding in (0, 1):
+            for opening, shift in ((0, closed_shift), (0.5, half_shift)):
+                changes.append({
+                    "target": f"mesh:{meshes['mouth open']}",
+                    "key": {"ParamMouthForm": form, "ParamMouthOpenY": opening, "ParamMouthRound": rounding},
+                    "operations": [
+                        {"type": "scale", "factors": [0.72, 0.75] if opening == 0 else [0.92, 1]},
+                        {"type": "translate", "delta": [0, -shift / (1 + 0.04 * rounding)]},
+                    ],
+                })
+    edit(client, "rig_deform", changes=changes)
     print("round mouth")
     for side in ("L", "R"):
         edit(client, "author_axis", summary="見開いたときの瞳", parameter={"id": f"ParamEye{side}Wide"},
@@ -415,11 +438,11 @@ def tune_swing(client: Client):
     ]
     for part in ("tie_front", "tie_short", "tie_long", "cape_r", "cape_l"):
         edit(client, "physics_put", id=f"PhysicsSwing_{part}", inputs=cloth_inputs)
-    # 短い毛束は早く戻り、長い束と飾りの先は遅れて収まる。
+    # Cubism の Delay は時間刻みの倍率。短い束を早く戻すには大きく、長い束を遅らせるには小さくする。
     for part, delay in {
-        "bangs_f1": 0.78, "bangs_f3": 0.67, "bangs_f5": 0.57, "side_hair_l1": 0.74,
-        "bob_l": 1.04, "bob_r": 1.08, "earring": 0.46, "ribbon_tail": 0.82,
-        "tie_front": 0.46, "tie_long": 0.86,
+        "bangs_f1": 1.02, "bangs_f3": 1.12, "bangs_f5": 1.2, "side_hair_l1": 1.06,
+        "bob_l": 0.8, "bob_r": 0.76, "earring": 0.8, "ribbon_tail": 0.51,
+        "tie_front": 0.83, "tie_long": 0.57,
     }.items():
         edit(client, "physics_put", id=f"PhysicsSwing_{part}", delay=delay)
 

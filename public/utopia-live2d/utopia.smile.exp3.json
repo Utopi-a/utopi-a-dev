@@ -42,6 +42,11 @@
             "Id": "ParamCheek",
             "Value": 0.2,
             "Blend": "Add"
+        },
+        {
+            "Id": "ParamCheekLift",
+            "Value": 0.55,
+            "Blend": "Add"
         }
     ]
 }

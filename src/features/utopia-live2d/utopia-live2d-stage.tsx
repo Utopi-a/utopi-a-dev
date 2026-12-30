@@ -276,11 +276,11 @@ export function UtopiaLive2DStage({
           }
         }
       });
-      // 口は表情を反映したあとの値と比べ、声のほうが大きいときだけ開く。表情が開けた口は閉じない
+      // にっこりしたまま小声で話しても動くよう、表情で開いた口から全開までの幅を声に割り当てる。
       internalModel.on("beforeModelUpdate", () => {
         if (mouthIndex !== undefined) {
           const current = coreModel.getParameterValueByIndex(mouthIndex);
-          coreModel.setParameterValueByIndex(mouthIndex, Math.max(current, mouthOpen));
+          coreModel.setParameterValueByIndex(mouthIndex, current + (1 - current) * mouthOpen);
         }
         if (mouthRoundIndex !== undefined) {
           const readParameter = (index: number | undefined) =>

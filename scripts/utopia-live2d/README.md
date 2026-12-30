@@ -102,6 +102,14 @@ $W/tools/venv/bin/python scripts/utopia-live2d/install_web_model.py $PWD/tmp/liv
 `tmp/live2d-work/rig/out/` には、Cubism Editor で開ける `.cmo3` と PSD2Live のプロジェクト（`utopia.psd2live`）も出ます。
 手で細かく直すときはこちらを使います。
 
+## 表情と発声の調整
+
+`build_live2d.py` の `rig_face` で頬とあごを変形します。`ParamCheekLift` は正の値で頬を持ち上げ、負の値で頬を膨らませます。赤みの位置も頬に合わせて動きます。色の濃さは `ParamCheek` で別に調整します。口を開くと `ParamMouthOpenY` に合わせてあごが下がります。
+
+発声時はマイクか読み上げのうち音量の大きい方を使います。音量で口の開きを、周波数分布で唇のすぼめ具合（`ParamMouthRound`）を決めます。声質によって同じ母音でも口の形は変わります。「驚き」は専用の口（`ParamMouthO`）を使うので、すぼめる量をゼロにします。
+
+`tune_swing` ではタイとケープが主に胴の動きに反応するように設定しています。髪や飾りの揺れが収まるまでの時間はパーツごとに調整できます。
+
 ## 動作確認
 
 待機やタップ時の動きだけを変える場合は、リポジトリのルートで次のコマンドを実行します。PSD の作成とリギングは省略できます。

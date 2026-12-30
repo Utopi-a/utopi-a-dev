@@ -52,26 +52,27 @@ SWINGS = [
 EXPRESSIONS = {
     "smile": [("ParamEyeLOpen", "MULTIPLY", 0.94), ("ParamEyeROpen", "MULTIPLY", 0.94), ("ParamEyeLSmile", "ADD", 0.22),
               ("ParamEyeRSmile", "ADD", 0.22), ("ParamMouthForm", "ADD", 0.82),
-              ("ParamBrowLY", "ADD", 0.08), ("ParamBrowRY", "ADD", 0.08), ("ParamCheek", "ADD", 0.2)],
+              ("ParamBrowLY", "ADD", 0.08), ("ParamBrowRY", "ADD", 0.08), ("ParamCheek", "ADD", 0.2), ("ParamCheekLift", "ADD", 0.55)],
     "grin": [("ParamEyeLOpen", "MULTIPLY", 0.0), ("ParamEyeROpen", "MULTIPLY", 0.0), ("ParamEyeLSmile", "ADD", 1.0),
              ("ParamEyeRSmile", "ADD", 1.0), ("ParamMouthForm", "ADD", 1.0), ("ParamMouthOpenY", "ADD", 0.62),
-             ("ParamBrowLY", "ADD", 0.35), ("ParamBrowRY", "ADD", 0.35), ("ParamCheek", "ADD", 0.35)],
+             ("ParamBrowLY", "ADD", 0.35), ("ParamBrowRY", "ADD", 0.35), ("ParamCheek", "ADD", 0.35), ("ParamCheekLift", "ADD", 1.0)],
     # 目の開きを上書きするとまばたきが止まるので、見開きは Wide だけで出す
     "surprised": [("ParamEyeLWide", "OVERWRITE", 1.0), ("ParamEyeRWide", "OVERWRITE", 1.0),
-                  ("ParamBrowLY", "ADD", 1.0), ("ParamBrowRY", "ADD", 1.0), ("ParamMouthO", "OVERWRITE", 1.0)],
+                  ("ParamBrowLY", "ADD", 1.0), ("ParamBrowRY", "ADD", 1.0), ("ParamMouthO", "OVERWRITE", 1.0),
+                  ("ParamMouthOpenY", "ADD", 0.48)],
     "shy": [("ParamCheek", "OVERWRITE", 0.55), ("ParamEyeLOpen", "MULTIPLY", 0.8), ("ParamEyeROpen", "MULTIPLY", 0.8),
-            ("ParamEyeBallX", "ADD", -0.35), ("ParamEyeBallY", "ADD", -0.45), ("ParamMouthForm", "ADD", 0.35)],
+            ("ParamEyeBallX", "ADD", -0.35), ("ParamEyeBallY", "ADD", -0.45), ("ParamMouthForm", "ADD", 0.35), ("ParamCheekLift", "ADD", 0.32)],
     # むすっは眉頭を下げて不満を出す（照れと半目の形が似ていて、口だけでは見分けにくかった）。頬染めは付けない
     "pout": [("ParamBrowLY", "ADD", -0.6), ("ParamBrowRY", "ADD", -0.6), ("ParamBrowLAngle", "ADD", -1.0),
              ("ParamBrowRAngle", "ADD", -1.0), ("ParamEyeLOpen", "MULTIPLY", 0.8), ("ParamEyeROpen", "MULTIPLY", 0.8),
-             ("ParamMouthForm", "ADD", -1.0)],
+             ("ParamMouthForm", "ADD", -1.0), ("ParamCheekLift", "ADD", -0.95)],
     "wink": [("ParamEyeLOpen", "MULTIPLY", 0), ("ParamEyeLSmile", "ADD", 1),
              ("ParamBrowLY", "ADD", 0.35), ("ParamMouthForm", "ADD", 0.95), ("ParamCheek", "ADD", 0.25),
-             ("ParamAngleZ", "ADD", -5)],
+             ("ParamAngleZ", "ADD", -5), ("ParamCheekLift", "ADD", 0.68)],
     "sleepy": [("ParamEyeLOpen", "MULTIPLY", 0.38), ("ParamEyeROpen", "MULTIPLY", 0.38),
                ("ParamBrowLY", "ADD", -0.45), ("ParamBrowRY", "ADD", -0.45), ("ParamAngleY", "ADD", -4)],
     "worried": [("ParamBrowLAngle", "ADD", 1), ("ParamBrowRAngle", "ADD", 1),
-                ("ParamEyeBallY", "ADD", -0.3), ("ParamMouthForm", "ADD", -0.8), ("ParamAngleZ", "ADD", 4)],
+                ("ParamEyeBallY", "ADD", -0.3), ("ParamMouthForm", "ADD", -0.8), ("ParamAngleZ", "ADD", 4), ("ParamCheekLift", "ADD", -0.12)],
 }
 
 
@@ -348,6 +349,81 @@ def rig_brow_angle(client: Client):
     print("brow angle")
 
 
+def cheek_moves(lift):
+    # 原画では画面右の目が約 45 px 高い。左右別の頬骨を中心にして、鼻と目頭の手前で動きを止める。
+    moves = []
+    for side, x, y in ((-1, 0.19, 0.76), (1, 0.78, 0.71)):
+        upper = [0.014 * side, -0.024] if lift > 0 else [0.008 * side, 0]
+        lower = [-0.008 * side, -0.004] if lift > 0 else [0.026 * side, 0.006]
+        moves.extend([
+            {"type": "translate", "delta": upper, "selection": {"center": [x, y], "radius": 0.21}},
+            {"type": "translate", "delta": lower, "selection": {"center": [x, y + 0.1], "radius": 0.23}},
+        ])
+    return moves
+
+
+def rig_face(client: Client):
+    meshes = meshes_by_layer(client)
+    face, blush = (f"mesh:{meshes[name]}" for name in ("face", "腮红"))
+    # 赤みのレイヤーは顔の高さの約 1/5。頬骨に合わせて上げ、色の濃さは ParamCheek に任せる。
+    edit(client, "author_axis", summary="笑った頬と膨らませた頬",
+         parameter={"id": "ParamCheekLift", "name": "頬の持ち上げ", "min": -1, "max": 1, "default": 0},
+         shapes=[{"target": face, "value": v, "operations": cheek_moves(v)} for v in (-1, 1)] + [
+             {"target": blush, "value": 1, "operations": [
+                 {"type": "scale", "factors": [1.035, 0.94]}, {"type": "translate", "delta": [0, -0.102]}]},
+             {"target": blush, "value": -1, "operations": [{"type": "scale", "factors": [1.06, 1]}]},
+         ])
+    edit(client, "author_axis", summary="開口に伴うあごの動き", parameter={"id": "ParamMouthOpenY"},
+         shapes=[{"target": face, "value": 1, "key": {"ParamCheekLift": v}, "operations": [
+             {"type": "translate", "delta": [0, 0.024], "selection": {"center": [0.5, 1], "radius": 0.32}},
+         ]} for v in (-1, 0, 1)])
+    print("cheek and jaw")
+
+    # 口角と開きの組み合わせごとに元の形を保ったまま幅を絞る。驚きの丸い口は別パーツ。
+    edit(client, "author_axis", summary="発声時の唇のすぼめ",
+         parameter={"id": "ParamMouthRound", "name": "唇のすぼめ", "min": 0, "max": 1, "default": 0},
+         shapes=[{"target": f"mesh:{meshes['mouth open']}", "value": 1,
+                  "key": {"ParamMouthForm": form, "ParamMouthOpenY": opening},
+                  "operations": [{"type": "scale", "factors": [0.66, 1.04], "pivot": [0.5, 0.5]}]}
+                 for form in (-1, 0, 1) for opening in (0, 0.5, 1)])
+    print("round mouth")
+    for side in ("L", "R"):
+        edit(client, "author_axis", summary="見開いたときの瞳", parameter={"id": f"ParamEye{side}Wide"},
+             shapes=[{"target": f"mesh:{meshes[f'irides-{side.lower()}']}", "value": 1, "key": {"ParamEyeBallForm": v},
+                      "operations": [{"type": "scale", "factors": [0.92, 0.92], "pivot": [0.5, 0.5]}]}
+                     for v in (-1, 0, 1)])
+    print("iris")
+
+
+def rig_shoulders(client: Client):
+    meshes = meshes_by_layer(client)
+    # 袖とケープの継ぎ目には追加の変形を掛けず、両方とも親の呼吸に従わせる。
+    shapes = []
+    for side, cape in ((-1, "topwear 2"), (1, "topwear 3")):
+        shapes.append({"target": f"mesh:{meshes[cape]}", "value": 1, "operations": [
+            {"type": "translate", "delta": [side * 0.009, -0.009],
+             "selection": {"center": [0.5, 0.18], "radius": 0.55}},
+        ]})
+    edit(client, "author_axis", summary="吸気で上がる肩", parameter={"id": "ParamBreath"}, shapes=shapes)
+
+
+def tune_swing(client: Client):
+    # タイとケープは胴に付いている。首だけを振ったときは布に伝わる力を小さくする。
+    cloth_inputs = [
+        {"parameter": f"Param{stem}Angle{axis}", "weight": weight, "type": kind}
+        for stem, weight in (("", 12), ("Body", 88)) for axis, kind in (("X", "x"), ("Z", "angle"))
+    ]
+    for part in ("tie_front", "tie_short", "tie_long", "cape_r", "cape_l"):
+        edit(client, "physics_put", id=f"PhysicsSwing_{part}", inputs=cloth_inputs)
+    # 短い毛束は早く戻り、長い束と飾りの先は遅れて収まる。
+    for part, delay in {
+        "bangs_f1": 0.78, "bangs_f3": 0.67, "bangs_f5": 0.57, "side_hair_l1": 0.74,
+        "bob_l": 1.04, "bob_r": 1.08, "earring": 0.46, "ribbon_tail": 0.82,
+        "tie_front": 0.46, "tie_long": 0.86,
+    }.items():
+        edit(client, "physics_put", id=f"PhysicsSwing_{part}", delay=delay)
+
+
 def main(psd: str, output: str):
     Path(output).mkdir(parents=True, exist_ok=True)
     poster = Path(psd).with_name("poster.png")
@@ -359,7 +435,10 @@ def main(psd: str, output: str):
         # 体を回したとき、胴が平たい板を横にずらしたように見えないよう、胴の厚み（既定 70）を増やし、
         # 見る距離（既定 3）を近づけて手前の肩を大きく、奥の肩を小さく見せる
         # 眉は前髪越しに見えるので、表情で上下したのが分かるよう動く量を大きくする（既定 12）
-        edit(client, "settings_update", changes={"atlasSize": 2048, "mouthOutlineEnabled": False, "rigTuning": {"browLift": 30, "mouthSmile": 13, "torsoDepth": 90, "turnCameraDistance": 2.2}})
+        edit(client, "settings_update", changes={"atlasSize": 2048, "mouthOutlineEnabled": False, "rigTuning": {
+            "browLift": 30, "mouthSmile": 13, "torsoDepth": 90, "turnCameraDistance": 2.2,
+            "faceTurn": 14.5, "faceContour": 2.6, "eyeFarShrink": 11, "faceTilt": 7.5,
+        }})
 
         # 照れの頬染めは ParamCheek で出し入れする
         edit(client, "parameter_create", parameter_id="ParamCheek", name="照れ", min=0, max=1, default=0)
@@ -398,6 +477,9 @@ def main(psd: str, output: str):
         rig_eyes(client)
         rig_closed_mouth(client)
         rig_brow_angle(client)
+        rig_face(client)
+        rig_shoulders(client)
+        tune_swing(client)
 
         # 自動生成の標準表情（笑顔・悲しみなど）は消し、このキャラクター用の表情に置き換える
         existing, _ = client.call("expression_list", {})

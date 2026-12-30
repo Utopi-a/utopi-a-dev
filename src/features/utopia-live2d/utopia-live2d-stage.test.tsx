@@ -408,6 +408,17 @@ describe("口", () => {
     expect(runFrames(model, { seconds: 1 }).get("ParamMouthOpenY")).toBeCloseTo(0.6, 3);
   });
 
+  it("にっこりしたまま小声で話しても唇が動き、声が止まると笑顔に戻る", async () => {
+    const { model, voiceLevelRef } = await renderReadyStage({ voiceLevel: 0.3 });
+    const grin = () => model.values.set("ParamMouthOpenY", 0.62);
+    const opening = () =>
+      runFrames(model, { seconds: 1, writeExpression: grin }).get("ParamMouthOpenY");
+    expect(opening()).toBeGreaterThan(0.62);
+    expect(opening()).toBeLessThan(1);
+    voiceLevelRef.current = 0;
+    expect(opening()).toBeCloseTo(0.62, 3);
+  });
+
   it("表情が大きく開けた口は、小さい声で閉じない", async () => {
     const { model } = await renderReadyStage({ voiceLevel: 0.3 });
     const drawn = runFrames(model, {

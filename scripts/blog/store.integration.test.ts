@@ -925,6 +925,98 @@ describe("Server Actions", () => {
     expect(await publicPosts.listPublicPosts()).toEqual([]);
   });
 
+  describe("短文の公開の取り消し", () => {
+    async function publishShort({ body = "取り消す短文" }: { body?: string } = {}) {
+      const input = { id: crypto.randomUUID(), body };
+      const { revision } = unwrap(await actions.quickPublishAction(input));
+      return { input, undo: { postId: input.id, publishedRevision: revision } };
+    }
+
+    async function saveElsewhere({ postId, body }: { postId: string; body: string }) {
+      const content = { title: "", excerpt: "", body, tags: [] };
+      return unwrap(await actions.saveDraftAction({ postId, expectedRevision: 1, content }));
+    }
+
+    async function publishElsewhere({ postId, body }: { postId: string; body: string }) {
+      const { revision } = await saveElsewhere({ postId, body });
+      unwrap(await actions.publishPostAction({ postId, expectedRevision: revision }));
+    }
+
+    const publicBodies = async () =>
+      (await publicPosts.listPublicPosts()).map(({ shortBody }) => shortBody);
+
+    it("公開をやめ、同じ取り消しを再送しても成功のままにする", async () => {
+      const { undo } = await publishShort();
+      cacheCalls.updateTag.length = 0;
+      const undone = await actions.undoPublishAction(undo);
+      expect(undone).toMatchObject({ ok: true, value: { postId: undo.postId } });
+      expect(await actions.undoPublishAction(undo)).toEqual(undone);
+      expect(await publicBodies()).toEqual([]);
+      expect(cacheCalls.updateTag).toContain("blog-public");
+    });
+
+    it("別の画面で更新が公開されていたら、取り下げずに conflict を返す", async () => {
+      const { undo } = await publishShort();
+      await publishElsewhere({ postId: undo.postId, body: "別の画面の更新" });
+      cacheCalls.updateTag.length = 0;
+      expect(await actions.undoPublishAction(undo)).toMatchObject({
+        ok: false,
+        code: "conflict",
+        error: expect.stringContaining("別の画面"),
+      });
+      expect(await publicBodies()).toEqual(["別の画面の更新"]);
+      expect(cacheCalls.updateTag).toEqual([]);
+
+      unwrap(await actions.withdrawPostAction({ postId: undo.postId }));
+      expect(await publicBodies()).toEqual([]);
+    });
+
+    it("応答が届かず再送した短文も、自分が公開した版だけを取り消す", async () => {
+      const edited = await publishShort({ body: "下書きだけ直された短文" });
+      await saveElsewhere({ postId: edited.input.id, body: "未公開の直し" });
+      const updated = await publishShort({ body: "更新が公開された短文" });
+      await publishElsewhere({ postId: updated.input.id, body: "別の画面の更新" });
+
+      const undoAfterResend = async ({ id, body }: { id: string; body: string }) => {
+        const { revision } = unwrap(await actions.quickPublishAction({ id, body }));
+        return actions.undoPublishAction({ postId: id, publishedRevision: revision });
+      };
+      expect(await undoAfterResend(edited.input)).toMatchObject({ ok: true });
+      expect(await undoAfterResend(updated.input)).toMatchObject({ ok: false, code: "conflict" });
+      expect(await publicBodies()).toEqual(["別の画面の更新"]);
+    });
+
+    it("更新の公開が commit される直前に取り消しても、新しい版を取り下げない", async () => {
+      if (!admin) throw new Error("一時 DB の外から見る接続がありません");
+      const observer = admin;
+      const { undo } = await publishShort();
+      const revisionId = crypto.randomUUID();
+      let undone: ReturnType<typeof actions.undoPublishAction> | undefined;
+      await sql.begin(async (tx) => {
+        await tx`insert into blog_revision (id, post_id, number, title, excerpt, body, origin)
+          values (${revisionId}, ${undo.postId}, 2, '', '', '別の画面の更新', 'owner')`;
+        await tx`update blog_post set body = '別の画面の更新', revision = 2,
+          published_revision_id = ${revisionId} where id = ${undo.postId}`;
+        undone = actions.undoPublishAction(undo);
+        await vi.waitFor(async () => {
+          const waiting = await observer`select 1 from pg_stat_activity
+            where datname = ${databaseName} and wait_event_type = 'Lock'`;
+          expect(waiting).toHaveLength(1);
+        }, 5_000);
+      });
+      expect(await undone).toMatchObject({ ok: false, code: "conflict" });
+      expect(await publicBodies()).toEqual(["別の画面の更新"]);
+    });
+
+    it("ほかの持ち主の短文は取り消せない", async () => {
+      const { undo } = await publishShort();
+      expect(
+        await posts.undoPublish({ owner: visitor, ...undo }),
+      ).toMatchObject({ ok: false, code: "not-found" });
+      expect(await publicBodies()).toEqual(["取り消す短文"]);
+    });
+  });
+
   it("公開できない短文では原稿を作らず、直して同じ id で公開できる", async () => {
     const id = crypto.randomUUID();
     const broken = `![写真](/blog/media/${crypto.randomUUID()})`;

@@ -17,7 +17,7 @@ function changedElsewhere({ currentRevision }: { currentRevision?: number }): Bl
 
 /**
  * 短文を作って公開する。公開できない本文では原稿も作らないので、直して同じ id で送り直せる。
- * 公開中の短文の再送は、別の画面での編集を巻き戻さないよう今の状態を返すだけにする。
+ * 公開中の短文の再送は、別の画面での編集を巻き戻さないよう原稿に触れず、body を公開した版を返すだけにする。
  *
  * 結果の分からない送信のあとに本文を直したときは、同じ id で送った本文を unconfirmedBodies に渡す。
  * そのどれかが届いて公開されたまま手付かずのときだけ、body に差し替える。
@@ -63,7 +63,8 @@ export async function publishShort({
       };
     }
     if (!post.publishedRevisionId) return changedElsewhere({ currentRevision: post.revision });
-    return { ok: true, value: { postId: id, slug: post.slug, revision: post.revision } };
+    // insertPost が再送とみなすのは、1 版目がこの本文のときだけ
+    return { ok: true, value: { postId: id, slug: post.slug, revision: 1 } };
   });
 }
 

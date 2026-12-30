@@ -143,8 +143,10 @@ async function createPost({
       values (${crypto.randomUUID()}, ${id}, 2, ${title}, '', '', ${draftProductIds}, 'owner')`;
   }
   if (publishedProductIds) {
+    // Date は timestamptz として渡る。timezone の無い列へそのまま入れると DB の timezone の時刻になる
     await sql`update blog_post set published_revision_id = ${revisionId},
-      published_at = ${publishedAt}, published_updated_at = ${publishedAt} where id = ${id}`;
+      published_at = ${publishedAt}::timestamptz at time zone 'UTC',
+      published_updated_at = ${publishedAt}::timestamptz at time zone 'UTC' where id = ${id}`;
   }
   return id;
 }

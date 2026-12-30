@@ -27,6 +27,7 @@ import {
   restoreRevision,
   type SavedPost,
   saveDraft,
+  undoPublish,
   withdrawPost,
 } from "@/features/blog/posts/posts";
 import { acceptProposal, rejectProposal } from "@/features/blog/proposals/proposals";
@@ -169,6 +170,19 @@ export async function withdrawPostAction(
     schema: postIdInput,
     input,
     run: ({ owner, input }) => withdrawPost({ owner, ...input }),
+  });
+  if (result.ok) updateTag(BLOG_PUBLIC_CACHE_TAG);
+  return result;
+}
+
+export async function undoPublishAction(
+  input: ActionInput<typeof undoPublish>,
+): Promise<BlogResult<SavedPost>> {
+  const result = await runOwnerAction({
+    name: "undoPublish",
+    schema: postIdInput.extend({ publishedRevision: blogRevisionNumberSchema }),
+    input,
+    run: ({ owner, input }) => undoPublish({ owner, ...input }),
   });
   if (result.ok) updateTag(BLOG_PUBLIC_CACHE_TAG);
   return result;

@@ -188,6 +188,38 @@ export async function withdrawPost({
   return withdrawn ? { ok: true, value: withdrawn } : postNotFound;
 }
 
+/** 公開した直後の取り消し。別の画面で更新が公開されていたら、その版を巻き込まないよう何もしない。 */
+export async function undoPublish({
+  owner,
+  postId,
+  publishedRevision,
+}: {
+  owner: OwnerActor;
+  postId: string;
+  publishedRevision: number;
+}): Promise<BlogResult<SavedPost>> {
+  return db.transaction(async (tx) => {
+    const post = await lockPost({ tx, postId, userId: owner.userId });
+    if (!post) return postNotFound;
+    if (post.publishedRevisionId) {
+      const [published] = await tx
+        .select({ number: blogRevision.number })
+        .from(blogRevision)
+        .where(eq(blogRevision.id, post.publishedRevisionId));
+      if (published?.number !== publishedRevision) {
+        return {
+          ok: false,
+          code: "conflict",
+          error: "別の画面で更新が公開されています。原稿を開いて確かめてください。",
+          currentRevision: post.revision,
+        };
+      }
+      await tx.update(blogPost).set({ publishedRevisionId: null }).where(eq(blogPost.id, postId));
+    }
+    return { ok: true, value: { postId, slug: post.slug, revision: post.revision } };
+  });
+}
+
 export async function deletePost({
   owner,
   postId,

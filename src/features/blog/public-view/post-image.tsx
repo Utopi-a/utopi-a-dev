@@ -25,6 +25,7 @@ async function loadTitleFont({ text }: { text: string }) {
   return font.arrayBuffer();
 }
 
+/** 字が欠けた画像を配らないよう、フォントの取得失敗は呼び出し側に伝える。 */
 export async function renderPostImage({ title }: { title: string }): Promise<ArrayBuffer> {
   const { lines, fontSize } = layoutPostTitle({ title });
   const { applicationName, creator } = siteMetadataConfig;

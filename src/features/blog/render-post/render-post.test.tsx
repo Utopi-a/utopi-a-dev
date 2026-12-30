@@ -287,3 +287,84 @@ test("SlideShare の番号付き URL は検索画面から貼っても通信な�
   expect(links[0].href).toBe(body);
   expect(getLinkMetadata).not.toHaveBeenCalled();
 });
+
+test("Yahoo!の広告は登録済みの商品ページからだけ画像を取り、短縮リンクを残す", async () => {
+  const urls = ["nioujk", "ZmXFi7", "9aeZnn", "unknown", "nioujk?token=secret"].map(
+    (code) => `https://yahoo.jp/${code}`,
+  );
+  const body = urls.map((url) => `::ad[商品](${url})`).join("\n\n");
+  const image = "https://item-shopping.c.yimg.jp/i/n/autobacs_4560220592656";
+  getLinkMetadata.mockResolvedValue({ image });
+  await render({ body, isPreview: true });
+  expect(fetchedUrls()).toEqual([]);
+  const { html, links } = await render({ body });
+  expect(fetchedUrls()).toEqual(["https://store.shopping.yahoo.co.jp/autobacs/4560220592656.html"]);
+  expect(html.split(image)).toHaveLength(2);
+  expect(links).toEqual(urls.map((href) => ({ href, rel: "sponsored nofollow noopener" })));
+});
+
+test("Amazon は通常の取得枠と分け、記事の後半にも画像を出して原稿のリンクを保つ", async () => {
+  vi.stubEnv("AMAZON_CREATORS_CLIENT_ID", "test");
+  vi.stubEnv("AMAZON_CREATORS_CLIENT_SECRET", "test");
+  vi.stubEnv("AMAZON_CREATORS_PARTNER_TAG", "example-22");
+  const urls = Array.from(
+    { length: 41 },
+    (_, i) =>
+      `https://www.amazon.co.jp/dp/B0000000${String(i).padStart(2, "0")}/ref=nosim?tag=example-22`,
+  );
+  const body = [...urls, "::ad[シート](https://yahoo.jp/nioujk)"].join("\n\n");
+  const request = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "https://api.amazon.co.jp/auth/o2/token")
+      return Response.json({ access_token: "test", expires_in: 3600 });
+    const items = JSON.parse(String(init.body)).itemIds.map((asin: string) => ({
+      asin,
+      detailPageURL: `https://www.amazon.co.jp/dp/${asin}?tag=example-22&linkCode=ogi`,
+      images: { primary: { large: { url: `https://m.media-amazon.com/images/I/${asin}.jpg` } } },
+    }));
+    return Response.json({ itemsResult: { items } });
+  });
+  vi.stubGlobal("fetch", request);
+  try {
+    await render({ body, isPreview: true });
+    expect(request).not.toHaveBeenCalled();
+    const { html, links } = await render({ body });
+    expect(html).toContain("https://m.media-amazon.com/images/I/B000000039.jpg");
+    expect(html).not.toContain("https://m.media-amazon.com/images/I/B000000040.jpg");
+    expect([...new Set(links.map(({ href }) => href))]).toEqual([
+      ...urls,
+      "https://yahoo.jp/nioujk",
+    ]);
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.amazon.co.jp/auth/o2/token",
+      ...Array(4).fill("https://creatorsapi.amazon/catalog/v1/getItems"),
+    ]);
+    expect(fetchedUrls()).toEqual([
+      "https://store.shopping.yahoo.co.jp/autobacs/4560220592656.html",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("Yahoo!の広告で原稿に指定した商品ページだけを参照する", async () => {
+  const href = "https://yahoo.jp/newLink";
+  const page = "https://store.shopping.yahoo.co.jp/shop/item-1.html";
+  const body = `::ad[新商品](${href} "${page}")`;
+  await render({ body, isPreview: true });
+  expect(fetchedUrls()).toEqual([]);
+  const { links } = await render({ body });
+  expect(fetchedUrls()).toEqual([page]);
+  expect(links).toEqual([{ href, rel: "sponsored nofollow noopener" }]);
+});
+
+test.each([
+  "https://127.0.0.1/shop/item.html",
+  "https://store.shopping.yahoo.co.jp.evil.com/shop/item.html",
+  "https://store.shopping.yahoo.co.jp/shop/item.html?token=secret",
+  "https://user@store.shopping.yahoo.co.jp/shop/item.html",
+  "https://yahoo.jp/nioujk",
+  "https://www.amazon.co.jp/dp/B075W75QC1",
+])("広告の画像取得先に %s を指定しても外部へ送らない", async (page) => {
+  await render({ body: `::ad[商品](https://yahoo.jp/newLink "${page}")` });
+  expect(fetchedUrls()).toEqual([]);
+});

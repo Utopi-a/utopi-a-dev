@@ -114,7 +114,8 @@ async function fetchItems({ asins, config }: { asins: string[]; config: Config }
   // 短文が一覧に並ぶと、10 件を超える商品が同じタイミングで読み込まれる
   const now = Date.now();
   const wait = Math.max(0, nextRequestAt - now);
-  if (wait >= TIMEOUT_MS) return new Map();
+  // 商品が無かった結果と同じ 1 時間ではなく、失敗として 5 分だけ保持させる
+  if (wait >= TIMEOUT_MS) throw new Error("Amazon request queue is full");
   nextRequestAt = now + wait + REQUEST_INTERVAL_MS;
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   signal.throwIfAborted();
@@ -135,7 +136,7 @@ async function fetchItems({ asins, config }: { asins: string[]; config: Config }
   for (const entry of (itemsResult ?? itemResults)?.items ?? []) {
     const item = itemResponse.safeParse(entry).data;
     if (!item) continue;
-    // API 経由の成果を計測できるよう、同じ商品とタグだと確認したリンクをクエリごと使う
+    // 原稿の広告と同じ商品・タグの応答だけを採用する
     const href = item.detailPageURL;
     const url = URL.parse(href);
     if (

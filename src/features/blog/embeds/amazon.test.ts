@@ -243,6 +243,31 @@ describe("getAmazonMetadata", () => {
     expect(requests(TOKEN_URL)).toHaveLength(1);
   });
 
+  it("順番待ちが 4 秒以上になる商品は照会せず、5 分後に取り直す", async () => {
+    const asins = Array.from(
+      { length: 41 },
+      (_, index) => `B0000000${String(index).padStart(2, "0")}`,
+    );
+    const lastAsin = asins[40];
+    const { requests } = stubAmazon({ items: itemsReply(item({ asin: lastAsin })) });
+    const pending = Promise.all(asins.map((asin) => getAmazonMetadata({ asin, tag: TAG })));
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect((await pending)[40]).toBeNull();
+    expect(requests(ITEMS_URL).map(({ body }) => body.itemIds.length)).toEqual([10, 10, 10, 10]);
+
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    expect(await getMetadata({ asin: lastAsin })).toBeNull();
+    expect(requests(ITEMS_URL)).toHaveLength(4);
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(await getMetadata({ asin: lastAsin })).toMatchObject({ title: "Echo Show 5" });
+    expect(
+      requests(ITEMS_URL)
+        .map(({ body }) => body.itemIds)
+        .at(-1),
+    ).toEqual([lastAsin]);
+  });
+
   it("商品は 1 時間だけ使い回し、トークンは期限の前に取り直す", async () => {
     const { requests } = stubAmazon({ items: itemsReply(item()) });
     await getMetadata();

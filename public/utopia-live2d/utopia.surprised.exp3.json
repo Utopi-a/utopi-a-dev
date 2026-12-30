@@ -4,16 +4,6 @@
     "FadeOutTime": 0.4,
     "Parameters": [
         {
-            "Id": "ParamEyeLOpen",
-            "Value": 1.0,
-            "Blend": "Overwrite"
-        },
-        {
-            "Id": "ParamEyeROpen",
-            "Value": 1.0,
-            "Blend": "Overwrite"
-        },
-        {
             "Id": "ParamEyeLWide",
             "Value": 1.0,
             "Blend": "Overwrite"

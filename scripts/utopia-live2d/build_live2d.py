@@ -50,14 +50,15 @@ SWINGS = [
 
 # 設定資料の表情にウインク・眠気・困り顔を追加。ID はページの表情ボタン（utopia-expressions.ts）と揃える
 EXPRESSIONS = {
-    "smile": [("ParamMouthForm", "ADD", 1.0), ("ParamEyeLSmile", "ADD", 1.0), ("ParamEyeRSmile", "ADD", 1.0),
-              ("ParamBrowLY", "ADD", 0.2), ("ParamBrowRY", "ADD", 0.2), ("ParamCheek", "ADD", 0.2)],
+    "smile": [("ParamEyeLOpen", "MULTIPLY", 0.94), ("ParamEyeROpen", "MULTIPLY", 0.94), ("ParamEyeLSmile", "ADD", 0.22),
+              ("ParamEyeRSmile", "ADD", 0.22), ("ParamMouthForm", "ADD", 0.82),
+              ("ParamBrowLY", "ADD", 0.08), ("ParamBrowRY", "ADD", 0.08), ("ParamCheek", "ADD", 0.2)],
     "grin": [("ParamEyeLOpen", "MULTIPLY", 0.0), ("ParamEyeROpen", "MULTIPLY", 0.0), ("ParamEyeLSmile", "ADD", 1.0),
              ("ParamEyeRSmile", "ADD", 1.0), ("ParamMouthForm", "ADD", 1.0), ("ParamMouthOpenY", "ADD", 0.62),
              ("ParamBrowLY", "ADD", 0.35), ("ParamBrowRY", "ADD", 0.35), ("ParamCheek", "ADD", 0.35)],
-    "surprised": [("ParamEyeLOpen", "OVERWRITE", 1.0), ("ParamEyeROpen", "OVERWRITE", 1.0), ("ParamEyeLWide", "OVERWRITE", 1.0),
-                  ("ParamEyeRWide", "OVERWRITE", 1.0), ("ParamBrowLY", "ADD", 1.0), ("ParamBrowRY", "ADD", 1.0),
-                  ("ParamMouthO", "OVERWRITE", 1.0)],
+    # 目の開きを上書きするとまばたきが止まるので、見開きは Wide だけで出す
+    "surprised": [("ParamEyeLWide", "OVERWRITE", 1.0), ("ParamEyeRWide", "OVERWRITE", 1.0),
+                  ("ParamBrowLY", "ADD", 1.0), ("ParamBrowRY", "ADD", 1.0), ("ParamMouthO", "OVERWRITE", 1.0)],
     "shy": [("ParamCheek", "OVERWRITE", 0.55), ("ParamEyeLOpen", "MULTIPLY", 0.8), ("ParamEyeROpen", "MULTIPLY", 0.8),
             ("ParamEyeBallX", "ADD", -0.35), ("ParamEyeBallY", "ADD", -0.45), ("ParamMouthForm", "ADD", 0.35)],
     # むすっは眉頭を下げて不満を出す（照れと半目の形が似ていて、口だけでは見分けにくかった）。頬染めは付けない

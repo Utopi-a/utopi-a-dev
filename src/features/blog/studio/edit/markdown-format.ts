@@ -861,10 +861,13 @@ function formatLink({
     const link = `${open}${label}][${name}]`;
     if (isDefined) return makeEdit({ from, to, text: link, select: labelRange });
     // 書きかけのコードや数式の末尾に追記すると、定義もその一部になってしまう。
-    const block = findOpenFence(value);
-    const limit = block !== null && block >= to ? block : value.length;
-    const rest = value.slice(to, limit);
     const definition = `[${name}]: ${printDestination(destination)}`;
+    const last = parseMarkdown({ body: `${value}\n\n${definition}` }).children.at(-1);
+    const block =
+      last?.type === "code" || last?.type === "math" ? last.position?.start.offset : undefined;
+    const limit =
+      block !== undefined && block >= to ? findLineStart({ value, at: block }) : value.length;
+    const rest = value.slice(to, limit);
     const text = `${link}${rest}${separateDefinition({ value: value.slice(0, limit), rest })}${definition}`;
     return makeEdit({
       from,
@@ -968,15 +971,10 @@ function separateDefinition({ value, rest }: { value: string; rest: string }) {
   return "\n".repeat(Math.max(0, newlines - (rest.endsWith("\n") ? 1 : 0)));
 }
 
-export function findOpenFence(value: string): number | null {
-  let open: { marker: string; offset: number } | null = null;
-  for (const fence of value.matchAll(/^ {0,3}(`{3,}|~{3,}|[$]{2,})(.*)$/gm)) {
-    const [, marker, rest] = fence;
-    if (open) {
-      if (marker.startsWith(open.marker) && !rest.trim()) open = null;
-    } else if (marker[0] === "~" || !rest.includes(marker[0])) {
-      open = { marker, offset: fence.index };
-    }
-  }
-  return open?.offset ?? null;
+export function inLiteralBlock({ value, start }: Pick<Target, "value" | "start">) {
+  const body = value.slice(0, start);
+  if (!/`{3}|~{3}|\$\$/.test(body)) return false;
+  let last: Nodes | undefined = parseMarkdown({ body }).children.at(-1);
+  while (last && "children" in last) last = last.children.at(-1);
+  return last?.type === "math" || last?.type === "code";
 }

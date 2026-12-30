@@ -231,6 +231,16 @@ describe("リンクと画像", () => {
       "‹公式›です\n\n~~~ts\nconst a=1;",
       "[公式][ref-1]です\n\n[ref-1]: ‹https://›\n\n~~~ts\nconst a=1;",
     ],
+    [
+      "reference",
+      "‹公式›です\n\n- ```ts\n  const a=1;\n  ```\n\n結び",
+      "[公式][ref-1]です\n\n- ```ts\n  const a=1;\n  ```\n\n結び\n\n[ref-1]: ‹https://›",
+    ],
+    [
+      "reference",
+      "‹公式›です\n\n- $$\n  x\n  $$",
+      "[公式][ref-1]です\n\n- $$\n  x\n  $$\n\n[ref-1]: ‹https://›",
+    ],
     ["reference", "‹公式›です", "[公式][ref-1]です\n\n[ref-1]: ‹https://›"],
     ["reference", "‹公式›\n", "[公式][ref-1]\n\n[ref-1]: ‹https://›\n"],
     ["reference", "‹https://a.example›", "[‹リンクの文字›][ref-1]\n\n[ref-1]: https://a.example"],

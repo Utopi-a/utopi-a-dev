@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { insertText } from "./insert-text";
 import type { MarkdownEdit as Edit, Target as Selection } from "./markdown-format";
-import { findOpenFence, formatMarkdown, type MarkdownFormat } from "./markdown-format";
+import { formatMarkdown, inLiteralBlock, type MarkdownFormat } from "./markdown-format";
 
 export type { Edit, Selection };
 
@@ -63,7 +63,7 @@ export function continueList({ value, start, end }: Selection): Edit | null {
   const line = value.slice(lineStart, start);
   const match = /^( {0,3})([-*+]|(\d{1,9})([.)]))[ \t]+(\[[ xX]\](?:[ \t]+|$))?/.exec(line);
   if (!match || /^(?: *([-*_]))(?: *\1){2,} *$/.test(line)) return null;
-  if (findOpenFence(value.slice(0, lineStart)) !== null) return null;
+  if (inLiteralBlock({ value, start })) return null;
   const [, indent, bullet, number, delimiter, task] = match;
   const marker = number ? `${Number(number) + 1}${delimiter}` : bullet;
   const empty = !line.slice(match[0].length).trim();

@@ -1,10 +1,10 @@
 /**
- * サイトのアバター・ファビコン・アプリアイコン・OGP 画像を、ゆーとぴあちゃんのロゴから書き出す。
+ * サイトのアイコンと、ポートフォリオ・ブログ一覧の OGP 画像を書き出す。
  * OGP の文字はサイトの見出しと同じ Web フォントを Google Fonts から読んで組むので、実行にはネットワークが要る。
  *
  * pnpm icons:render
  */
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import sharp from "sharp";
@@ -162,6 +162,28 @@ async function main() {
     type: "jpeg",
     quality: 88,
   });
+  const poster = await readFile(path.join(publicDir, "utopia-live2d", "poster.webp"));
+  const coverTitle = "Blog";
+  const text = coverTitle + openGraphTexts[1];
+  const coverFontUrl = new URL(openGraphFontCssUrl);
+  coverFontUrl.searchParams.set("text", text);
+  await page.setContent(`<!doctype html><html lang="ja"><meta charset="utf-8"><link rel="stylesheet" href="${coverFontUrl}">
+<body style="margin:0;background:#f3f1fa;color:#241f33;font:${openGraphFont.weight} 186px/1 '${openGraphFont.family}';overflow:hidden">
+<div style="display:flex;flex-direction:column;justify-content:center;height:630px;padding-left:94px">
+  <span style="letter-spacing:-0.04em">${coverTitle}</span>
+  <span style="margin:58px 0 0 9px;font-size:39px;color:#645b77">${openGraphTexts[1]}</span>
+</div>
+<img style="position:absolute;left:537px;top:-95px;width:740px" src="data:image/webp;base64,${poster.toString("base64")}">
+</body></html>`);
+  const coverFonts = await page.evaluate(
+    async ({ family, weight, text }) =>
+      (await document.fonts.load(`${weight} 186px "${family}"`, text)).length,
+    { ...openGraphFont, text },
+  );
+  if (!coverFonts) throw new Error("ブログの表紙の書体を読み込めませんでした");
+  await sharp(await page.screenshot())
+    .png({ palette: true, quality: 97 })
+    .toFile(path.join(publicDir, "blog-cover.png"));
   await browser.close();
 
   console.log("Brand images written to public/ and src/app/favicon.ico");

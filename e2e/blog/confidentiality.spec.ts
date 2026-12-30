@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Request } from "@playwright/test";
+import sharp from "sharp";
 import { createPhoto, expect, signIn, test } from "./fixtures";
 import { addComment, openView, publish, writeArticle, writeBody } from "./studio-steps";
 
@@ -81,7 +82,21 @@ test("持ち主でない人は、どの経路からも下書きの内容を得�
   const imagePath = new URL(ogImage as string).pathname;
   expect(imagePath).toContain(publicPath);
   const imageBefore = await visitor.request.get(imagePath);
+  expect(imageBefore.status()).toBe(200);
   expect(imageBefore.headers()["content-type"]).toBe("image/png");
+  expect(imageBefore.url()).toContain(imagePath);
+  expect(await sharp(await imageBefore.body()).metadata()).toMatchObject({
+    width: 1200,
+    height: 630,
+    format: "png",
+  });
+  const twitterImage = await visitor.locator('meta[name="twitter:image"]').getAttribute("content");
+  const twitterImagePath = new URL(twitterImage as string).pathname;
+  expect(twitterImage).toBe(ogImage);
+  const twitterResponse = await visitor.request.get(twitterImagePath);
+  expect(twitterResponse.status()).toBe(200);
+  expect(twitterResponse.headers()["content-type"]).toBe("image/png");
+  expect((await twitterResponse.body()).equals(await imageBefore.body())).toBe(true);
   await openView({ studio, view: "編集" });
   await studio.getByRole("textbox", { name: "題名" }).fill(`公開後の題名 ${seal}`);
   await writeBody({ studio, body: `公開後の本文 ${seal}` });
@@ -214,5 +229,19 @@ test("持ち主でない人は、どの経路からも下書きの内容を得�
     // 検索の応答は検索語を写すので、応答の文字列ではなく結果の有無で見る
     await visitor.goto(`/blog?q=${seal}`);
     await expect(visitor.getByText("条件に合う記事はありません")).toBeVisible();
+    await expect(visitor.locator('meta[property="og:url"]')).toHaveAttribute("content", /\/blog$/);
+    for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+      const image = await visitor.locator(selector).getAttribute("content");
+      const { pathname } = new URL(image as string);
+      expect(pathname, selector).toBe("/blog-cover.png");
+      const response = await visitor.request.get(pathname);
+      expect(response.status(), selector).toBe(200);
+      expect(response.headers()["content-type"], selector).toBe("image/png");
+      expect(await sharp(await response.body()).metadata()).toMatchObject({
+        width: 1200,
+        height: 630,
+        format: "png",
+      });
+    }
   });
 });

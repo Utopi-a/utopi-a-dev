@@ -36,7 +36,6 @@ export function StudioDialog({
         // body 直下へポータルされ、レイアウトの書体を継承しない
         className={cn(
           "site flex max-h-[calc(100dvh-2rem)] flex-col gap-4 rounded-lg p-5 text-base sm:p-6",
-          // 閉じるボタンの見た目は変えず、押せる範囲を 44px にする
           "*:data-[slot=dialog-close]:top-2.5 *:data-[slot=dialog-close]:right-2.5 *:data-[slot=dialog-close]:grid *:data-[slot=dialog-close]:size-11 *:data-[slot=dialog-close]:place-items-center sm:*:data-[slot=dialog-close]:top-3.5",
           siteFontVariables,
           className,

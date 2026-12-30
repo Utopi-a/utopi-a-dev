@@ -33,7 +33,8 @@ export function LinkCard({
     givenTitle ||
     (suffix && fetched?.endsWith(suffix) ? fetched.slice(0, -suffix.length).trim() : fetched);
   const fallback = merchant ? merchant.title : path;
-  const label = title || fallback || site;
+  const label = title || fallback;
+  const shopLabel = label ? `${site}で「${label}」を見る` : site;
   return (
     <a
       href={href}
@@ -41,8 +42,8 @@ export function LinkCard({
       rel={rel}
       aria-label={
         merchant
-          ? `${merchant.name}で「${label}」を見る（新しいタブで開く）`
-          : `${label}（${domain}、新しいタブで開く）`
+          ? `${shopLabel}（新しいタブで開く）`
+          : `${label || site}（${domain}、新しいタブで開く）`
       }
       className="blog-link-card"
       data-product={merchant ? "" : undefined}

@@ -30,3 +30,18 @@ test("商品情報が取れなくても店名と商品IDで区別できる", () 
   expect(screen.getByText("メルカリ")).toBeVisible();
   expect(screen.getByText("商品ID: m12345678901")).toBeVisible();
 });
+
+test("商品を特定できない短縮リンクは店名を一度だけ読み上げる", () => {
+  const href = "https://amzn.to/abc123";
+  render(
+    <LinkCard
+      href={href}
+      merchant={describeMerchant({ href })}
+      rel="sponsored nofollow noopener"
+    />,
+  );
+  expect(screen.getByRole("link", { name: "Amazon（新しいタブで開く）" })).toHaveAttribute(
+    "href",
+    href,
+  );
+});

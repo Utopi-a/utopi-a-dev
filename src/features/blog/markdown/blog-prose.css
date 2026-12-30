@@ -42,7 +42,6 @@
 .blog-prose h3:not(:where(.blog-product *, .blog-embed *)) {
   font-size: 1.15em;
 }
-/* 節の題名に小見出しが続くときは、ひとまとまりに見せる */
 .blog-prose :is(h2, h3, h4, h5) + :is(h3, h4, h5, h6):not(:where(.blog-product *, .blog-embed *)) {
   margin-top: 1em;
 }

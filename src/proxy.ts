@@ -10,12 +10,27 @@ function isAmmoLedgerPwaPublicPath({ pathname }: { pathname: string }) {
   );
 }
 
+function isBlogStudioPath({ pathname }: { pathname: string }) {
+  return pathname === "/lab/blog" || pathname.startsWith("/lab/blog/");
+}
+
+/**
+ * ブログの Server Action は自前で持ち主を確かめ、断る理由を結果で返す。ここでログイン画面へ転送すると
+ * 結果が画面に届かず、編集中の人に保存できなかった理由を伝えられない。
+ */
+function isBlogServerActionRequest({ request }: { request: NextRequest }) {
+  return (
+    request.method === "POST" &&
+    request.headers.has("next-action") &&
+    isBlogStudioPath({ pathname: request.nextUrl.pathname })
+  );
+}
+
 function isProtectedPath({ pathname }: { pathname: string }) {
   return (
     pathname === "/lab/studio" ||
     pathname.startsWith("/lab/studio/") ||
-    pathname === "/lab/blog/manage" ||
-    pathname.startsWith("/lab/blog/manage/") ||
+    isBlogStudioPath({ pathname }) ||
     pathname === "/lab/gallery/manage" ||
     pathname.startsWith("/lab/gallery/manage/") ||
     pathname === "/lab/settings" ||
@@ -59,13 +74,22 @@ export async function proxy(request: NextRequest) {
     return withPathnameHeader({ request });
   }
 
+  if (isBlogServerActionRequest({ request })) {
+    return withPathnameHeader({ request });
+  }
+
   const session = await auth.api.getSession({
     headers: await headers(),
   });
 
   if (!session) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", request.nextUrl.pathname);
+    const { pathname, search } = request.nextUrl;
+    // エージェントを接続する URL は確認に使う値を query に持つので、ログイン後もそのまま開けるようにする
+    loginUrl.searchParams.set(
+      "next",
+      isBlogStudioPath({ pathname }) ? `${pathname}${search}` : pathname,
+    );
     return NextResponse.redirect(loginUrl);
   }
 
@@ -77,8 +101,8 @@ export const config = {
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
     "/lab/studio",
     "/lab/studio/:path*",
-    "/lab/blog/manage",
-    "/lab/blog/manage/:path*",
+    "/lab/blog",
+    "/lab/blog/:path*",
     "/lab/gallery/manage",
     "/lab/gallery/manage/:path*",
     "/lab/settings",

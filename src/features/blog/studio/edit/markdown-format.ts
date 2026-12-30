@@ -144,13 +144,24 @@ function hasEmphasis({ run, marker }: { run: number; marker: string }) {
 
 function emphasisRanges({ target, type }: { target: Target; type: Nodes["type"] }) {
   const { value } = target;
+  let plain: Range | undefined;
   const markers = new Map<number, number>();
   const cells = new Map<number, Range[]>();
-  visit(parseMarkdown({ body: value }), (node) => {
+  visit(parseMarkdown({ body: value }), (node, _, parent) => {
     if (!node.position) return;
     const { start, end } = node.position;
     if (node.type === type && start.offset !== undefined && end.offset !== undefined)
       markers.set(start.offset, end.offset);
+    if (
+      (node.type === "text" || (node.type === "thematicBreak" && target.start === target.end)) &&
+      parent?.type !== "link" &&
+      start.offset !== undefined &&
+      end.offset !== undefined &&
+      start.offset <= target.start &&
+      target.end <= end.offset
+    ) {
+      plain = { from: start.offset, to: end.offset };
+    }
     if (node.type !== "table") return;
     // 区切り行とセル間の縦棒は書式の対象から外す。
     const header = node.children[0]?.position?.start.offset;
@@ -179,14 +190,14 @@ function emphasisRanges({ target, type }: { target: Target; type: Nodes["type"] 
           .filter((cell) => cell.to > cell.from)
       : [range];
   });
-  return { markers, ranges };
+  return { markers, ranges, plain };
 }
 
 function formatEmphasis({ target, format }: { target: Target; format: EmphasisFormat }) {
   const { value } = target;
   const { marker, placeholder, nodeType } = EMPHASIS[format];
   const size = marker.length;
-  const { markers, ranges } = emphasisRanges({ target, type: nodeType });
+  const { markers, ranges, plain } = emphasisRanges({ target, type: nodeType });
   const caret = findCaret(target);
   const around = ranges.length === 0 ? { from: caret, to: caret } : ranges[0];
   if (ranges.length <= 1) {
@@ -204,7 +215,17 @@ function formatEmphasis({ target, format }: { target: Target; format: EmphasisFo
       });
   }
 
-  if (ranges.length > 0 && ranges.every(({ from, to }) => markers.get(from) === to)) {
+  if (
+    ranges.length > 0 &&
+    ranges.every(
+      ({ from, to }) =>
+        markers.get(from) === to ||
+        (format === "bold" &&
+          markers.get(from + 1) === to - 1 &&
+          /^(?:\*{3}|_{3})/.test(value.slice(from, from + 3)) &&
+          value.slice(from, from + 3) === value.slice(to - 3, to)),
+    )
+  ) {
     return replaceRanges({
       value,
       ranges,
@@ -215,7 +236,13 @@ function formatEmphasis({ target, format }: { target: Target; format: EmphasisFo
     countRunBefore({ value, at: around.from, char: marker[0] }),
     countRunAfter({ value, at: around.to, char: marker[0] }),
   );
-  if (ranges.length === 0 && hasEmphasis({ run: outerRun, marker })) {
+  // 約物に接する強調記号は普通の文字になる。数式や URL の記号は外さない。
+  if (
+    plain &&
+    plain.from <= around.from - size &&
+    around.to + size <= plain.to &&
+    hasEmphasis({ run: outerRun, marker })
+  ) {
     const text = value.slice(around.from, around.to);
     return makeEdit({ from: around.from - size, to: around.to + size, text });
   }

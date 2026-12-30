@@ -18,6 +18,8 @@ const SPEECH_GAZE_HOLD_SECONDS = 0.5;
 const TOUCH_GAZE_HOLD_SECONDS = 0.8;
 /** 視線の向きがおよそ 0.7 になる距離（モデルの表示幅に対する割合） */
 const GAZE_REACH_RATIO = 0.75;
+/** 真下を見たときに上まぶたを下げる量（そのときの目の開きに対する割合） */
+const DOWNWARD_GAZE_LID_RATIO = 0.16;
 
 const FACE_DRAWABLE = "ArtMeshFace2";
 /** 頭として反応する描画パーツ。肩や、髪の外側の何もない所は含めない */
@@ -126,6 +128,9 @@ export function UtopiaLive2DStage({
       // 待機モーションで個別に付けた首と胴の動きに、エンジンの周期運動を重ねない。
       await Live2DFactory.setupLive2DModel(model, `${MODEL_PATH}/utopia.model3.json`, {
         breathDepth: 0,
+        // 自動まばたきはモーションの継ぎ目で表情のあとに両目を上書きし、ウインクなどの閉じた目を開く。
+        // まばたきは Idle・Nod・Shake の各モーションが持つ
+        eyeBlink: false,
       });
       if (disposed) {
         return;
@@ -216,6 +221,10 @@ export function UtopiaLive2DStage({
         parameterIndex.set(coreModel.getParameterId(index).getString().s, index);
       }
       const mouthIndex = parameterIndex.get("ParamMouthOpenY");
+      const eyeBallYIndex = parameterIndex.get("ParamEyeBallY");
+      const eyeOpenIndices = ["ParamEyeLOpen", "ParamEyeROpen"].flatMap(
+        (id) => parameterIndex.get(id) ?? [],
+      );
       let mouthOpen = 0;
       let speechGazeUntil = 0;
       let previousElapsed = model.elapsedTime;
@@ -257,6 +266,21 @@ export function UtopiaLive2DStage({
         if (mouthIndex !== undefined) {
           const current = coreModel.getParameterValueByIndex(mouthIndex);
           coreModel.setParameterValueByIndex(mouthIndex, Math.max(current, mouthOpen));
+        }
+        if (eyeBallYIndex === undefined || reducedMotion.matches) {
+          return;
+        }
+        const gazeY = coreModel.getParameterValueByIndex(eyeBallYIndex);
+        if (gazeY < 0) {
+          // 掛け算にして、表情やまばたきが閉じた目は閉じたままにする。
+          // ここで書いた値はモデル更新後にエンジンが破棄するので、次のフレームへ積み重ならない
+          const lidScale = 1 - DOWNWARD_GAZE_LID_RATIO * Math.min(-gazeY, 1);
+          for (const index of eyeOpenIndices) {
+            coreModel.setParameterValueByIndex(
+              index,
+              coreModel.getParameterValueByIndex(index) * lidScale,
+            );
+          }
         }
       });
       model.automator.autoUpdate = true;

@@ -6,11 +6,14 @@ export const blogSlugSchema = z
   .max(120)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
+export const MAX_TAGS = 10;
+export const MAX_TAG_LENGTH = 40;
+
 export const blogTagSchema = z
   .string()
   .trim()
   .min(1)
-  .max(40)
+  .max(MAX_TAG_LENGTH)
   .regex(/^[^,\n]+$/);
 
 /** 下書きは書きかけでも保存できるので、空の題名と本文を許す。公開できるかは checkPost で決める。 */
@@ -20,7 +23,7 @@ export const blogContentSchema = z.object({
   body: z.string().max(200_000),
   tags: z
     .array(blogTagSchema)
-    .max(10)
+    .max(MAX_TAGS)
     .transform((tags) => [...new Set(tags)]),
 });
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { resolveBlogOwner } from "@/features/blog/owner/resolve-blog-owner";
+import { listOwnerTags } from "@/features/blog/posts/list-owner-tags";
 import { getPost } from "@/features/blog/posts/posts";
 import { listProducts } from "@/features/blog/products/products";
 import { blogIdSchema } from "@/features/blog/schema";
@@ -29,9 +30,10 @@ export default async function LabBlogPostPage({
   }
   if (!blogIdSchema.safeParse(postId).success) notFound();
 
-  const [post, products, { view, request }] = await Promise.all([
+  const [post, products, tagSuggestions, { view, request }] = await Promise.all([
     getPost({ actor: owner.value, postId }),
     listProducts({ userId: owner.value.userId }),
+    listOwnerTags({ actor: owner.value }),
     searchParams,
   ]);
   if (!post.ok) {
@@ -50,6 +52,7 @@ export default async function LabBlogPostPage({
       initialPost={post.value}
       initialPreview={preview}
       products={products}
+      tagSuggestions={tagSuggestions}
       initialView={view === "edit" ? "edit" : "preview"}
       opensRequest={request === "1"}
     />

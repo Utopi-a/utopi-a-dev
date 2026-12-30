@@ -573,6 +573,12 @@ describe("極端な入力", () => {
     20_000,
   );
 
+  test("未完の脚注にバックスラッシュと英字が続いても文字を保つ", () => {
+    const source = `[^${"\\a".repeat(99_999)}`;
+    const { root } = renderBody(source);
+    expect(root.textContent).toBe(source);
+  });
+
   test("記号の多い本文でも、コードの中の文字を変えない", () => {
     const code = "[*_~]".repeat(2_000);
     const { root } = renderBody(`\`\`\`json\n${code}\n\`\`\``);

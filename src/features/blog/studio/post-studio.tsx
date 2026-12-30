@@ -104,12 +104,14 @@ const railLinkClass = cn(buttonVariants({ variant: "ghost", size: "lg" }), railI
 export function PostStudio({
   initialPost,
   initialPreview,
+  tagSuggestions,
   products,
   initialView = "preview",
   opensRequest = false,
 }: {
   initialPost: BlogPostDetail;
   initialPreview: RenderedPreview;
+  tagSuggestions?: string[];
   products: BlogProduct[];
   initialView?: StudioView;
   opensRequest?: boolean;
@@ -610,6 +612,7 @@ export function PostStudio({
         className={cn("mt-6 gap-10", view === "edit" && "lg:grid lg:grid-cols-2")}
       >
         <Editor
+          tagSuggestions={tagSuggestions}
           post={post}
           draft={draft}
           products={products}

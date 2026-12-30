@@ -90,3 +90,68 @@ test("カードとして表示されない書き方だけを error にする", (
     ["error", "invalid-card", 10],
   ]);
 });
+
+test("定義の無い脚注は、名前ごとに最初の行で warning にする", () => {
+  const body = [
+    "一行目\n二行目[^1] と `code` の後[^注]",
+    "もう一度[^1]",
+    "## 見出し[^見出し]",
+    "> 引用\n> **強調[^Bold]**",
+    "| 表 |\n| --- |\n| 値[^cell] |",
+    "![^bang]",
+  ].join("\n\n");
+  const expected = [
+    ["warning", "missing-footnote", 2],
+    ["warning", "missing-footnote", 2],
+    ["warning", "missing-footnote", 6],
+    ["warning", "missing-footnote", 9],
+    ["warning", "missing-footnote", 13],
+    ["warning", "missing-footnote", 15],
+  ];
+  expect(check({ body })).toEqual(expected);
+  expect(check({ body, kind: "short" })).toEqual(expected);
+  expect(check({ body: body.replaceAll("\n", "\r\n") })).toEqual(expected);
+});
+
+test("重複した脚注の定義は 2 つ目以降を、使っていない定義はその行を warning にする", () => {
+  const body = [
+    "文[^1] と[^Note]",
+    "[^1]: 最初",
+    "[^1]: 二つ目",
+    "[^note]: 大文字と小文字は区別しない",
+    "[^余り]: 使っていない",
+    "[^2]: 自分だけが参照[^2]",
+  ].join("\n\n");
+  expect(check({ body })).toEqual([
+    ["warning", "duplicate-footnote", 5],
+    ["warning", "unused-footnote", 9],
+    ["warning", "unused-footnote", 11],
+  ]);
+});
+
+test("脚注の中から参照した脚注は、使っている定義とみなす", () => {
+  const body = "文[^1]\n\n[^1]: 注[^2]\n\n[^2]: 注の注";
+  expect(check({ body })).toEqual([]);
+});
+
+test("脚注の書き方に似た、脚注ではないものには warning を出さない", () => {
+  const body = [
+    "`[^1]` と ``a [^2]``",
+    "```ts\n[^3]\n```",
+    "    [^4]",
+    "\\[^5] と [\\^6] と [^7\\] と &#91;^8]",
+    "[^9](https://example.com/a) と [名前](https://example.com/[^10])",
+    "https://example.com/[^11] と <https://example.com/?q=[^12]>",
+    "[^13][参照] と ![^14](https://example.com/a.png)",
+    "$[^15]$",
+    "$$\n[^16]\n$$",
+    "[^] と [^ 17] と [^18",
+    '[参照]: https://example.com/a "[^19]"',
+  ].join("\n\n");
+  expect(check({ body }).filter(([, code]) => String(code).endsWith("footnote"))).toEqual([]);
+});
+
+test("記号が多すぎて文字のまま表示される参照があっても、定義を未使用とみなさない", () => {
+  const body = `${"[^1]".repeat(2_001)}\n\n[^1]: 注`;
+  expect(check({ body })).toEqual([]);
+});

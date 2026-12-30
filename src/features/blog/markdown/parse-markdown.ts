@@ -26,7 +26,7 @@ declare module "mdast" {
 }
 
 /** 入れ子を再帰でたどる後段の処理が、stack を使い切らない深さ。 */
-const MAX_DEPTH = 100;
+export const MAX_DEPTH = 100;
 
 const processor = unified()
   .use(remarkParse)

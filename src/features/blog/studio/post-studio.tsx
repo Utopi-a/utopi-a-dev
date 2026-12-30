@@ -73,8 +73,8 @@ type OpenDialog =
   | { type: "request" }
   | { type: "proposals" }
   | { type: "publish"; revision: number }
-  | { type: "withdraw" }
-  | { type: "delete" }
+  | { type: "withdraw"; revision: number }
+  | { type: "delete"; revision: number }
   | { type: "expand" };
 
 const VIEWS = [
@@ -183,7 +183,7 @@ export function PostStudio({
     await reload();
     return {
       ...failure,
-      error: "下書きが更新されたため、内容を読み直しました。確かめてからもう一度押してください。",
+      error: "原稿が更新されたため、内容を読み直しました。確かめてからもう一度押してください。",
     };
   };
 
@@ -204,18 +204,28 @@ export function PostStudio({
     else setDialog({ type: "proposals" });
   };
 
+  /** 確認を出している間に別の画面で直された内容を巻き込まないよう、確認を出した時点の版を持たせる。 */
+  const openRemoval = async ({ type }: { type: "withdraw" | "delete" }) => {
+    setIsSheetOpen(false);
+    const saved = await flush();
+    if (saved === null) toast.error(UNSAVED.error);
+    else setDialog({ type, revision: saved });
+  };
+
+  const closeOnConflict = async ({ failure }: { failure: BlogFailure }) => {
+    const refreshed = await refreshOnConflict({ failure });
+    if (refreshed.code === "conflict") {
+      setDialog(null);
+      toast.error(refreshed.error);
+    }
+    return refreshed;
+  };
+
   const publish = async ({ expectedRevision }: { expectedRevision: number }) => {
     const result = await callAction({
       run: () => publishPostAction({ postId, expectedRevision }),
     });
-    if (!result.ok) {
-      const failure = await refreshOnConflict({ failure: result });
-      if (failure.code === "conflict") {
-        setDialog(null);
-        toast.error(failure.error);
-      }
-      return failure;
-    }
+    if (!result.ok) return closeOnConflict({ failure: result });
     setDialog(null);
     toast.success("公開しました", {
       action: {
@@ -227,19 +237,38 @@ export function PostStudio({
     return result;
   };
 
-  const withdraw = async () => {
-    const result = await callAction({ run: () => withdrawPostAction({ postId }) });
-    if (!result.ok) return result;
-    setDialog(null);
+  const withdraw = async ({ expectedRevision }: { expectedRevision: number }) => {
+    const result = await callAction({
+      run: () => withdrawPostAction({ postId, expectedRevision }),
+    });
+    if (!result.ok) return closeOnConflict({ failure: result });
+    setPost((current) => ({ ...current, isPublished: false, hasUnpublishedChanges: false }));
+    // 削除から来たときは開いたままにし、続けて削除の確認を見せる
+    setDialog((current) =>
+      current?.type === "delete" ? { type: "delete", revision: result.value.revision } : null,
+    );
     toast("取り下げました");
     await reload();
     return result;
   };
 
-  const remove = async () => {
-    const result = await callAction({ run: () => deletePostAction({ postId }) });
-    if (result.ok) router.replace("/lab/blog/manage");
-    return result;
+  const remove = async ({
+    expectedRevision,
+  }: {
+    expectedRevision: number;
+  }): Promise<BlogResult<null>> => {
+    const result = await callAction({
+      run: () => deletePostAction({ postId, expectedRevision, expectedPublished: false }),
+    });
+    // 削除の応答だけが届かずにやり直すと、原稿はもう無い
+    if (!result.ok && result.code !== "not-found") {
+      return closeOnConflict({
+        failure: result.code === "invalid" ? { ...result, code: "conflict" } : result,
+      });
+    }
+    toast("原稿を削除しました");
+    router.replace("/lab/blog/manage");
+    return { ok: true, value: null };
   };
 
   const addComment = async ({ blockIndex, body }: { blockIndex: number; body: string }) => {
@@ -352,6 +381,18 @@ export function PostStudio({
     setDialog(next);
   };
 
+  const deleteButton = (
+    <Button
+      variant="ghost"
+      size="lg"
+      className="w-full justify-start px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+      onClick={() => void openRemoval({ type: "delete" })}
+    >
+      <Trash2Icon aria-hidden />
+      原稿を削除
+    </Button>
+  );
+
   const rail = (
     <div className="space-y-6">
       <Outline toc={preview.toc} onSelect={() => setIsSheetOpen(false)} />
@@ -392,17 +433,11 @@ export function PostStudio({
                 記事に広げる
               </RailButton>
             ) : null}
-            <RailButton onClick={() => openFromRail({ type: "withdraw" })}>
+            <RailButton onClick={() => void openRemoval({ type: "withdraw" })}>
               <Undo2Icon aria-hidden />
               取り下げる
             </RailButton>
           </>
-        ) : null}
-        {post.publishedAt === null ? (
-          <RailButton onClick={() => openFromRail({ type: "delete" })}>
-            <Trash2Icon aria-hidden />
-            下書きを削除
-          </RailButton>
         ) : null}
         {post.sourcePostId ? (
           <Link href={`/lab/blog/manage/${post.sourcePostId}`} className={railLinkClass}>
@@ -410,6 +445,7 @@ export function PostStudio({
             元の短文を見る
           </Link>
         ) : null}
+        {deleteButton}
       </section>
     </div>
   );
@@ -571,6 +607,9 @@ export function PostStudio({
         />
         {view === "edit" ? <div className="hidden min-w-0 lg:block">{paper}</div> : null}
       </div>
+      {view === "edit" ? (
+        <div className="mt-6 border-t pt-4 sm:max-w-60">{deleteButton}</div>
+      ) : null}
 
       {view === "preview" ? (
         <div className="fixed inset-x-0 bottom-0 z-30 flex justify-around gap-1 border-t bg-background px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] lg:hidden">
@@ -655,16 +694,25 @@ export function PostStudio({
           message="公開ページと一覧から消えます。原稿は残り、あとで公開し直せます。"
           confirmLabel="取り下げる"
           onClose={() => setDialog(null)}
-          onConfirm={withdraw}
+          onConfirm={() => withdraw({ expectedRevision: dialog.revision })}
         />
       ) : null}
-      {dialog?.type === "delete" ? (
+      {dialog?.type === "delete" && post.isPublished ? (
         <ConfirmDialog
-          title="下書きを削除しますか"
-          message="原稿、履歴、メモ、改稿案が消えます。元には戻せません。"
-          confirmLabel="削除する"
+          title="先に取り下げてください"
+          message="公開中の原稿は削除できません。取り下げると公開ページと一覧から消え、続けて削除の確認に進みます。"
+          confirmLabel="取り下げて次へ"
           onClose={() => setDialog(null)}
-          onConfirm={remove}
+          onConfirm={() => withdraw({ expectedRevision: dialog.revision })}
+        />
+      ) : null}
+      {dialog?.type === "delete" && !post.isPublished ? (
+        <ConfirmDialog
+          title="原稿を完全に削除しますか"
+          message="原稿、履歴、メモ、改稿案がすべて消えます。元には戻せません。"
+          confirmLabel="完全に削除"
+          onClose={() => setDialog(null)}
+          onConfirm={() => remove({ expectedRevision: dialog.revision })}
         />
       ) : null}
       {dialog?.type === "expand" ? (

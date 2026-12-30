@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { blogPost, blogRevision } from "@/db/schema/blog";
+import { blogDeletedPost, blogPost, blogRevision } from "@/db/schema/blog";
 import type { BlogActor, BlogContent, BlogPostKind, BlogResult } from "@/features/blog/model";
 import { type BlogTransaction, insertRevision, lockPost } from "./write-revision";
 
@@ -42,6 +42,16 @@ export async function insertPost({
       .onConflictDoNothing()
       .returning();
     if (inserted) {
+      // 同じ ID の削除が進行中なら INSERT がその確定を待つので、削除記録はその後で調べる。
+      const [deleted] = await tx.select().from(blogDeletedPost).where(eq(blogDeletedPost.id, id));
+      if (deleted) {
+        await tx.delete(blogPost).where(eq(blogPost.id, id));
+        return {
+          ok: false,
+          code: "conflict",
+          error: "削除された原稿です。新しい原稿として作成してください。",
+        };
+      }
       await insertRevision({ tx, postId: id, number: 1, content, origin: actor.type });
       return { ok: true, value: { post: inserted, isNew: true } };
     }

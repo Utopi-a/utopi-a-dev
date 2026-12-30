@@ -1,6 +1,6 @@
 # ブログ
 
-下書きは AI エージェントが CLI で書き、持ち主が画面で確認して公開します。エージェントは公開できません。
+ChatGPT、Claude、CLI から下書きと改稿案を作成できます。公開・取り下げ・削除は、持ち主と、持ち主が接続時にその権限を付けたエージェントに限ります。
 
 | 場所 | 用途 |
 | --- | --- |
@@ -13,7 +13,13 @@
 
 `/lab/blog` を使えるのは、メール確認済みで `OWNER_EMAILS` に一致するアカウントだけです。`OWNER_EMAILS` が空なら誰も使えません。
 
-## エージェントを接続する
+## ChatGPT と Claude の接続
+
+ChatGPT の「Add custom MCP server」または Claude の「カスタムコネクタを追加」で、サーバー URL に `https://www.utopi-a.dev/api/blog/mcp` を指定し、OAuth を選びます。ブログにログインし、接続先と権限を確認して「接続を許可」を押します。Amazon の認証情報は入力しません。
+
+通常の接続で原稿や修正メモ、商品を読み取れます。下書きの保存、点検、改稿案の提出もできます。「公開・取り下げ・削除も許可する」を選んだ接続には `publish_post`、`withdraw_post`、`delete_post` が加わります。接続の有効期間は90日です。権限を変えるには `/lab/blog/connections` で接続を取り消し、接続し直します。
+
+## CLI の接続
 
 ```bash
 pnpm blog login --name "Claude"
@@ -22,6 +28,18 @@ pnpm blog login --name "Claude"
 端末に出た URL を、ログイン中のブラウザで開きます。確認コードが端末と同じなら「許可する」を押します。秘密の値は端末の `~/.config/utopi-blog/credentials.json` にだけ保存され、画面や端末の出力には出ません。サーバーに残るのは SHA-256 だけです。接続は 90 日で切れ、`/lab/blog/connections` でいつでも取り消せます。
 
 手元のサーバーにつなぐときは `--origin http://localhost:3000` を付けます。
+
+## 公開・取り下げ・削除
+
+編集画面の「原稿を削除」から削除できます。公開中の原稿は、最初に取り下げます。次の確認で「完全に削除」を押すと本文、履歴、修正メモ、改稿案は戻せません。再送による復活を防ぐため、削除した原稿の ID を残します。画像と登録商品は別に管理しています。
+
+CLI の接続時にも「公開・取り下げ・削除も許可する」を選べます。次の API はその接続の Bearer トークンを使います。本文は JSON で、`expectedRevision` に読み取った版番号を指定します。別の画面で編集が進んでいたら、原稿を読み直してください。
+
+| 操作 | API | 追加の指定 |
+| --- | --- | --- |
+| 公開 | `POST /api/blog/agent/posts/:id/publish` | 公開前の点検に通ること |
+| 取り下げ | `POST /api/blog/agent/posts/:id/withdraw` | なし |
+| 削除 | `DELETE /api/blog/agent/posts/:id` | 非公開の原稿に `"confirmDelete": true` |
 
 ## 記事を書いて公開する
 
@@ -153,7 +171,7 @@ URL だけなら、対応する動画や音楽はプレーヤー、SNS の投稿
 
 Amazon、楽天市場、Yahoo!ショッピング、メルカリ、ユニクロ、無印良品、サウンドハウス、紀伊國屋書店、Steam、App Store、Google Play などの商品ページは、URL を貼るだけで販売先を表示します。短縮 URL の転送先は確認しません。`amzn.to`、`amzn.asia`、`a.co` は広告として扱います。商品名が分からない場合は `::card[折りたたみ傘](https://…)` で名前を付けられます。
 
-Amazon.co.jp の商品名と画像を自動取得する場合は、[Creators API](https://affiliate.amazon.co.jp/creatorsapi/docs/en-us/get-started/using-curl) の日本向け認証情報を `AMAZON_CREATORS_CLIENT_ID`、`AMAZON_CREATORS_CLIENT_SECRET`、`AMAZON_CREATORS_PARTNER_TAG` に設定します。対象は ASIN を含み、`tag` が設定値と一致する直接の商品 URL です。Amazon の商品ページを直接読み取って画像を集めることはしません。未設定でもカードは使えます。Amazon アソシエイトに参加したら、API を使う前でも `AMAZON_CREATORS_PARTNER_TAG` を設定してください。Amazon の広告がある記事に参加表記を追加します。
+[Amazon の利用条件](https://affiliate.amazon.co.jp/creatorsapi/docs/en-us/introduction)を満たしたら、[管理画面](https://affiliate.amazon.co.jp/creatorsapi/)でアプリを作成し、日本向けの認証情報を発行します。Amazon.co.jp の商品名と画像を自動取得する場合は、[Creators API](https://affiliate.amazon.co.jp/creatorsapi/docs/en-us/get-started/using-curl) の日本向け認証情報を `AMAZON_CREATORS_CLIENT_ID`、`AMAZON_CREATORS_CLIENT_SECRET`、`AMAZON_CREATORS_PARTNER_TAG` に設定します。対象は ASIN を含み、`tag` が設定値と一致する直接の商品 URL です。Amazon の商品ページを直接読み取って画像を集めることはしません。未設定でもカードは使えます。Amazon アソシエイトに参加したら、API を使う前でも `AMAZON_CREATORS_PARTNER_TAG` を設定してください。Amazon の広告がある記事に参加表記を追加します。
 
 本文に直接貼った広告にも下記の表示設定と記事冒頭の広告表記が適用されます。商品ごとのクリック集計や複数の記事での一括修正には商品登録を使います。
 

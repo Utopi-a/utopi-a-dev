@@ -44,6 +44,7 @@ export function ConnectionsView({
   now: string;
 }) {
   const router = useRouter();
+  const [canPublish, setCanPublish] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [revoking, setRevoking] = useState<AgentConnection | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -53,7 +54,7 @@ export function ConnectionsView({
     setMessage(null);
     startTransition(async () => {
       try {
-        const result = await approveAgentAction({ tokenHash, name });
+        const result = await approveAgentAction({ tokenHash, name, canPublish });
         if (!result.ok) {
           setMessage({ kind: "error", text: result.error });
           return;
@@ -95,6 +96,14 @@ export function ConnectionsView({
               {buildConfirmationCode({ tokenHash: request.tokenHash })}
             </dd>
           </dl>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={canPublish}
+              onChange={(event) => setCanPublish(event.target.checked)}
+            />
+            公開・取り下げ・削除も許可する
+          </label>
           <div className="flex gap-2">
             <Button
               type="button"
@@ -135,6 +144,9 @@ export function ConnectionsView({
             >
               <div className="min-w-0 space-y-1">
                 <p className="font-medium break-words">{connection.name}</p>
+                <p className="text-sm">
+                  {connection.canPublish ? "公開・取り下げ・削除も可能" : "下書き・改稿案まで"}
+                </p>
                 <p className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
                   <span>
                     {connection.lastUsedAt

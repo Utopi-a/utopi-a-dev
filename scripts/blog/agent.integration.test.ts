@@ -19,7 +19,10 @@ vi.mock("@/features/auth/get-session/get-session", () => ({
   getSession: async () => (sessionState.current ? { user: sessionState.current } : null),
 }));
 
+const revalidateTag = vi.hoisted(() => vi.fn());
+
 vi.mock("next/cache", () => ({
+  revalidateTag,
   unstable_cache: <T>(fn: T) => fn,
   updateTag: () => {},
 }));
@@ -38,6 +41,7 @@ let sql: ReturnType<typeof postgres>;
 let databaseCreated = false;
 let getDb: typeof import("@/db").getDb | undefined;
 let agentApi: typeof import("@/features/blog/agent/agent-api").agentApi;
+let approveAgent: typeof import("@/features/blog/agent/agent-tokens").approveAgent;
 let actions: typeof import("@/features/blog/agent/connection-actions");
 let resolveBlogOwner: typeof import("@/features/blog/owner/resolve-blog-owner").resolveBlogOwner;
 let posts: typeof import("@/features/blog/posts/posts");
@@ -121,6 +125,7 @@ beforeAll(async () => {
   }
   ({ getDb } = await import("@/db"));
   ({ agentApi } = await import("@/features/blog/agent/agent-api"));
+  ({ approveAgent } = await import("@/features/blog/agent/agent-tokens"));
   actions = await import("@/features/blog/agent/connection-actions");
   ({ resolveBlogOwner } = await import("@/features/blog/owner/resolve-blog-owner"));
   posts = await import("@/features/blog/posts/posts");
@@ -150,10 +155,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  revalidateTag.mockClear();
   sessionState.current = owner;
   vi.stubEnv("OWNER_EMAILS", owner.email.toUpperCase());
   await sql`update blog_post set published_revision_id = null`;
   await sql`delete from blog_post`;
+  await sql`delete from blog_deleted_post`;
   await sql`delete from blog_product`;
   await sql`delete from blog_agent_token`;
   await sql`update "user" set email_verified = true, email = ${owner.email} where id = ${owner.id}`;
@@ -193,6 +200,19 @@ function unwrap<T>(result: BlogResult<T>): T {
 
 async function signedInOwner() {
   return unwrap(await resolveBlogOwner());
+}
+
+async function connectPublisher() {
+  const token = randomBytes(32).toString("base64url");
+  const { id } = unwrap(
+    await approveAgent({
+      owner: await signedInOwner(),
+      tokenHash: hashOf(token),
+      name: "Claude",
+      canPublish: true,
+    }),
+  );
+  return { token, id };
 }
 
 async function readPost(postId: string) {
@@ -354,7 +374,7 @@ describe("API", () => {
     ["GET", `/posts/${id}/revisions`],
     ["GET", "/connections"],
     ["DELETE", "/connections"],
-  ])("公開・削除・接続の管理は無い: %s %s", async (method, pathname) => {
+  ])("公開を許可していない接続には、公開・削除・接続の管理が無い: %s %s", async (method, pathname) => {
     const { token } = await connect();
     const actor = await signedInOwner();
     unwrap(await posts.createPost({ actor, id, kind: "article", content }));
@@ -469,6 +489,214 @@ describe("API", () => {
     }
     expect(await sql`select 1 from blog_post`).toHaveLength(0);
     log.mockRestore();
+  });
+});
+
+describe("公開を許可した接続", () => {
+  const id = "3f0f2f5c-55b1-4a0c-9d58-6a9f7a1f0c11";
+  const content = { title: "題名", excerpt: "", body: "本文", tags: [] };
+  const operations = [
+    { name: "公開", method: "POST", suffix: "/publish", input: {} },
+    { name: "取り下げ", method: "POST", suffix: "/withdraw", input: {} },
+    { name: "削除", method: "DELETE", suffix: "", input: { confirmDelete: true } },
+  ];
+
+  async function createOwnPost(overrides: Partial<BlogContent> = {}) {
+    const actor = await signedInOwner();
+    unwrap(
+      await posts.createPost({
+        actor,
+        id,
+        kind: "article",
+        content: { ...content, ...overrides },
+      }),
+    );
+    return readPost(id);
+  }
+
+  function send({
+    token,
+    method,
+    suffix,
+    body,
+    postId = id,
+  }: {
+    token: string;
+    method: string;
+    suffix: string;
+    body: unknown;
+    postId?: string;
+  }) {
+    return call({
+      token,
+      method,
+      pathname: `/posts/${postId}${suffix}`,
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("公開、取り下げ、削除の順に進み、そのたびに公開ページの cache を消す", async () => {
+    const { token } = await connectPublisher();
+    const { slug, revision } = await createOwnPost();
+    const body = { expectedRevision: revision };
+
+    const published = await send({ token, method: "POST", suffix: "/publish", body });
+    expect(published.status).toBe(200);
+    expect(published.headers.get("cache-control")).toBe("private, no-store");
+    expect(await published.json()).toEqual({ saved: { postId: id, slug, revision } });
+    expect(await publicPosts.getPublicPost({ slug })).toMatchObject({ title: "題名" });
+    expect(revalidateTag.mock.calls).toEqual([["blog-public", { expire: 0 }]]);
+
+    const withdrawn = await send({ token, method: "POST", suffix: "/withdraw", body });
+    expect(withdrawn.status).toBe(200);
+    expect(await withdrawn.json()).toEqual({ saved: { postId: id, slug, revision } });
+    expect(await publicPosts.getPublicPost({ slug })).toBeNull();
+    expect(revalidateTag).toHaveBeenCalledTimes(2);
+
+    const deleted = await send({
+      token,
+      method: "DELETE",
+      suffix: "",
+      body: { ...body, confirmDelete: true },
+    });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({ deleted: { postId: id } });
+    expect(await sql`select 1 from blog_post where id = ${id}`).toHaveLength(0);
+    expect(revalidateTag).toHaveBeenCalledTimes(3);
+  });
+
+  it("公開中の原稿は、取り下げるまで削除できない", async () => {
+    const { token } = await connectPublisher();
+    const { slug, revision } = await createOwnPost();
+    await publish(id);
+    const response = await send({
+      token,
+      method: "DELETE",
+      suffix: "",
+      body: { expectedRevision: revision, confirmDelete: true },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "invalid" });
+    expect(await publicPosts.getPublicPost({ slug })).toMatchObject({ title: "題名" });
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("公開前の点検に通らない原稿は公開しない", async () => {
+    const { token } = await connectPublisher();
+    const { revision } = await createOwnPost({ title: "" });
+    const response = await send({
+      token,
+      method: "POST",
+      suffix: "/publish",
+      body: { expectedRevision: revision },
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "invalid" });
+    expect(await readPost(id)).toMatchObject({ isPublished: false, publishedAt: null });
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it.each(operations)("$name は、読んだ後に編集された原稿を変えない", async (operation) => {
+    const { token } = await connectPublisher();
+    const { revision } = await createOwnPost();
+    if (operation.name === "取り下げ") await publish(id);
+    const edited = unwrap(
+      await posts.saveDraft({
+        actor: await signedInOwner(),
+        postId: id,
+        expectedRevision: revision,
+        content: { ...content, body: "持ち主が直した本文" },
+      }),
+    );
+    const before = await readPost(id);
+    const response = await send({
+      token,
+      ...operation,
+      body: { ...operation.input, expectedRevision: revision },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "conflict",
+      currentRevision: edited.revision,
+    });
+    expect(await readPost(id)).toEqual(before);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it.each(operations)("$name は、版の番号が無い要求を断る", async (operation) => {
+    const { token } = await connectPublisher();
+    await createOwnPost();
+    const before = await readPost(id);
+    const response = await send({ token, ...operation, body: operation.input });
+    expect(response.status).toBe(400);
+    expect(await readPost(id)).toEqual(before);
+  });
+
+  it.each([{}, { confirmDelete: false }, { confirmDelete: "true" }])(
+    "削除は、確認の無い要求を断る: %j",
+    async (input) => {
+      const { token } = await connectPublisher();
+      const { revision } = await createOwnPost();
+      const response = await send({
+        token,
+        method: "DELETE",
+        suffix: "",
+        body: { ...input, expectedRevision: revision },
+      });
+      expect(response.status).toBe(400);
+      expect(await readPost(id)).toMatchObject({ id, revision });
+    },
+  );
+
+  it.each(operations)("$name は、別の利用者の原稿と無い原稿に届かない", async (operation) => {
+    const { token } = await connectPublisher();
+    const other = await createVisitorPost({ content });
+    const before = await other.read();
+    for (const postId of [other.id, crypto.randomUUID(), "x"]) {
+      const response = await send({
+        token,
+        ...operation,
+        postId,
+        body: { ...operation.input, expectedRevision: 1 },
+      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({
+        code: "not-found",
+        error: expect.stringContaining("見つかりません"),
+      });
+    }
+    expect(await other.read()).toEqual(before);
+    expect(revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it.each(operations)("$name は、許可の無い接続が許可を名乗っても使えない", async (operation) => {
+    const { token } = await connect();
+    const { revision } = await createOwnPost();
+    const before = await readPost(id);
+    const response = await call({
+      token,
+      method: operation.method,
+      pathname: `/posts/${id}${operation.suffix}?canPublish=true`,
+      headers: { "x-can-publish": "true" },
+      body: JSON.stringify({ ...operation.input, expectedRevision: revision, canPublish: true }),
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: "この操作はありません。" });
+    expect(await readPost(id)).toEqual(before);
+  });
+
+  it.each(operations)("$name は、取り消した接続では使えない", async (operation) => {
+    const { token, id: tokenId } = await connectPublisher();
+    const { revision } = await createOwnPost();
+    const before = await readPost(id);
+    unwrap(await actions.revokeAgentAction({ tokenId }));
+    const response = await send({
+      token,
+      ...operation,
+      body: { ...operation.input, expectedRevision: revision },
+    });
+    expect(response.status).toBe(401);
+    expect(await readPost(id)).toEqual(before);
   });
 });
 

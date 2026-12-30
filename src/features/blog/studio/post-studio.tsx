@@ -1,0 +1,670 @@
+"use client";
+
+import {
+  ColumnsIcon,
+  DownloadIcon,
+  EyeIcon,
+  FileOutputIcon,
+  GitCompareArrowsIcon,
+  ListIcon,
+  MessageSquarePlusIcon,
+  MonitorIcon,
+  NotebookPenIcon,
+  SendIcon,
+  SmartphoneIcon,
+  SquareArrowOutUpRightIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  acceptProposalAction,
+  addCommentAction,
+  deletePostAction,
+  getPostAction,
+  publishPostAction,
+  rejectProposalAction,
+  restoreRevisionAction,
+  setCommentResolvedAction,
+  withdrawPostAction,
+} from "@/features/blog/actions";
+import { splitBlocks } from "@/features/blog/markdown/split-blocks";
+import type {
+  BlogComment,
+  BlogFailure,
+  BlogPostDetail,
+  BlogProduct,
+  BlogProposal,
+  BlogResult,
+} from "@/features/blog/model";
+import { cn } from "@/lib/cn";
+import { siteFontVariables } from "@/lib/theme/site-fonts";
+import { AgentRequestDialog } from "./agent-request/agent-request-dialog";
+import { buildAgentRequest } from "./agent-request/build-agent-request";
+import { callAction } from "./call-action";
+import { ChangesView } from "./changes/changes-view";
+import { CommentDialog } from "./comments/comment-dialog";
+import { CommentList } from "./comments/comment-list";
+import { locateComments } from "./comments/locate-comments";
+import { ConfirmDialog } from "./confirm-dialog";
+import { ConflictNotice } from "./draft/conflict-notice";
+import { DraftStatus } from "./draft/draft-status";
+import { LeaveGuard } from "./draft/leave-guard";
+import { toContent, useDraft } from "./draft/use-draft";
+import { Editor } from "./edit/editor";
+import { ExpandShortDialog } from "./expand-short/expand-short-dialog";
+import { Outline } from "./outline";
+import { PreviewPaper, type PublicationStatus } from "./preview/preview-paper";
+import type { RenderedPreview } from "./preview/render-preview";
+import { useLivePreview } from "./preview/use-live-preview";
+import { ProposalDialog } from "./proposals/proposal-dialog";
+import { PublishDialog } from "./publish/publish-dialog";
+
+export type StudioView = "preview" | "changes" | "edit";
+
+type OpenDialog =
+  | { type: "comment"; blockIndex: number }
+  | { type: "request" }
+  | { type: "proposals" }
+  | { type: "publish"; revision: number }
+  | { type: "withdraw" }
+  | { type: "delete" }
+  | { type: "expand" };
+
+const VIEWS = [
+  { view: "preview", label: "プレビュー", icon: EyeIcon },
+  { view: "changes", label: "変更点", icon: GitCompareArrowsIcon },
+  { view: "edit", label: "編集", icon: ColumnsIcon },
+] as const;
+
+const UNSAVED: BlogFailure = {
+  ok: false,
+  code: "conflict",
+  error: "編集中の内容を保存できていないため、続けられません。保存の状態を確かめてください。",
+};
+
+function RailButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="lg" className="w-full justify-start px-2" onClick={onClick}>
+      {children}
+    </Button>
+  );
+}
+
+const railLinkClass = cn(
+  buttonVariants({ variant: "ghost", size: "lg" }),
+  "w-full justify-start px-2",
+);
+
+export function PostStudio({
+  initialPost,
+  initialPreview,
+  products,
+  initialView = "preview",
+  opensRequest = false,
+}: {
+  initialPost: BlogPostDetail;
+  initialPreview: RenderedPreview;
+  products: BlogProduct[];
+  initialView?: StudioView;
+  opensRequest?: boolean;
+}) {
+  const router = useRouter();
+  const [post, setPost] = useState(initialPost);
+  const [view, setView] = useState<StudioView>(initialView);
+  const [isPhoneWidth, setIsPhoneWidth] = useState(false);
+  const [isPicking, setIsPicking] = useState(false);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [dialog, setDialog] = useState<OpenDialog | null>(
+    opensRequest ? { type: "request" } : null,
+  );
+  const paperRef = useRef<HTMLDivElement>(null);
+
+  const draft = useDraft({ post: initialPost });
+  const { content, revision, saveState, flush, receive, adopt } = draft;
+  const preview = useLivePreview({ kind: post.kind, content, initial: initialPreview });
+  const postId = post.id;
+
+  const blocks = useMemo(() => splitBlocks({ body: preview.source.body }), [preview.source.body]);
+  const comments = useMemo(
+    () => locateComments({ comments: post.comments, blocks }),
+    [post.comments, blocks],
+  );
+  const notedBlocks = useMemo(
+    () => new Set(comments.flatMap(({ blockIndex }) => (blockIndex === null ? [] : [blockIndex]))),
+    [comments],
+  );
+
+  const hasUnpublishedChanges =
+    post.isPublished && (post.hasUnpublishedChanges || revision !== post.revision);
+  const status: PublicationStatus = !post.isPublished
+    ? "draft"
+    : hasUnpublishedChanges
+      ? "changed"
+      : "published";
+
+  const reload = useCallback(async () => {
+    const result = await callAction({ run: () => getPostAction({ postId }) });
+    if (result.ok) {
+      setPost(result.value);
+      receive(result.value);
+    }
+    return result;
+  }, [postId, receive]);
+
+  // 端末でエージェントが出した改稿案は、この画面へ戻ってきたときに受け取る。
+  // 戻る操作で開くと前に描画した内容が渡されるので、開いた直後にも確かめる
+  useEffect(() => {
+    void reload();
+    const refresh = () => {
+      if (document.visibilityState === "visible") void reload();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [reload]);
+
+  const adoptLatest = async () => {
+    const latest = await reload();
+    if (latest.ok) adopt({ revision: latest.value.revision, content: toContent(latest.value) });
+  };
+
+  const refreshOnConflict = async ({ failure }: { failure: BlogFailure }): Promise<BlogFailure> => {
+    if (failure.code !== "conflict" && failure.code !== "stale") return failure;
+    await reload();
+    return {
+      ...failure,
+      error: "下書きが更新されたため、内容を読み直しました。確かめてからもう一度押してください。",
+    };
+  };
+
+  const changeView = (next: StudioView) => {
+    setView(next);
+    setIsPicking(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const openPublish = async () => {
+    const saved = await flush();
+    if (saved === null) toast.error(UNSAVED.error);
+    else setDialog({ type: "publish", revision: saved });
+  };
+
+  const openProposals = async () => {
+    if ((await flush()) === null) toast.error(UNSAVED.error);
+    else setDialog({ type: "proposals" });
+  };
+
+  const publish = async ({ expectedRevision }: { expectedRevision: number }) => {
+    const result = await callAction({
+      run: () => publishPostAction({ postId, expectedRevision }),
+    });
+    if (!result.ok) {
+      const failure = await refreshOnConflict({ failure: result });
+      if (failure.code === "conflict") {
+        setDialog(null);
+        toast.error(failure.error);
+      }
+      return failure;
+    }
+    setDialog(null);
+    toast.success("公開しました", {
+      action: {
+        label: "公開ページを見る",
+        onClick: () => router.push(`/blog/${result.value.slug}`),
+      },
+    });
+    await reload();
+    return result;
+  };
+
+  const withdraw = async () => {
+    const result = await callAction({ run: () => withdrawPostAction({ postId }) });
+    if (!result.ok) return result;
+    setDialog(null);
+    toast("取り下げました");
+    await reload();
+    return result;
+  };
+
+  const remove = async () => {
+    const result = await callAction({ run: () => deletePostAction({ postId }) });
+    if (result.ok) router.replace("/lab/blog/manage");
+    return result;
+  };
+
+  const addComment = async ({ blockIndex, body }: { blockIndex: number; body: string }) => {
+    const expectedRevision = await flush();
+    if (expectedRevision === null) return UNSAVED;
+    const result = await callAction({
+      run: () => addCommentAction({ postId, expectedRevision, blockIndex, body }),
+    });
+    if (!result.ok) return refreshOnConflict({ failure: result });
+    setPost((current) => ({ ...current, comments: [...current.comments, result.value] }));
+    setIsPicking(false);
+    return result;
+  };
+
+  const setResolved = async ({
+    comment,
+    resolved,
+  }: {
+    comment: BlogComment;
+    resolved: boolean;
+  }) => {
+    const result = await callAction({
+      run: () => setCommentResolvedAction({ commentId: comment.id, resolved }),
+    });
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    const resolvedAt = resolved ? new Date().toISOString() : null;
+    setPost((current) => ({
+      ...current,
+      comments: current.comments.map((candidate) =>
+        candidate.id === comment.id ? { ...candidate, resolvedAt } : candidate,
+      ),
+    }));
+    if (resolved) {
+      toast("メモを解決済みにしました", {
+        action: {
+          label: "取り消す",
+          onClick: () => void setResolved({ comment, resolved: false }),
+        },
+      });
+    }
+  };
+
+  const acceptProposal = async ({
+    proposal,
+    replaceNewerDraft,
+  }: {
+    proposal: BlogProposal;
+    replaceNewerDraft: boolean;
+  }): Promise<BlogResult<unknown>> => {
+    const result = await callAction({
+      run: () =>
+        acceptProposalAction({
+          proposalId: proposal.id,
+          expectedRevision: revision,
+          replaceNewerDraft,
+        }),
+    });
+    if (!result.ok) return refreshOnConflict({ failure: result });
+    await adoptLatest();
+    setDialog(null);
+    changeView("preview");
+    toast.success("改稿案を下書きに反映しました");
+    return result;
+  };
+
+  const rejectProposal = async ({ proposal }: { proposal: BlogProposal }) => {
+    const result = await callAction({
+      run: () => rejectProposalAction({ proposalId: proposal.id }),
+    });
+    if (!result.ok) return result;
+    if (post.proposals.length <= 1) setDialog(null);
+    toast("改稿案を見送りました");
+    await reload();
+    return result;
+  };
+
+  const restore = async ({ revisionId }: { revisionId: string }) => {
+    const expectedRevision = await flush();
+    if (expectedRevision === null) {
+      toast.error(UNSAVED.error);
+      return;
+    }
+    const result = await callAction({
+      run: () => restoreRevisionAction({ postId, revisionId, expectedRevision }),
+    });
+    if (!result.ok) {
+      toast.error((await refreshOnConflict({ failure: result })).error);
+      return;
+    }
+    await adoptLatest();
+    toast.success("選んだ版に戻しました");
+  };
+
+  const selectBlock = (blockIndex: number) => setDialog({ type: "comment", blockIndex });
+
+  const jumpToBlock = ({ blockIndex }: { blockIndex: number }) => {
+    setIsSheetOpen(false);
+    setTimeout(() => {
+      paperRef.current
+        ?.querySelector(`[data-block="${blockIndex}"]`)
+        ?.scrollIntoView({ block: "center" });
+    }, 50);
+  };
+
+  const openFromRail = (next: OpenDialog) => {
+    setIsSheetOpen(false);
+    setDialog(next);
+  };
+
+  const rail = (
+    <div className="space-y-6">
+      <Outline toc={preview.toc} onSelect={() => setIsSheetOpen(false)} />
+      <section className="space-y-3 border-t pt-5 first:border-t-0 first:pt-0">
+        <h2 className="text-sm font-semibold">
+          修正メモ<span className="ml-2 tabular-nums">{comments.length}</span>
+        </h2>
+        <CommentList
+          comments={comments}
+          onSelect={jumpToBlock}
+          onResolve={({ comment }) => void setResolved({ comment, resolved: true })}
+        />
+        <Button
+          variant="secondary"
+          size="lg"
+          className="h-11 w-full bg-accent text-primary"
+          onClick={() => openFromRail({ type: "request" })}
+        >
+          <SendIcon aria-hidden />
+          AI への依頼文を作る
+        </Button>
+      </section>
+      <section className="border-t pt-4">
+        <h2 className="sr-only">出力</h2>
+        <a href={`/api/blog/export?post=${postId}`} download className={railLinkClass}>
+          <DownloadIcon aria-hidden />
+          Markdown を書き出す
+        </a>
+        {post.isPublished ? (
+          <>
+            <a href={`/blog/${post.slug}`} target="_blank" rel="noopener" className={railLinkClass}>
+              <SquareArrowOutUpRightIcon aria-hidden />
+              公開ページを見る
+            </a>
+            {post.kind === "short" ? (
+              <RailButton onClick={() => openFromRail({ type: "expand" })}>
+                <NotebookPenIcon aria-hidden />
+                記事に広げる
+              </RailButton>
+            ) : null}
+            <RailButton onClick={() => openFromRail({ type: "withdraw" })}>
+              <Undo2Icon aria-hidden />
+              取り下げる
+            </RailButton>
+          </>
+        ) : null}
+        {post.publishedAt === null ? (
+          <RailButton onClick={() => openFromRail({ type: "delete" })}>
+            <Trash2Icon aria-hidden />
+            下書きを削除
+          </RailButton>
+        ) : null}
+        {post.sourcePostId ? (
+          <Link href={`/lab/blog/manage/${post.sourcePostId}`} className={railLinkClass}>
+            <FileOutputIcon aria-hidden />
+            元の短文を見る
+          </Link>
+        ) : null}
+      </section>
+    </div>
+  );
+
+  const paper = (
+    <PreviewPaper
+      kind={post.kind}
+      status={status}
+      preview={preview}
+      isPhoneWidth={view === "preview" && isPhoneWidth}
+      notes={view === "preview" ? { notedBlocks, isPicking, onSelect: selectBlock } : undefined}
+    />
+  );
+
+  const commentedBlock =
+    dialog?.type === "comment"
+      ? blocks.find((block) => block.index === dialog.blockIndex)
+      : undefined;
+
+  return (
+    <div className="flex-1 pb-24 lg:pb-8">
+      <div className="sticky top-(--site-header-height) z-30 -mx-4 border-y bg-background px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <nav aria-label="表示の切り替え" className="flex gap-0.5 sm:gap-1">
+            {VIEWS.map(({ view: target, label, icon: Icon }) => (
+              <button
+                key={target}
+                type="button"
+                aria-pressed={view === target}
+                onClick={() => changeView(target)}
+                className={cn(
+                  "flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 sm:px-3",
+                  view === target && "bg-accent text-primary",
+                )}
+              >
+                <Icon aria-hidden className="hidden size-4 sm:block" />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="order-last basis-full lg:order-none lg:ml-auto lg:basis-auto">
+            <DraftStatus
+              postId={postId}
+              saveState={saveState}
+              isKeptOnDevice={draft.isKeptOnDevice}
+              onRetry={() => void flush()}
+            />
+          </div>
+          {view === "preview" ? (
+            <div className="hidden gap-1 border-l pl-3 lg:flex">
+              {[
+                { value: false, label: "PC の幅で見る", icon: MonitorIcon },
+                { value: true, label: "スマホの幅で見る", icon: SmartphoneIcon },
+              ].map(({ value, label, icon: Icon }) => (
+                <Button
+                  key={label}
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={isPhoneWidth === value}
+                  className={cn(isPhoneWidth === value && "bg-accent text-primary")}
+                  onClick={() => setIsPhoneWidth(value)}
+                >
+                  <Icon aria-hidden />
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <Button
+            size="lg"
+            className="ml-auto h-10 px-3.5 lg:ml-0"
+            disabled={status === "published"}
+            onClick={() => void openPublish()}
+          >
+            {status === "draft" ? "公開" : status === "changed" ? "更新を公開" : "公開中"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-5 space-y-3 empty:hidden">
+        {saveState.type === "conflict" ? (
+          <ConflictNotice
+            mine={content}
+            theirs={saveState.theirs}
+            onKeepMine={() => void draft.keepMine()}
+            onLoadTheirs={() => {
+              adopt({
+                revision: saveState.theirs.revision,
+                content: toContent(saveState.theirs),
+              });
+              void reload();
+            }}
+          />
+        ) : null}
+        {post.proposals.length > 0 ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-accent px-4 py-3"
+          >
+            <p className="font-semibold text-primary">
+              改稿案が {post.proposals.length} 件届いています
+            </p>
+            <Button variant="outline" size="lg" onClick={() => void openProposals()}>
+              差分を見る
+            </Button>
+          </div>
+        ) : null}
+        {draft.wasRestored && saveState.type !== "conflict" ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            この端末に残っていた書きかけを戻しました。
+          </p>
+        ) : null}
+      </div>
+
+      {view === "preview" ? (
+        <div className="mt-6 lg:mt-10 lg:grid lg:grid-cols-[15rem_minmax(0,43.5rem)] lg:gap-12 lg:pr-12">
+          <aside
+            aria-label="原稿の情報"
+            className="hidden max-h-[calc(100dvh-9rem)] self-start overflow-y-auto pb-4 lg:sticky lg:top-34 lg:block"
+          >
+            {rail}
+          </aside>
+          <div ref={paperRef} className="min-w-0 [&_:is(h2,h3)]:scroll-mt-36">
+            {paper}
+          </div>
+        </div>
+      ) : null}
+      {view === "changes" ? (
+        <div className="mt-6 lg:mt-10">
+          <ChangesView
+            postId={postId}
+            isPublished={post.isPublished}
+            draft={content}
+            revision={revision}
+            onRestore={restore}
+          />
+        </div>
+      ) : null}
+      {/* カーソル位置と「元に戻す」の履歴を保つため、隠すだけで外さない */}
+      <div
+        hidden={view !== "edit"}
+        className={cn("mt-5 gap-10", view === "edit" && "lg:grid lg:grid-cols-2")}
+      >
+        <Editor
+          post={post}
+          draft={draft}
+          products={products}
+          onSlugChanged={(slug) => setPost((current) => ({ ...current, slug }))}
+        />
+        {view === "edit" ? <div className="hidden min-w-0 lg:block">{paper}</div> : null}
+      </div>
+
+      {view === "preview" ? (
+        <div className="fixed inset-x-0 bottom-0 z-30 flex justify-around gap-1 border-t bg-background px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] lg:hidden">
+          <Button
+            variant="ghost"
+            aria-pressed={isPicking}
+            className={cn("h-11", isPicking && "bg-accent text-primary")}
+            onClick={() => setIsPicking((current) => !current)}
+          >
+            <MessageSquarePlusIcon aria-hidden />
+            {isPicking ? "段落を選ぶ" : "段落にメモ"}
+          </Button>
+          <Button variant="ghost" className="h-11" onClick={() => setIsSheetOpen(true)}>
+            <ListIcon aria-hidden />
+            目次とメモ
+            {comments.length > 0 ? <span className="tabular-nums">{comments.length}</span> : null}
+          </Button>
+          <Button variant="ghost" className="h-11" onClick={() => setDialog({ type: "request" })}>
+            <SendIcon aria-hidden />
+            AI に渡す
+          </Button>
+        </div>
+      ) : null}
+      <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
+        <SheetContent
+          side="bottom"
+          aria-describedby={undefined}
+          className={cn(
+            "site max-h-[80dvh] overflow-y-auto rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
+            siteFontVariables,
+          )}
+        >
+          <SheetTitle className="sr-only">目次とメモ</SheetTitle>
+          {rail}
+        </SheetContent>
+      </Sheet>
+
+      {dialog?.type === "comment" && commentedBlock ? (
+        <CommentDialog
+          quote={commentedBlock.source}
+          existing={comments
+            .filter(({ blockIndex }) => blockIndex === dialog.blockIndex)
+            .map(({ comment }) => comment)}
+          onClose={() => setDialog(null)}
+          onAdd={({ body }) => addComment({ blockIndex: dialog.blockIndex, body })}
+          onResolve={({ comment }) => void setResolved({ comment, resolved: true })}
+        />
+      ) : null}
+      {dialog?.type === "request" ? (
+        <AgentRequestDialog
+          request={buildAgentRequest({
+            postId,
+            kind: post.kind,
+            title: content.title,
+            comments: comments.map(({ comment }) => comment),
+          })}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.type === "proposals" && post.proposals.length > 0 ? (
+        <ProposalDialog
+          proposals={post.proposals}
+          draft={content}
+          revision={revision}
+          onClose={() => setDialog(null)}
+          onAccept={acceptProposal}
+          onReject={rejectProposal}
+        />
+      ) : null}
+      {dialog?.type === "publish" ? (
+        <PublishDialog
+          post={post}
+          content={content}
+          openCommentCount={comments.length}
+          onClose={() => setDialog(null)}
+          onPublish={() => publish({ expectedRevision: dialog.revision })}
+        />
+      ) : null}
+      {dialog?.type === "withdraw" ? (
+        <ConfirmDialog
+          title="取り下げますか"
+          message="公開ページと一覧から消えます。原稿は残り、あとで公開し直せます。"
+          confirmLabel="取り下げる"
+          onClose={() => setDialog(null)}
+          onConfirm={withdraw}
+        />
+      ) : null}
+      {dialog?.type === "delete" ? (
+        <ConfirmDialog
+          title="下書きを削除しますか"
+          message="原稿、履歴、メモ、改稿案が消えます。元には戻せません。"
+          confirmLabel="削除する"
+          onClose={() => setDialog(null)}
+          onConfirm={remove}
+        />
+      ) : null}
+      {dialog?.type === "expand" ? (
+        <ExpandShortDialog postId={postId} onClose={() => setDialog(null)} />
+      ) : null}
+      <LeaveGuard
+        isUnsaved={saveState.type !== "saved"}
+        isKeptOnDevice={draft.isKeptOnDevice}
+        onSave={async () => (await flush()) !== null}
+      />
+    </div>
+  );
+}

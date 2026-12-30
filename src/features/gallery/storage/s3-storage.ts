@@ -24,7 +24,17 @@ export function createS3Storage({
     return `${config.endpoint}/${encodeURIComponent(config.bucket)}/${path}`;
   }
 
-  async function send({ url, init, action }: { url: string; init: RequestInit; action: string }) {
+  async function send({
+    url,
+    init,
+    action,
+    allowMissing = false,
+  }: {
+    url: string;
+    init: RequestInit;
+    action: string;
+    allowMissing?: boolean;
+  }) {
     // 署名済みの Request をそのまま渡すと本文がストリームになり、長さが送られないことがある
     // （本番の Vercel で R2 が 411 を返した）。署名だけを受け取り、本文はバイト列のまま渡す。
     const signed = await client.sign(url, init);
@@ -33,9 +43,10 @@ export function createS3Storage({
       headers: signed.headers,
       body: init.body,
     });
-    if (!response.ok) {
+    if (!response.ok && !(allowMissing && response.status === 404)) {
       throw new Error(`保存先の${action}に失敗しました（${response.status}）`);
     }
+    return response;
   }
 
   return {
@@ -54,6 +65,15 @@ export function createS3Storage({
         },
         action: "書き込み",
       });
+    },
+    async get({ key }) {
+      const response = await send({
+        url: objectUrl({ key }),
+        init: { method: "GET" },
+        action: "読み取り",
+        allowMissing: true,
+      });
+      return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
     },
     async remove({ keys }) {
       await Promise.all(

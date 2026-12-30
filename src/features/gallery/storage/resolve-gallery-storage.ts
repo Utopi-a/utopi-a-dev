@@ -3,15 +3,11 @@ import {
   getGalleryStorageLocalDir,
   readGalleryS3Env,
 } from "@/features/gallery/storage/gallery-storage-env";
-import {
-  createLocalFileStorage,
-  type LocalFileStorage,
-} from "@/features/gallery/storage/local-file-storage";
+import { createLocalFileStorage } from "@/features/gallery/storage/local-file-storage";
 import { createS3Storage } from "@/features/gallery/storage/s3-storage";
 
 export type ResolveGalleryStorageResult =
-  | { ok: true; kind: "s3"; storage: GalleryStorage }
-  | { ok: true; kind: "local"; storage: LocalFileStorage }
+  | { ok: true; kind: "s3" | "local"; storage: GalleryStorage }
   | { ok: false; error: string };
 
 export function resolveGalleryStorage(): ResolveGalleryStorageResult {

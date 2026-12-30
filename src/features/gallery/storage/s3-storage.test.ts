@@ -43,6 +43,22 @@ describe("createS3Storage", () => {
     expect(request.init.body).toEqual(body);
   });
 
+  it("署名付きの GET で読み、無いキーは null、ほかの失敗は例外にする", async () => {
+    const body = new Uint8Array([1, 2, 3, 4]);
+    const found = storageWith({ response: () => new Response(body) });
+    expect(await found.storage.get({ key: "blog/abc/640.bin" })).toEqual(body);
+    const request = sentRequest({ fetch: found.fetch });
+    expect(request.init.method).toBe("GET");
+    expect(request.url).toBe("https://account.r2.cloudflarestorage.com/gallery/blog/abc/640.bin");
+    expect(request.headers.get("Authorization")).toMatch(/^AWS4-HMAC-SHA256 /);
+
+    const missing = storageWith({ response: () => new Response("none", { status: 404 }) });
+    expect(await missing.storage.get({ key: "blog/abc/640.bin" })).toBeNull();
+
+    const denied = storageWith({ response: () => new Response("denied", { status: 403 }) });
+    await expect(denied.storage.get({ key: "blog/abc/640.bin" })).rejects.toThrow("403");
+  });
+
   it("キーごとに署名付きの DELETE を送る", async () => {
     const { storage, fetch } = storageWith({ response: () => new Response(null, { status: 204 }) });
 

@@ -31,6 +31,12 @@ const nextConfig: NextConfig = {
     },
   },
   images: {
+    // 変換した画像は /_next/image の cache に数時間残る。取り下げたブログの画像（/blog/media/）が残らないよう、
+    // 変換してよいサイト内の画像だけを並べる
+    localPatterns: [
+      { pathname: "/utopia-avatar.webp", search: "" },
+      { pathname: "/utopia-live2d/**", search: "" },
+    ],
     // 曲のサムネイルだけを配信元から取得する。転送先で許可範囲の外へ出ないよう、リダイレクトは追わない
     remotePatterns: [
       {

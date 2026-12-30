@@ -1,21 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { blogPostSchema } from "./schema";
+import { blogContentSchema, blogSlugSchema } from "./schema";
 
-describe("blogPostSchema", () => {
-  it("accepts valid input", () => {
-    const result = blogPostSchema.safeParse({
-      slug: "hello-world",
-      title: "Hello",
-      excerpt: "Short intro",
+describe("blogContentSchema", () => {
+  it("題名の無い短文を受け付け、重複したタグをまとめる", () => {
+    const result = blogContentSchema.parse({
+      title: "",
+      excerpt: "",
+      body: "短文",
+      tags: ["充電", " 充電 "],
     });
-    expect(result.success).toBe(true);
+    expect(result).toEqual({ title: "", excerpt: "", body: "短文", tags: ["充電"] });
   });
+});
 
-  it("rejects invalid slug", () => {
-    const result = blogPostSchema.safeParse({
-      slug: "Hello World",
-      title: "Hello",
-    });
-    expect(result.success).toBe(false);
+describe("blogSlugSchema", () => {
+  it.each(["Hello World", "../etc", "a--b", ""])("URL に使えない %s を断る", (slug) => {
+    expect(blogSlugSchema.safeParse(slug).success).toBe(false);
   });
 });

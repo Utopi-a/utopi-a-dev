@@ -3,6 +3,14 @@ import type { PublicPost } from "@/features/blog/model";
 import { getPostDescription, getPostTitle } from "@/features/blog/public-view/post-text";
 import { feedAlternates, siteMetadataConfig } from "@/features/portfolio/site-metadata";
 
+export const blogCover = {
+  url: "/blog-cover.png",
+  width: 1200,
+  height: 630,
+  alt: `ブログ | ${siteMetadataConfig.applicationName}`,
+  type: "image/png",
+};
+
 /** 開いた URL の追跡用パラメーターを含まない、記事の正規の URL。 */
 export function buildPostUrl({ post }: { post: Pick<PublicPost, "slug"> }) {
   return `${siteMetadataConfig.siteUrl}/blog/${post.slug}`;

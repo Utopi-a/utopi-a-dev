@@ -7,8 +7,15 @@ import {
   listBlogEntries,
   parseBlogFilter,
 } from "@/features/blog/public-view/list-blog-entries";
+import { blogCover } from "@/features/blog/public-view/post-metadata";
 import { PortfolioPage } from "@/features/portfolio/portfolio-page/portfolio-page";
-import { feedAlternates } from "@/features/portfolio/site-metadata";
+import { feedAlternates, siteMetadataConfig } from "@/features/portfolio/site-metadata";
+
+const share = {
+  title: `${siteMetadataConfig.creator}のブログ`,
+  description: "記事と短文、Zennとnoteの投稿をまとめています。",
+  images: [blogCover],
+};
 
 type BlogPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -18,7 +25,19 @@ export async function generateMetadata({ searchParams }: BlogPageProps): Promise
   const filter = parseBlogFilter({ searchParams: await searchParams });
   return {
     title: "ブログ",
+    description: share.description,
     alternates: { canonical: buildBlogHref(filter), types: feedAlternates },
+    openGraph: {
+      type: "website",
+      locale: siteMetadataConfig.locale,
+      url: buildBlogHref({}),
+      siteName: siteMetadataConfig.applicationName,
+      ...share,
+    },
+    twitter: {
+      card: "summary_large_image",
+      ...share,
+    },
     ...(filter.query || filter.tag ? { robots: { index: false, follow: true } } : {}),
   };
 }

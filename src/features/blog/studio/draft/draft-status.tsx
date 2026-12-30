@@ -35,7 +35,7 @@ export function DraftStatus({
       {isFailed && saveState.needsLogin ? (
         <Link
           href={`/login?next=${encodeURIComponent(`/lab/blog/manage/${postId}`)}`}
-          className="font-medium text-primary underline underline-offset-4"
+          className="inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline underline-offset-4"
         >
           ログインする
         </Link>
@@ -44,7 +44,7 @@ export function DraftStatus({
         <button
           type="button"
           onClick={onRetry}
-          className="font-medium text-primary underline underline-offset-4"
+          className="inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline underline-offset-4"
         >
           もう一度保存
         </button>

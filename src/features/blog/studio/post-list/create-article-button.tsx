@@ -16,8 +16,8 @@ export function CreateArticleButton() {
 
   return (
     <Button
-      variant="outline"
-      size="lg"
+      variant="ghost"
+      className="h-11 px-3 max-sm:-ml-3"
       disabled={isCreating}
       onClick={async () => {
         idRef.current ??= crypto.randomUUID();

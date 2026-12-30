@@ -27,7 +27,7 @@ export function ConfirmDialog({
       title={title}
       footer={
         <>
-          <Button variant="outline" size="lg" onClick={onClose}>
+          <Button variant="ghost" size="lg" onClick={onClose}>
             戻る
           </Button>
           <Button

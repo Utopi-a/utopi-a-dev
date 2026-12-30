@@ -92,7 +92,7 @@ export function PublishDialog({
               {error}
             </p>
           ) : null}
-          <Button variant="outline" size="lg" onClick={onClose}>
+          <Button variant="ghost" size="lg" onClick={onClose}>
             戻る
           </Button>
           <Button

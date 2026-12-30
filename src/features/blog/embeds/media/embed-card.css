@@ -19,7 +19,7 @@
   display: block;
   inline-size: 100%;
   border: 0;
-  border-radius: 0.75rem;
+  border-radius: 0.375rem;
   background: var(--muted);
   /* ページと配色が違う iframe の背後を、ブラウザが不透明な白で塗らないようにする */
   color-scheme: light;
@@ -60,8 +60,11 @@ button.blog-embed-frame:hover {
   align-items: center;
   gap: 0.375rem;
   min-block-size: 2.75rem;
-  color: var(--primary);
+  color: var(--muted-foreground);
   font-size: 0.875rem;
+}
+.blog-embed-card .blog-embed-link:hover {
+  color: var(--primary);
 }
 
 :is(.blog-embed-frame, .blog-embed-link):focus-visible {

@@ -46,7 +46,7 @@ export default async function LabBlogConnectionsPage({
         {heading}
         <Link
           href="/lab/blog/manage"
-          className="text-sm text-muted-foreground hover:text-foreground"
+          className="inline-flex min-h-11 items-center text-sm text-muted-foreground hover:text-foreground"
         >
           ブログ管理
         </Link>

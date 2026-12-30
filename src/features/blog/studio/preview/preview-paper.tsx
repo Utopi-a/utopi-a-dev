@@ -45,10 +45,10 @@ export function PreviewPaper({
         "min-w-0",
         isPhoneWidth &&
           // 文字の大きさは画面の幅で決まるので、枠の中だけ 390px の画面と同じ値にする
-          "mx-auto w-[398px] max-w-full rounded-3xl border-4 border-muted bg-background px-4 py-6 [--pin-gap:1.75rem] [--site-step-3:1.74rem] [&_.blog-prose]:text-base [&_.blog-prose]:leading-[1.87]",
+          "mx-auto w-[392px] max-w-full rounded-lg border bg-background px-4 py-6 [--pin-gap:1.75rem] [--site-step-3:1.74rem] [&_.blog-prose]:text-base [&_.blog-prose]:leading-[1.87]",
       )}
     >
-      <p className="text-sm font-semibold text-primary">{STATUS_LABELS[status]}</p>
+      <p className="text-sm font-medium text-muted-foreground">{STATUS_LABELS[status]}</p>
       {kind === "article" ? (
         <h1 className="site-title mt-1.5 [overflow-wrap:anywhere]">
           {title.trim() || <span className="text-muted-foreground">題名がありません</span>}
@@ -68,7 +68,7 @@ export function PreviewPaper({
       {preview.error ? (
         <div role="alert" className="mb-5 flex flex-wrap items-center gap-3 text-sm">
           <span className="text-destructive">{preview.error}</span>
-          <Button variant="outline" onClick={preview.retry}>
+          <Button variant="outline" className="h-11" onClick={preview.retry}>
             描画し直す
           </Button>
         </div>

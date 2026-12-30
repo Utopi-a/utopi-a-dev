@@ -26,20 +26,25 @@
 }
 
 .blog-prose :is(h2, h3, h4, h5, h6):not(:where(.blog-product *, .blog-embed *)) {
-  margin: 1.6em 0 0.6em;
+  margin: 2em 0 0.6em;
+  font-family: var(--site-display, inherit);
   font-weight: 700;
-  line-height: 1.45;
-  letter-spacing: -0.01em;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
   text-wrap: balance;
   word-break: auto-phrase;
   scroll-margin-top: 6rem;
 }
 .blog-prose h2:not(:where(.blog-product *, .blog-embed *)) {
-  margin-top: 1.75em;
-  font-size: 1.45em;
+  margin-top: 2.4em;
+  font-size: 1.4em;
 }
 .blog-prose h3:not(:where(.blog-product *, .blog-embed *)) {
-  font-size: 1.2em;
+  font-size: 1.15em;
+}
+/* 節の題名に小見出しが続くときは、ひとまとまりに見せる */
+.blog-prose :is(h2, h3, h4, h5) + :is(h3, h4, h5, h6):not(:where(.blog-product *, .blog-embed *)) {
+  margin-top: 1em;
 }
 .blog-prose .blog-anchor {
   margin-left: 0.35em;
@@ -94,8 +99,9 @@
 }
 
 .blog-prose blockquote:not(:where(.blog-product *, .blog-embed *)) {
-  padding-left: 1.2em;
-  border-left: 3px solid var(--primary);
+  margin: 1.6em 0;
+  padding-left: 1.4em;
+  border-left: 1px solid var(--primary);
   color: var(--muted-foreground);
 }
 .blog-prose hr:not(:where(.blog-product *, .blog-embed *)) {
@@ -107,7 +113,7 @@
 .blog-prose img:not(:where(.blog-product *, .blog-embed *)) {
   max-width: 100%;
   height: auto;
-  border-radius: var(--radius);
+  border-radius: 0.25rem;
 }
 .blog-prose :is(p, figure) > img:only-child,
 .blog-prose :is(p, figure) > a:only-child > img:only-child,
@@ -131,7 +137,7 @@
   max-width: 100%;
   padding: 0.5em 0.9em;
   border: 1px dashed var(--border);
-  border-radius: calc(var(--radius) * 0.6);
+  border-radius: 0.25rem;
   color: var(--muted-foreground);
   font-size: 0.9em;
 }
@@ -172,13 +178,13 @@
   vertical-align: top;
 }
 .blog-prose .blog-table th {
-  background: var(--accent);
+  border-bottom-color: var(--muted-foreground);
   font-weight: 600;
 }
 
 .blog-prose code:not(.blog-code code, .blog-product *, .blog-embed *) {
   padding: 0.15em 0.4em;
-  border-radius: calc(var(--radius) * 0.5);
+  border-radius: 0.25rem;
   background: var(--muted);
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 0.88em;
@@ -188,7 +194,7 @@
   margin: 1.6em 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 0.375rem;
   background: var(--muted);
 }
 .blog-prose .blog-code-header {
@@ -196,8 +202,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1em;
-  padding: 0.25em 0.4em 0.25em 1.1em;
-  border-bottom: 1px solid var(--border);
+  padding: 0 0.4rem 0 1rem;
   color: var(--muted-foreground);
   font-size: 0.8rem;
   letter-spacing: 0;
@@ -209,9 +214,9 @@
   margin-left: auto;
 }
 .blog-prose .blog-code-copy button {
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0 0.8em;
-  border-radius: calc(var(--radius) * 0.6);
+  border-radius: 0.25rem;
   color: var(--foreground);
   cursor: pointer;
 }
@@ -220,7 +225,7 @@
 }
 .blog-prose .blog-code pre {
   margin: 0;
-  padding: 0.9em 1.1em;
+  padding: 0.25rem 1rem 1rem;
   overflow-x: auto;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 0.875rem;

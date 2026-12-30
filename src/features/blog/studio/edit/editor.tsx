@@ -14,9 +14,12 @@ import { CardDialog } from "./card-dialog";
 import { imageFiles } from "./image-files";
 import { insertText, surroundWithBlankLines } from "./insert-text";
 import { ProductPickerDialog } from "./product-picker-dialog";
+import { ruledFieldClass } from "./ruled-field-class";
 import { SlugField } from "./slug-field";
 import { TagsField } from "./tags-field";
 import { uploadImage } from "./upload-image";
+
+const insertButtonClass = "h-11 text-muted-foreground";
 
 export function Editor({
   post,
@@ -82,7 +85,7 @@ export function Editor({
     <>
       <section
         aria-label="編集"
-        className="flex min-w-0 flex-col gap-4"
+        className="flex min-w-0 flex-col gap-5"
         onCompositionStart={draft.handleCompositionStart}
         onCompositionEnd={draft.handleCompositionEnd}
       >
@@ -94,7 +97,7 @@ export function Editor({
                 id={`${id}-title`}
                 value={content.title}
                 maxLength={200}
-                className="h-11 text-lg font-semibold md:text-lg"
+                className={cn("site-heading h-12", ruledFieldClass)}
                 onChange={(event) => change({ title: event.target.value })}
               />
             </div>
@@ -104,7 +107,7 @@ export function Editor({
                 id={`${id}-excerpt`}
                 value={content.excerpt}
                 maxLength={500}
-                className="min-h-10"
+                className={cn("min-h-11", ruledFieldClass)}
                 onChange={(event) => change({ excerpt: event.target.value })}
               />
             </div>
@@ -132,9 +135,9 @@ export function Editor({
           ) : null}
         </div>
         <div>
-          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
             <Label htmlFor={`${id}-body`}>Markdown</Label>
-            <div className="flex gap-1">
+            <div className="-mx-2.5 flex">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -146,15 +149,30 @@ export function Editor({
                   event.target.value = "";
                 }}
               />
-              <Button variant="ghost" size="lg" onClick={() => fileInputRef.current?.click()}>
+              <Button
+                variant="ghost"
+                size="lg"
+                className={insertButtonClass}
+                onClick={() => fileInputRef.current?.click()}
+              >
                 <ImagePlusIcon aria-hidden />
                 画像
               </Button>
-              <Button variant="ghost" size="lg" onClick={() => setIsPickingProduct(true)}>
+              <Button
+                variant="ghost"
+                size="lg"
+                className={insertButtonClass}
+                onClick={() => setIsPickingProduct(true)}
+              >
                 <ShoppingBagIcon aria-hidden />
                 商品
               </Button>
-              <Button variant="ghost" size="lg" onClick={openCardDialog}>
+              <Button
+                variant="ghost"
+                size="lg"
+                className={insertButtonClass}
+                onClick={openCardDialog}
+              >
                 <LinkIcon aria-hidden />
                 カード
               </Button>
@@ -166,7 +184,7 @@ export function Editor({
             value={content.body}
             spellCheck={false}
             className={cn(
-              "field-sizing-fixed h-[60dvh] resize-none rounded-xl bg-card px-4 py-3.5 font-[ui-monospace,Menlo,Consolas,monospace] text-base leading-[1.85] tracking-normal md:text-[0.9375rem] lg:h-[calc(100dvh-14rem)]",
+              "field-sizing-fixed h-[60dvh] resize-none rounded-md bg-card shadow-none px-4 py-3.5 font-[ui-monospace,Menlo,Consolas,monospace] text-base leading-[1.85] tracking-normal md:text-[0.9375rem] lg:h-[calc(100dvh-14rem)]",
               isDragging && "border-primary ring-3 ring-primary/30",
             )}
             onChange={(event) => change({ body: event.target.value })}

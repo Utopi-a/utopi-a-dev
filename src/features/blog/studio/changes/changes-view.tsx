@@ -113,7 +113,7 @@ export function ChangesView({
                 aria-pressed={entry.id === target}
                 onClick={() => setSelected(entry.id)}
                 className={cn(
-                  "w-full rounded-lg px-3 py-2 text-left text-sm leading-snug hover:bg-muted",
+                  "min-h-11 w-full rounded-md px-3 py-2 text-left text-sm leading-snug outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
                   entry.id === target && "bg-accent font-semibold text-primary",
                 )}
               >
@@ -129,7 +129,7 @@ export function ChangesView({
         </ul>
       </nav>
       <section aria-label="変更点" className="min-w-0" aria-busy={before.type === "loading"}>
-        <div className="mb-5 flex min-h-9 flex-wrap items-center justify-between gap-3">
+        <div className="mb-5 flex min-h-11 flex-wrap items-center justify-between gap-3">
           <h2 className="site-heading">
             {target === PUBLISHED ? "公開中の版から変えた箇所" : "選んだ版から変えた箇所"}
           </h2>
@@ -137,6 +137,7 @@ export function ChangesView({
             <Button
               variant="outline"
               size="lg"
+              className="h-11"
               disabled={isRestoring}
               onClick={async () => {
                 setIsRestoring(true);
@@ -155,7 +156,7 @@ export function ChangesView({
         {before.type === "failed" ? (
           <div role="alert" className="flex flex-wrap items-center gap-3">
             <p className="text-destructive">{before.error}</p>
-            <Button variant="outline" onClick={() => void loadBefore()}>
+            <Button variant="outline" className="h-11" onClick={() => void loadBefore()}>
               もう一度読み込む
             </Button>
           </div>

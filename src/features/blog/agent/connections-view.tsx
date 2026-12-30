@@ -88,17 +88,20 @@ export function ConnectionsView({
   return (
     <div className="space-y-6">
       {request ? (
-        <section className="space-y-4 rounded-lg border border-border p-4 sm:p-5">
-          <h2 className="font-semibold break-words">「{request.name}」を許可しますか？</h2>
+        <section className="space-y-5 border-t border-border pt-6">
+          <h2 className="text-lg leading-relaxed font-semibold wrap-anywhere">
+            「{request.name}」を許可しますか？
+          </h2>
           <dl>
             <dt className="text-sm text-muted-foreground">確認コード（端末の表示と同じか）</dt>
-            <dd className="font-mono text-3xl tracking-wider">
+            <dd className="mt-1 font-mono text-3xl tracking-wider">
               {buildConfirmationCode({ tokenHash: request.tokenHash })}
             </dd>
           </dl>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-11 w-fit items-center gap-2 text-sm">
             <input
               type="checkbox"
+              className="size-4 accent-primary"
               checked={canPublish}
               onChange={(event) => setCanPublish(event.target.checked)}
             />
@@ -136,14 +139,11 @@ export function ConnectionsView({
       {connections.length === 0 ? (
         <p className="text-sm text-muted-foreground">接続中のエージェントはありません。</p>
       ) : (
-        <ul className="border-t border-border">
+        <ul className="divide-y divide-border border-y border-border">
           {connections.map((connection) => (
-            <li
-              key={connection.id}
-              className="flex items-center justify-between gap-4 border-b border-border py-4"
-            >
+            <li key={connection.id} className="flex items-start justify-between gap-4 py-5">
               <div className="min-w-0 space-y-1">
-                <p className="font-medium break-words">{connection.name}</p>
+                <p className="font-medium wrap-anywhere">{connection.name}</p>
                 <p className="text-sm">
                   {connection.canPublish ? "公開・取り下げ・削除も可能" : "下書き・改稿案まで"}
                 </p>
@@ -163,7 +163,7 @@ export function ConnectionsView({
               <Button
                 type="button"
                 variant="ghost"
-                className="h-11 text-destructive hover:text-destructive sm:h-9"
+                className="-mt-2 h-11 text-muted-foreground hover:text-destructive sm:h-9"
                 disabled={isPending}
                 aria-label={`「${connection.name}」を取り消す`}
                 onClick={() => {
@@ -180,15 +180,23 @@ export function ConnectionsView({
       <Dialog open={isConfirmOpen} onOpenChange={setIsConfirmOpen}>
         <DialogContent showCloseButton={false} aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>「{revoking?.name}」を取り消しますか？</DialogTitle>
+            <DialogTitle className="leading-snug wrap-anywhere">
+              「{revoking?.name}」を取り消しますか？
+            </DialogTitle>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setIsConfirmOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 sm:h-9"
+              onClick={() => setIsConfirmOpen(false)}
+            >
               やめる
             </Button>
             <Button
               type="button"
               variant="destructive"
+              className="h-11 px-4 sm:h-9"
               onClick={() => {
                 if (revoking) revoke(revoking);
               }}

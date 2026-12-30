@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/cn";
+import { ruledFieldClass } from "./ruled-field-class";
 
 function parseTags({ text }: { text: string }) {
   const tags = text
@@ -30,6 +32,7 @@ export function TagsField({
       id={id}
       value={text}
       placeholder="充電器, 測定"
+      className={cn("h-11", ruledFieldClass)}
       onChange={(event) => {
         setText(event.target.value);
         onChange(parseTags({ text: event.target.value }));

@@ -89,18 +89,17 @@ const UNSAVED: BlogFailure = {
   error: "編集中の内容を保存できていないため、続けられません。保存の状態を確かめてください。",
 };
 
+const railItemClass = "h-11 w-full justify-start px-2 pointer-fine:h-9";
+
 function RailButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <Button variant="ghost" size="lg" className="w-full justify-start px-2" onClick={onClick}>
+    <Button variant="ghost" size="lg" className={railItemClass} onClick={onClick}>
       {children}
     </Button>
   );
 }
 
-const railLinkClass = cn(
-  buttonVariants({ variant: "ghost", size: "lg" }),
-  "w-full justify-start px-2",
-);
+const railLinkClass = cn(buttonVariants({ variant: "ghost", size: "lg" }), railItemClass);
 
 export function PostStudio({
   initialPost,
@@ -389,7 +388,7 @@ export function PostStudio({
     <Button
       variant="ghost"
       size="lg"
-      className="w-full justify-start px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+      className="h-11 justify-start px-2 text-destructive hover:bg-destructive/10 hover:text-destructive pointer-fine:h-9"
       onClick={() => void openRemoval({ type: "delete" })}
     >
       <Trash2Icon aria-hidden />
@@ -410,16 +409,16 @@ export function PostStudio({
           onResolve={({ comment }) => void setResolved({ comment, resolved: true })}
         />
         <Button
-          variant="secondary"
+          variant="outline"
           size="lg"
-          className="h-11 w-full bg-accent text-primary"
+          className="h-11 w-full"
           onClick={() => openFromRail({ type: "request" })}
         >
           <SendIcon aria-hidden />
           AI への依頼文を作る
         </Button>
       </section>
-      <section className="border-t pt-4">
+      <section className="border-t pt-3 *:-mx-2">
         <h2 className="sr-only">出力</h2>
         <a href={`/api/blog/export?post=${postId}`} download className={railLinkClass}>
           <DownloadIcon aria-hidden />
@@ -471,9 +470,9 @@ export function PostStudio({
 
   return (
     <div className="flex-1 pb-24 lg:pb-8">
-      <div className="sticky top-(--site-header-height) z-30 -mx-4 border-y bg-background px-4 py-2 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <nav aria-label="表示の切り替え" className="flex gap-0.5 sm:gap-1">
+      <div className="sticky top-(--site-header-height) z-30 -mx-4 border-y bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+        <div className="flex flex-wrap items-center gap-x-2 lg:gap-x-4">
+          <nav aria-label="表示の切り替え" className="-ml-1.5 flex sm:-ml-3">
             {VIEWS.map(({ view: target, label, icon: Icon }) => (
               <button
                 key={target}
@@ -481,8 +480,9 @@ export function PostStudio({
                 aria-pressed={view === target}
                 onClick={() => changeView(target)}
                 className={cn(
-                  "flex h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 sm:px-3",
-                  view === target && "bg-accent text-primary",
+                  "relative flex h-14 items-center gap-1.5 rounded-sm px-1.5 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset sm:px-3",
+                  view === target &&
+                    "font-semibold text-foreground after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:bg-primary sm:after:inset-x-3",
                 )}
               >
                 <Icon aria-hidden className="hidden size-4 sm:block" />
@@ -490,7 +490,7 @@ export function PostStudio({
               </button>
             ))}
           </nav>
-          <div className="order-last basis-full lg:order-none lg:ml-auto lg:basis-auto">
+          <div className="order-last basis-full pt-1 pb-2 lg:order-none lg:py-0 lg:ml-auto lg:basis-auto">
             <DraftStatus
               postId={postId}
               saveState={saveState}
@@ -499,7 +499,7 @@ export function PostStudio({
             />
           </div>
           {view === "preview" ? (
-            <div className="hidden gap-1 border-l pl-3 lg:flex">
+            <div className="hidden border-l pl-3 lg:flex">
               {[
                 { value: false, label: "PC の幅で見る", icon: MonitorIcon },
                 { value: true, label: "スマホの幅で見る", icon: SmartphoneIcon },
@@ -511,7 +511,10 @@ export function PostStudio({
                   aria-label={label}
                   title={label}
                   aria-pressed={isPhoneWidth === value}
-                  className={cn(isPhoneWidth === value && "bg-accent text-primary")}
+                  className={cn(
+                    "size-11 text-muted-foreground",
+                    isPhoneWidth === value && "bg-accent text-primary",
+                  )}
                   onClick={() => setIsPhoneWidth(value)}
                 >
                   <Icon aria-hidden />
@@ -521,7 +524,7 @@ export function PostStudio({
           ) : null}
           <Button
             size="lg"
-            className="ml-auto h-10 px-3.5 lg:ml-0"
+            className="ml-auto h-11 px-3 sm:px-4 lg:ml-0"
             disabled={status === "published"}
             onClick={() => void openPublish()}
           >
@@ -530,7 +533,7 @@ export function PostStudio({
         </div>
       </div>
 
-      <div className="mt-5 space-y-3 empty:hidden">
+      <div className="empty:hidden">
         {saveState.type === "conflict" ? (
           <ConflictNotice
             mine={content}
@@ -548,12 +551,15 @@ export function PostStudio({
         {post.proposals.length > 0 ? (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-accent px-4 py-3"
+            className="flex flex-wrap items-center justify-between gap-x-3 border-b py-3"
           >
-            <p className="font-semibold text-primary">
-              改稿案が {post.proposals.length} 件届いています
-            </p>
-            <Button variant="outline" size="lg" onClick={() => void openProposals()}>
+            <p className="font-semibold">改稿案が {post.proposals.length} 件届いています</p>
+            <Button
+              variant="outline"
+              size="lg"
+              className="h-11"
+              onClick={() => void openProposals()}
+            >
               差分を見る
             </Button>
           </div>
@@ -568,7 +574,7 @@ export function PostStudio({
           />
         ) : null}
         {draft.wasRestored && saveState.type !== "conflict" ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="border-b py-3 text-sm text-muted-foreground">
             この端末に残っていた書きかけを戻しました。
           </p>
         ) : null}
@@ -578,7 +584,7 @@ export function PostStudio({
         <div className="mt-6 lg:mt-10 lg:grid lg:grid-cols-[15rem_minmax(0,43.5rem)] lg:gap-12 lg:pr-12">
           <aside
             aria-label="原稿の情報"
-            className="hidden max-h-[calc(100dvh-9rem)] self-start overflow-y-auto pb-4 lg:sticky lg:top-34 lg:block"
+            className="-mx-2 hidden max-h-[calc(100dvh-9rem)] self-start px-2 overflow-y-auto pb-4 lg:sticky lg:top-34 lg:block"
           >
             {rail}
           </aside>
@@ -601,7 +607,7 @@ export function PostStudio({
       {/* カーソル位置と「元に戻す」の履歴を保つため、隠すだけで外さない */}
       <div
         hidden={view !== "edit"}
-        className={cn("mt-5 gap-10", view === "edit" && "lg:grid lg:grid-cols-2")}
+        className={cn("mt-6 gap-10", view === "edit" && "lg:grid lg:grid-cols-2")}
       >
         <Editor
           post={post}
@@ -609,29 +615,33 @@ export function PostStudio({
           products={products}
           onSlugChanged={(slug) => setPost((current) => ({ ...current, slug }))}
         />
-        {view === "edit" ? <div className="hidden min-w-0 lg:block">{paper}</div> : null}
+        {view === "edit" ? (
+          <div className="hidden min-w-0 border-l pl-10 lg:block">{paper}</div>
+        ) : null}
       </div>
-      {view === "edit" ? (
-        <div className="mt-6 border-t pt-4 sm:max-w-60">{deleteButton}</div>
-      ) : null}
+      {view === "edit" ? <div className="mt-8 border-t pt-3 *:-mx-2">{deleteButton}</div> : null}
 
       {view === "preview" ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex justify-around gap-1 border-t bg-background px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t bg-background px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] max-[22.5rem]:[&_svg]:hidden lg:hidden">
           <Button
             variant="ghost"
             aria-pressed={isPicking}
-            className={cn("h-11", isPicking && "bg-accent text-primary")}
+            className={cn("h-11 px-2", isPicking && "bg-accent text-primary")}
             onClick={() => setIsPicking((current) => !current)}
           >
             <MessageSquarePlusIcon aria-hidden />
             {isPicking ? "段落を選ぶ" : "段落にメモ"}
           </Button>
-          <Button variant="ghost" className="h-11" onClick={() => setIsSheetOpen(true)}>
+          <Button variant="ghost" className="h-11 px-2" onClick={() => setIsSheetOpen(true)}>
             <ListIcon aria-hidden />
             目次とメモ
             {comments.length > 0 ? <span className="tabular-nums">{comments.length}</span> : null}
           </Button>
-          <Button variant="ghost" className="h-11" onClick={() => setDialog({ type: "request" })}>
+          <Button
+            variant="ghost"
+            className="h-11 px-2"
+            onClick={() => setDialog({ type: "request" })}
+          >
             <SendIcon aria-hidden />
             AI に渡す
           </Button>
@@ -642,7 +652,7 @@ export function PostStudio({
           side="bottom"
           aria-describedby={undefined}
           className={cn(
-            "site max-h-[80dvh] overflow-y-auto rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
+            "site max-h-[80dvh] overflow-y-auto [&>button]:top-2 [&>button]:right-2 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center rounded-t-lg p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
             siteFontVariables,
           )}
         >

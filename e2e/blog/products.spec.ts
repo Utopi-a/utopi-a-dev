@@ -11,7 +11,7 @@ async function openProductLink({ page, name }: { page: Page; name: string }) {
   await popup.close();
 }
 
-test("商品のクリックは公開ページだけで数え、広告リンクは既定で出さない", async ({
+test("商品のクリックは公開ページだけで数え、広告が無効なら広告リンクを出さない", async ({
   studio,
   visitor,
 }) => {

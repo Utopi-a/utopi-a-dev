@@ -102,6 +102,7 @@ beforeEach(() => {
   sessionState.current = owner;
   cacheState.updatedTags.length = 0;
   vi.stubEnv("BLOG_AFFILIATE_ENABLED", "false");
+  vi.stubEnv("VERCEL_ENV", undefined);
 });
 
 afterEach(async () => {
@@ -470,7 +471,19 @@ describe("記事の商品の表示", () => {
     };
   }
 
-  it("広告が無効なら、広告リンクの URL も表記も出さず、プレビューだけで知らせる", async () => {
+  it.each([
+    { setting: "false", vercelEnv: "production" },
+    { setting: "", vercelEnv: "production" },
+    { setting: "TRUE", vercelEnv: "production" },
+    { setting: undefined, vercelEnv: "preview" },
+    { setting: undefined, vercelEnv: "development" },
+    { setting: undefined, vercelEnv: undefined },
+  ])("広告が無効（設定 $setting、環境 $vercelEnv）なら、広告リンクの URL も表記も出さず、プレビューだけで知らせる", async ({
+    setting,
+    vercelEnv,
+  }) => {
+    vi.stubEnv("BLOG_AFFILIATE_ENABLED", setting);
+    vi.stubEnv("VERCEL_ENV", vercelEnv);
     await createProduct();
     const published = await renderSavedProduct({ postId: crypto.randomUUID() });
     expect(published.cardHtml).toContain(officialLink.url);
@@ -483,8 +496,17 @@ describe("記事の商品の表示", () => {
     expect(preview.cardHtml).toContain("公開ページに出ない広告リンク: Amazon");
   });
 
-  it("広告が有効なら、広告リンクだけに sponsored を付け、冒頭に表記を出す", async () => {
-    vi.stubEnv("BLOG_AFFILIATE_ENABLED", "true");
+  it.each([
+    { setting: undefined, vercelEnv: "production" },
+    { setting: "true", vercelEnv: "production" },
+    { setting: "true", vercelEnv: "preview" },
+    { setting: "true", vercelEnv: undefined },
+  ])("広告が有効（設定 $setting、環境 $vercelEnv）なら、広告リンクだけに sponsored を付け、冒頭に表記を出す", async ({
+    setting,
+    vercelEnv,
+  }) => {
+    vi.stubEnv("BLOG_AFFILIATE_ENABLED", setting);
+    vi.stubEnv("VERCEL_ENV", vercelEnv);
     await createProduct();
     const { cardHtml, disclosureHtml } = await renderSavedProduct({ postId: crypto.randomUUID() });
     const relByUrl = new Map(

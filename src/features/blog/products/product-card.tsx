@@ -29,7 +29,7 @@ export function ProductCard({ product, postId }: { product: BlogProduct; postId:
           srcSet={image.widths
             .map((width) => `${buildAssetUrl({ id: image.id, width })} ${width}w`)
             .join(", ")}
-          sizes="8rem"
+          sizes="6rem"
           width={image.width}
           height={image.height}
           alt=""

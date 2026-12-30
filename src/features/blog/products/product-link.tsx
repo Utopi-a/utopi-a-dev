@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLinkIcon } from "lucide-react";
+import { ArrowUpRightIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { BlogProductLink } from "@/db/schema/blog";
 
@@ -40,7 +40,7 @@ export function ProductLink({
       className="blog-product-link"
     >
       {provider}
-      <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+      <ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
     </a>
   );
 }

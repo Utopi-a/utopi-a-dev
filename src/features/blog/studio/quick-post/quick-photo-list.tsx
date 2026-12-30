@@ -19,10 +19,10 @@ export function QuickPhotoList({
 }) {
   if (items.length === 0) return null;
   return (
-    <ul className="mt-3 space-y-2">
+    <ul className="mt-4 space-y-3">
       {items.map(({ key, alt, previewUrl, upload }, index) => (
         <li key={key} className="flex items-center gap-3">
-          <span className="relative size-16 shrink-0 overflow-hidden rounded-lg bg-muted">
+          <span className="relative size-16 shrink-0 overflow-hidden rounded-sm bg-muted">
             {/* biome-ignore lint/performance/noImgElement: 未公開の写真を /_next/image の共有 cache に残さない */}
             <img
               src={previewUrl}
@@ -42,13 +42,14 @@ export function QuickPhotoList({
                 <p role="alert" className="text-destructive">
                   写真を送れませんでした。{upload.error}
                 </p>
-                <Button variant="outline" onClick={() => onRetry({ key })}>
+                <Button variant="outline" className="h-11" onClick={() => onRetry({ key })}>
                   やり直す
                 </Button>
               </div>
             ) : (
               <Input
                 aria-label={`写真 ${index + 1} の説明`}
+                className="h-11"
                 value={alt}
                 maxLength={300}
                 readOnly={isLocked}
@@ -59,7 +60,7 @@ export function QuickPhotoList({
           </div>
           <Button
             variant="ghost"
-            size="icon-lg"
+            className="size-11"
             aria-label={`写真 ${index + 1} を外す`}
             disabled={isLocked}
             onClick={() => onRemove({ key })}

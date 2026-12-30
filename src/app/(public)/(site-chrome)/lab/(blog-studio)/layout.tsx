@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Toaster } from "@/components/ui/sonner";
 import { SignOutButton } from "@/features/auth/sign-out-button/sign-out-button";
+import { BlogStudioNav } from "@/features/blog/studio/blog-studio-nav";
 import { blogStudioPwa } from "@/features/blog/studio/blog-studio-pwa";
 
 export const metadata: Metadata = {
@@ -14,14 +14,9 @@ export const metadata: Metadata = {
 export default function BlogStudioLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="site-container flex flex-1 flex-col">
-      <div className="flex items-center gap-4 py-2 text-sm">
-        <Link href="/lab" className="site-back-link">
-          ← Lab に戻る
-        </Link>
-        <Link href="/lab/blog/manage" className="site-back-link">
-          ブログ管理
-        </Link>
-        <SignOutButton variant="ghost" className="ml-auto h-8 px-2.5 text-sm" />
+      <div className="flex items-center justify-between gap-2 py-1 text-sm">
+        <BlogStudioNav />
+        <SignOutButton variant="ghost" className="h-11 px-2 text-sm" />
       </div>
       {children}
       <Toaster

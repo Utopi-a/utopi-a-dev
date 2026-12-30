@@ -23,10 +23,12 @@ export function ConflictNotice({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/8 px-4 py-3 text-sm"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-destructive/40 py-3 text-sm"
     >
-      <p>この原稿は別の場所で更新されました。自分の内容はまだ保存していません。</p>
-      <Button variant="outline" size="lg" onClick={() => setIsOpen(true)}>
+      <p className="font-medium text-destructive">
+        この原稿は別の場所で更新されました。自分の内容はまだ保存していません。
+      </p>
+      <Button variant="outline" size="lg" className="h-11" onClick={() => setIsOpen(true)}>
         差分を見て選ぶ
       </Button>
       <StudioDialog

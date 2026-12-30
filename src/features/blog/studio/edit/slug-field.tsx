@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { changeSlugAction } from "@/features/blog/actions";
 import { blogSlugSchema } from "@/features/blog/schema";
+import { cn } from "@/lib/cn";
 import { callAction } from "../call-action";
+import { ruledFieldClass } from "./ruled-field-class";
 
 export function SlugField({
   id,
@@ -49,6 +51,7 @@ export function SlugField({
           value={value}
           spellCheck={false}
           autoCapitalize="none"
+          className={cn("h-11", ruledFieldClass)}
           aria-invalid={error !== null}
           aria-describedby={error ? errorId : undefined}
           onChange={(event) => setValue(event.target.value)}
@@ -56,6 +59,7 @@ export function SlugField({
         <Button
           variant="outline"
           size="lg"
+          className="h-11"
           disabled={value === slug || isSaving}
           onClick={() => void save()}
         >

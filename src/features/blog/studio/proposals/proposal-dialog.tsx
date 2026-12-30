@@ -87,7 +87,7 @@ export function ProposalDialog({
           {proposals.map((candidate) => (
             <label
               key={candidate.id}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm has-checked:bg-accent has-checked:font-semibold"
+              className="flex cursor-pointer min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm has-checked:bg-accent has-checked:font-semibold"
             >
               <input
                 type="radio"
@@ -110,10 +110,7 @@ export function ProposalDialog({
         <p className="mb-3 text-sm text-muted-foreground">{proposalLabel({ proposal })}</p>
       )}
       {isOlderThanDraft ? (
-        <p
-          role="alert"
-          className="mb-4 rounded-lg border border-destructive/40 bg-destructive/8 px-3 py-2.5 text-sm"
-        >
+        <p role="alert" className="mb-4 border-y border-destructive/40 py-3 text-sm">
           この案は、今より前の下書き（版
           {proposal.baseRevision}
           ）をもとにしています。反映すると、その後に下書きへ加えた変更は消えます。下の差分は、今の下書きとの違いです。

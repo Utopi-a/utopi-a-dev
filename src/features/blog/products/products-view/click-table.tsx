@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ClickTotals } from "@/features/blog/products/products-overview";
+import { cn } from "@/lib/cn";
 
 const numberFormat = new Intl.NumberFormat("ja-JP");
 
@@ -13,7 +14,7 @@ export function ClickTable({
   return (
     <table className="w-full table-fixed text-sm">
       <thead>
-        <tr className="border-b border-border text-muted-foreground">
+        <tr className="border-b border-border text-xs text-muted-foreground">
           <th scope="col" className="py-2 text-left font-medium">
             {title}
           </th>
@@ -28,9 +29,18 @@ export function ClickTable({
       <tbody>
         {rows.map(({ id, label, href, recent, total }) => (
           <tr key={id} className="border-b border-border">
-            <th scope="row" className="py-2.5 pr-3 text-left font-normal wrap-anywhere">
+            <th
+              scope="row"
+              className={cn(
+                "pr-3 text-left font-normal wrap-anywhere sm:py-2.5",
+                !href && "py-2.5",
+              )}
+            >
               {href ? (
-                <Link href={href} className="underline underline-offset-4 hover:text-primary">
+                <Link
+                  href={href}
+                  className="inline-block py-3 underline underline-offset-4 hover:text-primary sm:py-0"
+                >
                   {label}
                 </Link>
               ) : (

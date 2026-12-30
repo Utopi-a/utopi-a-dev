@@ -58,7 +58,7 @@ function OutcomeRow({
   }
 
   return (
-    <li className="space-y-3 border-b border-border py-4">
+    <li className="space-y-4 py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
         <h3 className="min-w-0 font-medium wrap-anywhere">
           {name}
@@ -75,7 +75,7 @@ function OutcomeRow({
       <form
         aria-label={`${name}、${provider} の成果`}
         onSubmit={save}
-        className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]"
+        className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[10rem_10rem_auto] sm:justify-start"
       >
         <div className="space-y-1.5">
           <Label htmlFor={`${inputId}-orders`}>注文数</Label>
@@ -85,6 +85,7 @@ function OutcomeRow({
             inputMode="numeric"
             min={0}
             max={maxOutcome}
+            className="h-11 tabular-nums sm:h-9"
             step={1}
             required
             value={orders}
@@ -99,6 +100,7 @@ function OutcomeRow({
             inputMode="numeric"
             min={0}
             max={maxOutcome}
+            className="h-11 tabular-nums sm:h-9"
             step={1}
             required
             value={revenueYen}
@@ -110,7 +112,7 @@ function OutcomeRow({
           variant="outline"
           size="lg"
           disabled={isSaving}
-          className="col-span-2 sm:col-span-1"
+          className="col-span-2 h-11 px-4 sm:col-span-1 sm:h-9"
         >
           {isSaving ? "保存中" : "保存"}
         </Button>
@@ -146,7 +148,7 @@ export function OutcomeEditor({
           id={monthId}
           value={month}
           onChange={(event) => setMonth(event.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+          className="h-11 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-9 md:text-sm"
         >
           {months.map((value) => (
             <option key={value} value={value}>
@@ -155,7 +157,7 @@ export function OutcomeEditor({
           ))}
         </select>
       </div>
-      <ul className="mt-2">
+      <ul className="mt-4 divide-y divide-border border-y border-border">
         {targets.map((target) => (
           <OutcomeRow
             key={`${target.productId} ${target.provider} ${month}`}

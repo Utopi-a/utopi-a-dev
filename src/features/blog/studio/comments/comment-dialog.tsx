@@ -45,18 +45,21 @@ export function CommentDialog({
         </Button>
       }
     >
-      <blockquote className="max-h-[18dvh] overflow-y-auto border-l-3 border-primary pl-3 text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+      <blockquote className="max-h-[18dvh] overflow-y-auto border-l pl-3 text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
         {quote}
       </blockquote>
       {existing.length > 0 ? (
-        <ul className="mt-4 space-y-2">
+        <ul className="mt-4 divide-y border-y">
           {existing.map((comment) => (
-            <li
-              key={comment.id}
-              className="flex items-start justify-between gap-3 rounded-lg bg-accent px-3 py-2 text-sm"
-            >
-              <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{comment.body}</span>
-              <Button variant="outline" onClick={() => onResolve({ comment })}>
+            <li key={comment.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+              <span className="py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {comment.body}
+              </span>
+              <Button
+                variant="ghost"
+                className="h-11 text-muted-foreground"
+                onClick={() => onResolve({ comment })}
+              >
                 解決済みにする
               </Button>
             </li>

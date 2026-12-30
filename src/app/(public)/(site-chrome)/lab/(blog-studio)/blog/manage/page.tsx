@@ -36,10 +36,10 @@ export default async function LabBlogManagePage({
   const posts = await listPosts({ actor: owner.value });
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 pt-6 pb-16 sm:pt-10">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+    <div className="mx-auto w-full max-w-4xl space-y-5 pt-4 pb-16 sm:pt-8">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h1 className="site-title">ブログ管理</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <CreateArticleButton />
           <QuickPost
             key={owner.value.userId}
@@ -48,9 +48,13 @@ export default async function LabBlogManagePage({
           />
         </div>
       </div>
-      <nav aria-label="ブログの管理" className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      <nav aria-label="ブログの管理" className="flex flex-wrap gap-x-6 border-b text-sm">
         {links.map(({ href, label }) => (
-          <Link key={href} href={href} className="py-1 text-primary underline underline-offset-4">
+          <Link
+            key={href}
+            href={href}
+            className="inline-flex min-h-11 items-center text-muted-foreground hover:text-primary hover:underline underline-offset-4"
+          >
             {label}
           </Link>
         ))}

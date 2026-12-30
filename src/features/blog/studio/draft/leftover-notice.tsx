@@ -23,10 +23,10 @@ export function LeftoverNotice({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+      className="flex flex-wrap items-center justify-between gap-3 border-b py-3 text-sm"
     >
       <p>この端末に、保存していない別の書きかけが残っています。</p>
-      <Button variant="outline" size="lg" onClick={() => setIsOpen(true)}>
+      <Button variant="outline" size="lg" className="h-11" onClick={() => setIsOpen(true)}>
         差分を見て選ぶ
       </Button>
       <StudioDialog

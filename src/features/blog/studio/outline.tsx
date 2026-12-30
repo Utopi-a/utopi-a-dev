@@ -43,9 +43,9 @@ export function Outline({ toc, onSelect }: { toc: TocItem[]; onSelect?: () => vo
                 setTimeout(() => document.getElementById(item.id)?.scrollIntoView(), 50);
               }}
               className={cn(
-                "block border-l-2 border-border py-1.5 pl-3 text-sm leading-snug text-muted-foreground hover:border-primary hover:text-primary",
+                "flex min-h-11 items-center border-l border-border py-1.5 pl-3 text-sm leading-snug text-muted-foreground hover:text-foreground pointer-fine:min-h-0",
                 item.depth === 3 && "pl-6",
-                item.id === activeId && "border-primary font-medium text-primary",
+                item.id === activeId && "border-primary font-medium text-foreground",
               )}
             >
               {item.text}

@@ -160,6 +160,7 @@ export function CardDialog({
                 type="button"
                 variant="ghost"
                 size="icon"
+                className="size-11"
                 disabled={uploading}
                 aria-label="写真を外す"
                 onClick={() => {

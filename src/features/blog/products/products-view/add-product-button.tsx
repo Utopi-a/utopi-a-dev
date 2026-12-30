@@ -9,7 +9,7 @@ export function AddProductButton() {
   const [isOpen, setIsOpen] = useState(false);
   return (
     <>
-      <Button type="button" size="lg" onClick={() => setIsOpen(true)}>
+      <Button type="button" size="lg" className="h-11 px-4 sm:h-9" onClick={() => setIsOpen(true)}>
         <PlusIcon aria-hidden="true" />
         商品を追加
       </Button>

@@ -32,11 +32,15 @@ function emptyLabel({ post }: { post: BlogPostSummary }) {
 
 function PostRow({ post, onExpand }: { post: BlogPostSummary; onExpand: () => void }) {
   const heading = post.title.trim() || post.lead.trim();
+  const canExpand = post.kind === "short" && post.isPublished;
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b py-4">
+    <li className="border-b sm:flex sm:items-center sm:gap-x-6">
       <Link
         href={`/lab/blog/manage/${post.id}`}
-        className="group min-w-0 flex-1 basis-72 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={cn(
+          "group block min-w-0 flex-1 rounded-sm py-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          canExpand && "max-sm:pb-1",
+        )}
       >
         <span
           className={cn(
@@ -47,27 +51,29 @@ function PostRow({ post, onExpand }: { post: BlogPostSummary; onExpand: () => vo
         >
           {heading || emptyLabel({ post })}
         </span>
-        <span className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
           <span>{post.kind === "article" ? "記事" : "短文"}</span>
           <span className={cn(post.isPublished && "text-foreground")}>
             {post.isPublished ? "公開中" : "下書き"}
           </span>
-          <time dateTime={post.updatedAt}>{formatTokyoDateTime({ iso: post.updatedAt })}</time>
-          {post.hasUnpublishedChanges ? (
-            <span className="font-semibold text-primary">未公開の変更</span>
-          ) : null}
+          <time dateTime={post.updatedAt} className="tabular-nums">
+            {formatTokyoDateTime({ iso: post.updatedAt })}
+          </time>
+          {post.hasUnpublishedChanges ? <span className="text-primary">未公開の変更</span> : null}
           {post.openCommentCount > 0 ? (
-            <span className="font-semibold text-primary">メモ {post.openCommentCount} 件</span>
+            <span className="text-primary">メモ {post.openCommentCount} 件</span>
           ) : null}
           {post.pendingProposalCount > 0 ? (
-            <span className="font-semibold text-primary">
-              改稿案 {post.pendingProposalCount} 件
-            </span>
+            <span className="text-primary">改稿案 {post.pendingProposalCount} 件</span>
           ) : null}
         </span>
       </Link>
-      {post.kind === "short" && post.isPublished ? (
-        <Button variant="ghost" size="lg" onClick={onExpand}>
+      {canExpand ? (
+        <Button
+          variant="ghost"
+          className="h-11 px-2.5 text-muted-foreground max-sm:mb-1 max-sm:-ml-2.5 sm:-mr-2.5"
+          onClick={onExpand}
+        >
           <NotebookPenIcon aria-hidden />
           記事に広げる
         </Button>
@@ -87,7 +93,7 @@ export function PostList({ posts }: { posts: BlogPostSummary[] }) {
   if (posts.length === 0) return <p>まだ何も書いていません。短文から始められます。</p>;
   return (
     <>
-      <fieldset className="flex flex-wrap gap-1.5">
+      <fieldset className="flex flex-wrap gap-x-5">
         <legend className="sr-only">絞り込み</legend>
         {counted
           .filter((filter) => filter.posts.length > 0)
@@ -98,8 +104,8 @@ export function PostList({ posts }: { posts: BlogPostSummary[] }) {
               aria-pressed={filter.id === selected?.id}
               onClick={() => setFilterId(filter.id)}
               className={cn(
-                "h-9 rounded-lg px-3 text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-                filter.id === selected?.id && "bg-accent font-semibold text-primary",
+                "h-11 min-w-11 border-b-2 border-transparent text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+                filter.id === selected?.id && "border-primary text-foreground",
               )}
             >
               {filter.label}
@@ -107,7 +113,7 @@ export function PostList({ posts }: { posts: BlogPostSummary[] }) {
             </button>
           ))}
       </fieldset>
-      <ul className="mt-3 border-t">
+      <ul className="mt-2 border-t">
         {selected?.posts.map((post) => (
           <PostRow key={post.id} post={post} onExpand={() => setExpandingId(post.id)} />
         ))}

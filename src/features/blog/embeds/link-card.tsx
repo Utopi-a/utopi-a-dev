@@ -1,8 +1,15 @@
-import { ExternalLinkIcon, ShoppingBagIcon } from "lucide-react";
+import { ArrowUpRightIcon } from "lucide-react";
 import { LinkCardImage } from "@/features/blog/embeds/link-card-image";
 import type { describeMerchant } from "@/features/blog/embeds/merchant";
 import type { getLinkMetadata } from "@/features/blog/embeds/metadata";
 import "./link-card.css";
+
+const storeSuffixes: Record<string, string> = {
+  メルカリ: " by メルカリ",
+  "Yahoo!オークション": " - Yahoo!オークション",
+  "Yahoo!フリマ": "｜Yahoo!フリマ（旧PayPayフリマ）",
+  "Yahoo!ショッピング": " - 通販 - Yahoo!ショッピング",
+};
 
 export function LinkCard({
   href,
@@ -19,10 +26,15 @@ export function LinkCard({
   metadata?: Awaited<ReturnType<typeof getLinkMetadata>>;
 }) {
   const { domain, path } = describeUrl({ href });
+  const site = merchant?.name || metadata?.siteName || domain;
+  const suffix = merchant && storeSuffixes[merchant.name];
+  const fetched = metadata?.title;
   const title =
     givenTitle ||
-    metadata?.title ||
-    (merchant ? merchant.title || `${merchant.name}の商品ページ` : path || domain);
+    (suffix && fetched?.endsWith(suffix) ? fetched.slice(0, -suffix.length).trim() : fetched);
+  const fallback = merchant ? merchant.title : path;
+  const label = title || fallback;
+  const shopLabel = label ? `${site}で「${label}」を見る` : site;
   return (
     <a
       href={href}
@@ -30,28 +42,26 @@ export function LinkCard({
       rel={rel}
       aria-label={
         merchant
-          ? `${merchant.name}で「${title}」を見る（新しいタブで開く）`
-          : `${title}（${domain}、新しいタブで開く）`
+          ? `${shopLabel}（新しいタブで開く）`
+          : `${label || site}（${domain}、新しいタブで開く）`
       }
       className="blog-link-card"
       data-product={merchant ? "" : undefined}
     >
-      {metadata?.image ? (
-        <LinkCardImage key={metadata.image} src={metadata.image} />
-      ) : merchant ? (
-        <span className="blog-shop-symbol" aria-hidden>
-          <ShoppingBagIcon />
-        </span>
-      ) : null}
+      {metadata?.image ? <LinkCardImage key={metadata.image} src={metadata.image} /> : null}
       <span className="blog-link-card-body">
-        <span className="blog-link-card-title">{title}</span>
-        {metadata?.description ? (
+        <span className={title ? "blog-link-card-site" : "blog-link-card-title"}>
+          <span>{site}</span>
+          <ArrowUpRightIcon aria-hidden="true" />
+        </span>
+        {title ? (
+          <span className="blog-link-card-title">{title}</span>
+        ) : fallback ? (
+          <span className="blog-link-card-detail">{fallback}</span>
+        ) : null}
+        {!merchant && metadata?.description ? (
           <span className="blog-link-card-description">{metadata.description}</span>
         ) : null}
-        <span className={merchant ? "blog-link-card-shop" : "blog-link-card-site"}>
-          <span>{merchant ? `${merchant.name}で見る` : metadata?.siteName || domain}</span>
-          <ExternalLinkIcon aria-hidden="true" />
-        </span>
       </span>
     </a>
   );

@@ -176,7 +176,7 @@ export function QuickPost({
 
   return (
     <>
-      <Button size="lg" onClick={open}>
+      <Button className="h-11 px-4" onClick={open}>
         <PenLineIcon aria-hidden />
         短文を書く
       </Button>
@@ -184,12 +184,14 @@ export function QuickPost({
         open={isOpen}
         onOpenChange={setIsOpen}
         title="短文を書く"
+        // 中央に置くと、スマートフォンのキーボードに「公開する」が隠れる
+        className="max-sm:top-[calc(1rem+env(safe-area-inset-top))] max-sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top))] max-sm:translate-y-0"
         footer={
           <>
             <p role="status" className="mr-auto text-sm text-muted-foreground">
               {status}
             </p>
-            <Button size="lg" disabled={!canSend} onClick={() => void send()}>
+            <Button className="h-11 px-4" disabled={!canSend} onClick={() => void send()}>
               <SendIcon aria-hidden />
               {isSending ? "公開しています…" : "公開する"}
             </Button>
@@ -198,7 +200,7 @@ export function QuickPost({
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: 中の入力欄と写真の説明で同じ操作を受け取る */}
         <div
-          className={cn("rounded-lg", isDragging && "ring-3 ring-primary/40")}
+          className={cn("rounded-sm", isDragging && "ring-3 ring-primary/40")}
           onKeyDown={sendWithShortcut}
           onPaste={(event) => {
             const files = imageFiles({ files: event.clipboardData.files });
@@ -227,7 +229,7 @@ export function QuickPost({
             // 送信中に書き足すと、その分が公開されずに消える
             readOnly={isSending}
             placeholder="いま書き留めたいこと"
-            className="max-h-[45dvh] min-h-36 text-base leading-relaxed md:text-base"
+            className="max-h-[32dvh] min-h-36 rounded-none border-0 border-b px-0 text-base leading-loose shadow-none focus-visible:border-ring focus-visible:shadow-[inset_0_-1px_0_var(--ring)] focus-visible:ring-0 sm:max-h-[45dvh] md:text-base dark:bg-transparent"
             onChange={(event) =>
               store({ ...(draftRef.current ?? newQuickDraft()), text: event.target.value })
             }
@@ -251,9 +253,8 @@ export function QuickPost({
             }}
           />
           <Button
-            variant="outline"
-            size="lg"
-            className="mt-3"
+            variant="ghost"
+            className="mt-2 -ml-2.5 h-11 px-2.5"
             disabled={isSending}
             onClick={() => fileInputRef.current?.click()}
           >

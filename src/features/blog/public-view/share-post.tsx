@@ -1,6 +1,6 @@
 "use client";
 
-import { LinkIcon, Share2Icon, SquareCodeIcon } from "lucide-react";
+import { LinkIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,8 +61,8 @@ export function SharePost({ title, url, markdownLink }: SharePostProps) {
     <footer className="blog-share">
       <div className="blog-share-actions">
         <Button
-          variant="ghost"
-          className="h-11 px-1.5"
+          variant="outline"
+          className="h-11"
           onClick={() => void copy({ text: url, copiedMessage: "リンクをコピーしました" })}
         >
           <LinkIcon aria-hidden />
@@ -70,17 +70,19 @@ export function SharePost({ title, url, markdownLink }: SharePostProps) {
         </Button>
         <Button
           variant="ghost"
-          className="h-11 px-1.5"
+          className="h-11 px-2 text-muted-foreground"
           onClick={() =>
             void copy({ text: markdownLink, copiedMessage: "Markdown のリンクをコピーしました" })
           }
         >
-          <SquareCodeIcon aria-hidden />
           Markdown でコピー
         </Button>
         {canShare ? (
-          <Button variant="ghost" className="h-11 px-1.5" onClick={() => void share()}>
-            <Share2Icon aria-hidden />
+          <Button
+            variant="ghost"
+            className="h-11 px-2 text-muted-foreground"
+            onClick={() => void share()}
+          >
             共有
           </Button>
         ) : null}

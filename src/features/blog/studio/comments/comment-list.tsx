@@ -13,9 +13,9 @@ export function CommentList({
 }) {
   if (comments.length === 0) return null;
   return (
-    <ul className="space-y-3">
+    <ul className="divide-y">
       {comments.map(({ comment, blockIndex, isMissing }) => (
-        <li key={comment.id} className="rounded-lg bg-accent px-3 py-2.5 text-sm leading-relaxed">
+        <li key={comment.id} className="pt-2.5 text-sm leading-relaxed first:pt-0">
           {isMissing ? (
             <>
               <p className="text-xs font-semibold text-destructive">元の段落が見つかりません</p>
@@ -32,7 +32,7 @@ export function CommentList({
           ) : (
             <button
               type="button"
-              className="w-full rounded text-left whitespace-pre-wrap [overflow-wrap:anywhere] hover:text-primary"
+              className="min-h-11 w-full rounded-sm text-left pointer-fine:min-h-0 whitespace-pre-wrap [overflow-wrap:anywhere] hover:text-primary"
               onClick={() => onSelect({ blockIndex })}
             >
               {comment.body}
@@ -40,7 +40,7 @@ export function CommentList({
           )}
           <Button
             variant="link"
-            className="h-auto px-0 pt-1.5"
+            className="-ml-2 h-11 px-2 text-muted-foreground pointer-fine:h-9"
             onClick={() => onResolve({ comment })}
           >
             解決済みにする

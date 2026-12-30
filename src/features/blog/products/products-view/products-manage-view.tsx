@@ -38,15 +38,15 @@ export function ProductsManageView({
   const months = listOutcomeMonths({ today, entered: outcomes.map(({ month }) => month) });
 
   return (
-    <div className="space-y-12">
+    <div className="space-y-14">
       {reviewCandidates.length > 0 ? (
         <Section title="見直しの候補">
-          <ul>
+          <ul className="divide-y divide-border border-y border-border">
             {reviewCandidates.map(({ postId, label, reasons }) => (
-              <li key={postId} className="space-y-1 border-b border-border py-3 text-sm">
+              <li key={postId} className="pb-2 text-sm sm:py-3">
                 <Link
                   href={`/lab/blog/manage/${postId}`}
-                  className="font-medium underline underline-offset-4 wrap-anywhere hover:text-primary"
+                  className="inline-block py-3 font-medium underline underline-offset-4 wrap-anywhere hover:text-primary sm:py-0 sm:pb-1"
                 >
                   {label}
                 </Link>
@@ -63,7 +63,7 @@ export function ProductsManageView({
 
       <Section title="登録した商品">
         {products.length > 0 ? (
-          <ul>
+          <ul className="divide-y divide-border border-y border-border">
             {products.map((product) => (
               <ManagedProductRow key={product.id} product={product} />
             ))}
@@ -75,20 +75,22 @@ export function ProductsManageView({
 
       {products.length > 0 ? (
         <Section title="リンクのクリック数">
-          <ClickTable
-            title="商品"
-            rows={products.map(({ id, name, clicks }) => ({ id, label: name, ...clicks }))}
-          />
-          {postClicks.length > 0 ? (
+          <div className="space-y-8">
             <ClickTable
-              title="記事"
-              rows={postClicks.map(({ postId, ...row }) => ({
-                ...row,
-                id: postId,
-                href: `/lab/blog/manage/${postId}`,
-              }))}
+              title="商品"
+              rows={products.map(({ id, name, clicks }) => ({ id, label: name, ...clicks }))}
             />
-          ) : null}
+            {postClicks.length > 0 ? (
+              <ClickTable
+                title="記事"
+                rows={postClicks.map(({ postId, ...row }) => ({
+                  ...row,
+                  id: postId,
+                  href: `/lab/blog/manage/${postId}`,
+                }))}
+              />
+            ) : null}
+          </div>
         </Section>
       ) : null}
 

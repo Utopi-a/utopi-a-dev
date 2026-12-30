@@ -4,12 +4,8 @@ import type { GalleryStorage } from "@/features/gallery/storage/gallery-storage"
 
 export const LOCAL_FILE_URL_PREFIX = "/api/gallery/local-files";
 
-export type LocalFileStorage = GalleryStorage & {
-  read(options: { key: string }): Promise<Buffer | null>;
-};
-
 /** 開発とテスト用に、手元のディレクトリへ写真を置く保存先。 */
-export function createLocalFileStorage({ directory }: { directory: string }): LocalFileStorage {
+export function createLocalFileStorage({ directory }: { directory: string }): GalleryStorage {
   // turbopackIgnore の理由は gallery-storage-env.ts の getGalleryStorageLocalDir と同じ
   const root = path.resolve(/*turbopackIgnore: true*/ directory);
 
@@ -31,7 +27,7 @@ export function createLocalFileStorage({ directory }: { directory: string }): Lo
     async remove({ keys }) {
       await Promise.all(keys.map((key) => rm(resolveInside({ key }), { force: true })));
     },
-    async read({ key }) {
+    async get({ key }) {
       try {
         return await readFile(resolveInside({ key }));
       } catch (error) {

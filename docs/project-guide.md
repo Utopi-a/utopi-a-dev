@@ -133,8 +133,9 @@ src/app/
 │   │       ├── layout.tsx  # LabStudioShell（戻る・ログアウト）
 │   │       ├── studio/page.tsx
 │   │       ├── settings/page.tsx
-│   │       └── blog/manage/page.tsx
-│   ├── blog/page.tsx
+│   │       └── blog/{products,connections}/page.tsx
+│   │   └── (blog-studio)/blog/manage/  # 原稿の一覧と確認画面
+│   ├── blog/                  # 一覧と [slug]
 │   ├── login/page.tsx
 │   ├── forgot-password/page.tsx
 │   └── reset-password/page.tsx
@@ -151,15 +152,15 @@ src/app/
 | `/` | `(public)` | 不要 | トップ・スターター紹介 |
 | `/work` | `(public)` | 不要 | Works |
 | `/lab` | `(public)` | 不要 | 実験一覧 + Studio パネル |
-| `/blog` | `(public)` | 不要 | 公開記事一覧（プレースホルダー） |
+| `/blog` | `(public)` | 不要 | 公開記事と短文の一覧、Zenn と note へのリンク |
 | `/login` | `(public)` | 不要 | メール/パスワード + SSO |
 | `/forgot-password` | `(public)` | 不要 | パスワードリセット依頼 |
 | `/reset-password` | `(public)` | 不要 | トークン付きで新パスワード設定 |
 | `/lab/studio` | `lab/(studio)` | **必要** | ダッシュボード |
-| `/lab/blog/manage` | 同上 | **必要** | ブログ管理 |
+| `/lab/blog/*` | `lab/(blog-studio)`、`lab/(studio)` | **持ち主だけ** | 原稿、商品、エージェントの接続（[ブログ](./blog.md)） |
 | `/lab/settings` | 同上 | **必要** | アカウント |
 
-`src/proxy.ts` が `/lab/studio`, `/lab/blog/manage`, `/lab/settings` をガードします。
+`src/proxy.ts` が `/lab/studio`, `/lab/blog`, `/lab/settings` をガードします。
 
 **ブログの URL 設計**: 公開 `/blog` と管理 `/lab/blog/manage` を分けています。
 
@@ -188,7 +189,7 @@ src/features/
 ├── auth/
 │   └── auth-client.ts      # better-auth/react クライアント
 ├── blog/
-│   └── schema.ts           # Zod（記事入力）+ schema.test.ts
+│   └── ...                 # 原稿、公開、Markdown、商品、エージェント API（docs/blog.md）
 ├── billing/
 │   └── index.ts            # プレースホルダー
 ├── profile/
@@ -200,7 +201,7 @@ src/features/
 | 機能 | 中身 | 次に足すものの例 |
 | --- | --- | --- |
 | `auth` | クライアント | ログインボタン、サーバー側ヘルパー |
-| `blog` | Zod schema のみ | `create-post/` などユースケース単位のフォルダ |
+| `blog` | 原稿の版管理、公開、Markdown、商品、エージェント API | [ブログ](./blog.md) を参照 |
 | `billing` | 名前だけ | Stripe 連携、webhook 処理 |
 | `profile` | 名前だけ | プロフィール更新 |
 
@@ -216,14 +217,14 @@ src/db/
 └── schema/
     ├── index.ts       # 再エクスポート
     ├── auth.ts        # Better Auth 用（user, session, account, verification）
-    ├── blog.ts        # blog_post
+    ├── blog.ts        # blog_post、blog_revision など
     └── billing.ts     # subscription
 ```
 
 | テーブル | ファイル | 用途 |
 | --- | --- | --- |
 | `user`, `session`, `account`, `verification` | `auth.ts` | 認証 |
-| `blog_post` | `blog.ts` | ブログ記事（slug, title, excerpt, body, published_at） |
+| `blog_post`, `blog_revision` ほか | `blog.ts` | 原稿と、保存ごとの版。公開側は公開中の版だけを読む |
 | `subscription` | `billing.ts` | 課金（将来） |
 
 マイグレーション:
@@ -296,7 +297,7 @@ src/proxy.ts                       # 保護ルートのガード
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | 課金（将来） |
 | `NEXT_PUBLIC_APP_URL` | サーバー側のオリジン参照用 |
 | `AUTH_ALLOW_SIGNUP` | 新規登録の可否（`true` / `false`）。本番は通常 `false` |
-| `OWNER_EMAILS` | オーナー限定機能用メール（カンマ区切り）。空なら制限なし。ギャラリーの投稿だけは、空だと誰も投稿できない |
+| `OWNER_EMAILS` | オーナー限定機能用メール（カンマ区切り）。空なら制限なし。ギャラリーの投稿とブログの管理は、空だと誰も使えない |
 | `GALLERY_STORAGE_ENDPOINT`, `GALLERY_STORAGE_BUCKET`, `GALLERY_STORAGE_ACCESS_KEY_ID`, `GALLERY_STORAGE_SECRET_ACCESS_KEY`, `GALLERY_STORAGE_PUBLIC_URL` | ギャラリーの写真の保存先（Cloudflare R2 の S3 互換 API と公開 URL）。5 つとも空なら開発時は `tmp/gallery-storage` に保存する |
 
 Doppler プロジェクト `utopi-a-dev`、config は `dev` / `stg` / `prd`。  
@@ -349,7 +350,6 @@ Doppler プロジェクト `utopi-a-dev`、config は `dev` / `stg` / `prd`。
 
 ### 意図的にまだやっていない
 
-- ブログ記事の CRUD と Server Actions
 - ログイン UI・GitHub OAuth の実運用設定
 - 課金・AI
 - Vercel 本番デプロイ
@@ -362,7 +362,6 @@ Doppler プロジェクト `utopi-a-dev`、config は `dev` / `stg` / `prd`。
 | やりたいこと | 置き場の目安 |
 | --- | --- |
 | 公開ページのデザイン | `src/app/(public)/` |
-| ブログ CRUD | `src/features/blog/<ユースケース>/` + `(public)/lab/(studio)/blog/manage/` |
 | ログインボタン | `src/features/auth/` + `components/` |
 | Server Action | 使う feature 配下、または `src/app/(app)/...` の近く |
 | 外部 API | `src/server/api/routes/` + Hono に route 追加 |

@@ -6,9 +6,9 @@ export async function serveLocalGalleryFile({ key }: { key: string }) {
   if (!storageResult.ok || storageResult.kind !== "local") {
     return new Response(null, { status: 404 });
   }
-  let body: Buffer | null;
+  let body: Uint8Array | null;
   try {
-    body = await storageResult.storage.read({ key });
+    body = await storageResult.storage.get({ key });
   } catch {
     // ディレクトリの外を指すキーは、存在しないものとして扱う
     return new Response(null, { status: 404 });

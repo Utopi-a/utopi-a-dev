@@ -1,0 +1,75 @@
+import { expect, test } from "vitest";
+import { checkPost } from "@/features/blog/markdown/check-post";
+import type { BlogPostKind } from "@/features/blog/model";
+
+const known = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const unknown = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+
+function check({
+  body,
+  title = "題名",
+  kind = "article",
+}: {
+  body: string;
+  title?: string;
+  kind?: BlogPostKind;
+}) {
+  return checkPost({
+    kind,
+    content: { title, body, excerpt: "", tags: [] },
+    knownAssetIds: new Set([known]),
+    knownProductIds: new Set(["usb"]),
+  }).map(({ level, code, line }) => [level, code, line]);
+}
+
+test("問題の無い本文には何も出さない", () => {
+  const body = `## 見出し\n\n![写真](/blog/media/${known})\n\n::product[usb]\n\n[戻る](#見出し)\n\n文[^1]\n\n\`\`\`ts\n1\n\`\`\`\n\n[^1]: 注`;
+  expect(check({ body })).toEqual([]);
+});
+
+test("題名の無い記事と空の本文は公開できず、題名の無い短文は公開できる", () => {
+  expect(check({ title: " ", body: "文" })).toEqual([["error", "empty-title", undefined]]);
+  expect(check({ body: " \n" })).toEqual([["error", "empty-body", undefined]]);
+  expect(check({ kind: "short", title: "", body: "文" })).toEqual([]);
+});
+
+test("公開すると壊れるものを、行番号付きの error にする", () => {
+  const body = [
+    `![x](/blog/media/${unknown})`,
+    `[原寸](/blog/media/${unknown}/640)`,
+    "::product[nothing]",
+    "::product[Bad ID]",
+    "[x](JavaScript:alert(1))",
+    "![x](./local.png)",
+    "::product[usb]\n::product[usb]",
+  ].join("\n\n");
+  expect(check({ body })).toEqual([
+    ["error", "unknown-image", 1],
+    ["error", "unknown-image", 3],
+    ["error", "unknown-product", 5],
+    ["error", "invalid-product", 7],
+    ["error", "unsafe-link", 9],
+    ["error", "unsafe-image", 11],
+    ["error", "invalid-product", 13],
+    ["error", "invalid-product", 14],
+  ]);
+});
+
+test("直したほうがよいものを warning にする", () => {
+  const body = [
+    "# 大見出し",
+    "#### 飛んだ見出し",
+    `![](/blog/media/${known})`,
+    "[x](#無い)",
+    "a <b>c</b>",
+    "```\ncode\n```",
+  ].join("\n\n");
+  expect(check({ body })).toEqual([
+    ["warning", "h1", 1],
+    ["warning", "skipped-heading", 3],
+    ["warning", "empty-alt", 5],
+    ["warning", "broken-anchor", 7],
+    ["warning", "raw-html", 9],
+    ["warning", "code-without-language", 11],
+  ]);
+});

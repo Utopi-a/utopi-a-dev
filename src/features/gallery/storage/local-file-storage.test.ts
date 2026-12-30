@@ -23,12 +23,10 @@ describe("createLocalFileStorage", () => {
     const body = new Uint8Array([7, 8, 9]);
 
     await storage.put({ key: "photos/abc/640.webp", body, contentType: "image/webp" });
-    expect(new Uint8Array((await storage.read({ key: "photos/abc/640.webp" })) ?? [])).toEqual(
-      body,
-    );
+    expect(new Uint8Array((await storage.get({ key: "photos/abc/640.webp" })) ?? [])).toEqual(body);
 
     await storage.remove({ keys: ["photos/abc/640.webp"] });
-    expect(await storage.read({ key: "photos/abc/640.webp" })).toBeNull();
+    expect(await storage.get({ key: "photos/abc/640.webp" })).toBeNull();
   });
 
   it("無いキーを消しても失敗しない", async () => {
@@ -48,7 +46,7 @@ describe("createLocalFileStorage", () => {
     await expect(
       storage.put({ key, body: new Uint8Array([1]), contentType: "image/webp" }),
     ).rejects.toThrow();
-    await expect(storage.read({ key })).rejects.toThrow();
+    await expect(storage.get({ key })).rejects.toThrow();
     await expect(storage.remove({ keys: [key] })).rejects.toThrow();
     expect(await readdir(parent)).toEqual(["outside.webp"]);
   });

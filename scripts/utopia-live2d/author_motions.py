@@ -45,10 +45,10 @@ IDLE_BREATHS = [
     (0.4, 4.0, 0.72), (4.2, 8.1, 0.80), (8.4, 11.9, 0.68), (12.3, 16.0, 0.76), (16.3, 21.2, 1.0),
     (21.9, 25.4, 0.66), (25.6, 29.0, 0.78), (29.1, 31.3, 0.5),
 ]
-# (閉じ始め, 開き終わるまでの秒)。首を振り向ける所に重ね、2 回続くまばたきを混ぜる
+# (閉じ始め, 開き終わるまでの秒, 閉じたときの開き)。首を振り向ける所に重ね、二連のまばたきと浅いまばたきを混ぜる。
 IDLE_BLINKS = [
-    (2.75, 0.28), (6.3, 0.25), (8.35, 0.30), (12.75, 0.25), (13.12, 0.27), (17.05, 0.29),
-    (21.3, 0.27), (23.9, 0.24), (26.0, 0.30), (29.35, 0.26),
+    (2.75, 0.30, 0), (6.3, 0.24, 0.28), (8.35, 0.33, 0), (12.75, 0.25, 0), (13.12, 0.27, 0),
+    (17.05, 0.32, 0), (21.3, 0.29, 0), (23.9, 0.23, 0.35), (26.0, 0.31, 0), (29.35, 0.28, 0),
 ]
 
 NOD_SECONDS = 2.3
@@ -104,10 +104,15 @@ def breath_keys(*, breaths: list[tuple[float, float, float]], delay: float, scal
     return keys + [(IDLE_SECONDS, 0)]
 
 
-def blink_keys(*, blinks: list[tuple[float, float]]) -> Keys:
+def blink_keys(*, blinks: list[tuple[float, float, float]]) -> Keys:
     keys: Keys = [(0, 1)]
-    for start, length in blinks:
-        keys += [(start, 1), (start + 0.08, 0), (start + 0.13, 0), (start + length, 1)]
+    for start, length, opening in blinks:
+        bottom = start + length * 0.32
+        keys += [(start, 1), (bottom, opening)]
+        # まぶたが触れたときだけ閉じたまま一拍置く。
+        if opening == 0:
+            keys.append((bottom + 0.035, 0))
+        keys.append((start + length, 1))
     return keys + [(IDLE_SECONDS, 1)]
 
 

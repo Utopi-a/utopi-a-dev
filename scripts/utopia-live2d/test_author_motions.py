@@ -2,6 +2,7 @@
 
     python3 scripts/utopia-live2d/test_author_motions.py
 """
+import itertools
 import json
 import math
 import subprocess
@@ -169,6 +170,25 @@ class AuthorMotionsTest(unittest.TestCase):
         self.assertLess(min(gaps), 0.6)
         self.assertGreater(max(gaps), 3.5)
         self.assertLess(max(gaps), 6)
+
+    def test_idle_includes_a_shallow_blink_without_holding_the_eye_half_closed(self):
+        eye = self.samples["idle"]["ParamEyeLOpen"]
+        blinks = [list(group) for moving, group in itertools.groupby(eye, lambda v: v < 0.99) if moving]
+        shallow = [blink for blink in blinks if 0.1 < min(blink) < 0.5]
+        self.assertGreaterEqual(len(shallow), 1)
+        for blink in shallow:
+            self.assertLess(len(blink) * FRAME, 0.35)
+
+    def test_expressions_allow_the_eyelids_to_close_during_a_blink(self):
+        model = json.loads((MODEL_DIR / "utopia.model3.json").read_text())
+        for entry in model["FileReferences"]["Expressions"]:
+            expression = json.loads((MODEL_DIR / entry["File"]).read_text())
+            for param in expression["Parameters"]:
+                if param["Id"] in EYES:
+                    with self.subTest(entry["Name"], eye=param["Id"]):
+                        self.assertEqual(param["Blend"], "Multiply")
+                        self.assertLessEqual(0, param["Value"])
+                        self.assertLessEqual(param["Value"], 1)
 
     def test_nod_is_vertical_and_head_pat_is_a_tilt_not_a_refusal(self):
         def reach(name: str, parameter: str) -> float:

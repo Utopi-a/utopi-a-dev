@@ -273,7 +273,7 @@ export function UtopiaLive2DStage({
         const gazeY = coreModel.getParameterValueByIndex(eyeBallYIndex);
         if (gazeY < 0) {
           // 掛け算にして、表情やまばたきが閉じた目は閉じたままにする。
-          // ここで書いた値は描画後にエンジンが破棄するので、次のフレームへ積み重ならない
+          // ここで書いた値はモデル更新後にエンジンが破棄するので、次のフレームへ積み重ならない
           const lidScale = 1 - DOWNWARD_GAZE_LID_RATIO * Math.min(-gazeY, 1);
           for (const index of eyeOpenIndices) {
             coreModel.setParameterValueByIndex(

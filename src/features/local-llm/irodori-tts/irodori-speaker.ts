@@ -8,6 +8,8 @@ import type {
 } from "@/features/local-llm/irodori-tts/irodori-tts-worker";
 import { type IrodoriVoice, UTOPIA_VOICE } from "@/features/local-llm/irodori-tts/utopia-voice";
 
+export type IrodoriSpectrum = { decibels: Float32Array; sampleRate: number };
+
 export type IrodoriSpeaker = {
   /** 文章を文ごとに合成し、前の音声の直後に続けて鳴らす。日本語専用のモデルなので日本語でない文は飛ばす */
   speak: (options: { text: string }) => Promise<void>;
@@ -15,6 +17,8 @@ export type IrodoriSpeaker = {
   stop: () => void;
   /** いま鳴っている音声の大きさ（RMS）。口の動きに使うので毎フレーム読む */
   level: () => number;
+  /** いま鳴っている音声の周波数分布。鳴っていなければ null。decibels は次に読むと上書きされる */
+  spectrum: () => IrodoriSpectrum | null;
   dispose: () => void;
 };
 
@@ -78,8 +82,11 @@ export async function loadIrodoriSpeaker({
   const context = new AudioContext({ sampleRate });
   const analyser = context.createAnalyser();
   analyser.fftSize = 1024;
+  // 周波数分布は鳴っている瞬間の値を返す。既定の平滑化は読む間隔で効き方が変わる
+  analyser.smoothingTimeConstant = 0;
   analyser.connect(context.destination);
   const levelSamples = new Float32Array(analyser.fftSize);
+  const decibels = new Float32Array(analyser.frequencyBinCount);
   const playing = new Set<AudioBufferSourceNode>();
   let playAt = 0;
   // stop() のたびに進め、合成中だった古い文を鳴らさない
@@ -131,6 +138,13 @@ export async function loadIrodoriSpeaker({
         sum += sample * sample;
       }
       return Math.sqrt(sum / levelSamples.length);
+    },
+    spectrum() {
+      if (playing.size === 0) {
+        return null;
+      }
+      analyser.getFloatFrequencyData(decibels);
+      return { decibels, sampleRate };
     },
     stop() {
       generation += 1;

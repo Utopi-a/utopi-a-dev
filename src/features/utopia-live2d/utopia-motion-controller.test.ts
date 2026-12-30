@@ -16,18 +16,21 @@ function createMotion({ random = () => 0.5 }: { random?: () => number } = {}) {
       fps = 60,
       followsGaze = true,
       voiceLevel = 0,
+      voiceRound = 0,
       reducedMotion = false,
     }: {
       seconds: number;
       fps?: number;
       followsGaze?: boolean;
       voiceLevel?: number;
+      voiceRound?: number;
       reducedMotion?: boolean;
     }) {
       const frames = Math.round(seconds * fps);
-      let pose = controller.advance({ seconds: 0, followsGaze, voiceLevel, reducedMotion });
+      const input = { followsGaze, voiceLevel, voiceRound, reducedMotion };
+      let pose = controller.advance({ seconds: 0, ...input });
       for (let frame = 0; frame < frames; frame++) {
-        pose = controller.advance({ seconds: 1 / fps, followsGaze, voiceLevel, reducedMotion });
+        pose = controller.advance({ seconds: 1 / fps, ...input });
       }
       return pose;
     },
@@ -53,10 +56,12 @@ describe("視線の追従", () => {
     const poses = [15, 60, 120].map((fps) => {
       const motion = createMotion();
       motion.lookAt({ x: 0.6, y: -0.4 });
-      return motion.run({ seconds: 0.4, fps, voiceLevel: 0.7 });
+      return motion.run({ seconds: 0.4, fps, voiceLevel: 0.7, voiceRound: 0.8 });
     });
     for (const pose of poses.slice(1)) {
       expect(pose.mouthOpen).toBeCloseTo(poses[0].mouthOpen, 6);
+      expect(pose.mouthRound).toBeCloseTo(poses[0].mouthRound, 6);
+      expect(pose.offsets.ParamBrowLY).toBeCloseTo(poses[0].offsets.ParamBrowLY, 6);
       expect(pose.offsets.ParamEyeBallX).toBeCloseTo(poses[0].offsets.ParamEyeBallX, 6);
       expect(pose.offsets.ParamAngleY).toBeCloseTo(poses[0].offsets.ParamAngleY, 6);
     }
@@ -117,6 +122,19 @@ describe("動きを減らす設定", () => {
     expect(offsets.ParamAngleX).toBe(0);
     expect(offsets.ParamBodyAngleX).toBe(0);
   });
+
+  it("声に合わせて口は動かし、眉と頭は動かさない", () => {
+    const pose = createMotion().run({
+      seconds: 0.5,
+      voiceLevel: 0.8,
+      voiceRound: 1,
+      reducedMotion: true,
+    });
+    expect(pose.mouthOpen).toBeCloseTo(0.8, 3);
+    expect(pose.mouthRound).toBeCloseTo(1, 3);
+    expect(pose.offsets.ParamBrowLY).toBe(0);
+    expect(Math.abs(pose.offsets.ParamAngleY)).toBe(0);
+  });
 });
 
 describe("口の開き", () => {
@@ -127,6 +145,64 @@ describe("口の開き", () => {
     const closed = 1 - motion.run({ seconds: 0.05 }).mouthOpen;
     expect(opened).toBeGreaterThan(closed);
     expect(motion.run({ seconds: 1 }).mouthOpen).toBeCloseTo(0, 3);
+  });
+});
+
+describe("口のすぼめ", () => {
+  it("響きの急な変化をならし、同じ響きが続けばその値に落ち着く", () => {
+    const motion = createMotion();
+    const early = motion.run({ seconds: 1 / 60, voiceLevel: 0.8, voiceRound: 0.7 }).mouthRound;
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(0.35);
+    const settled = motion.run({ seconds: 10, voiceLevel: 0.8, voiceRound: 0.7 }).mouthRound;
+    expect(settled).toBeCloseTo(0.7, 3);
+  });
+
+  it("声が止まると、響きの値が残っていても口は完全に 0 へ戻る", () => {
+    const motion = createMotion();
+    motion.run({ seconds: 1, voiceLevel: 1, voiceRound: 1 });
+    const pose = motion.run({ seconds: 1, voiceLevel: 0, voiceRound: 1 });
+    expect(pose.mouthRound).toBe(0);
+    expect(pose.mouthOpen).toBe(0);
+  });
+
+  it("聞き取れないほど小さい声では、ほとんどすぼめない", () => {
+    const { mouthRound } = createMotion().run({ seconds: 1, voiceLevel: 0.01, voiceRound: 1 });
+    expect(mouthRound).toBeLessThan(0.1);
+  });
+});
+
+describe("声の強弱への反応", () => {
+  it("声を張ると眉が上がって頭が下がり、同じ大きさで話し続けると戻る", () => {
+    const motion = createMotion();
+    const accent = motion.run({ seconds: 0.5, voiceLevel: 0.8 }).offsets;
+    expect(accent.ParamBrowLY).toBeGreaterThan(0.1);
+    expect(accent.ParamBrowRY).toBe(accent.ParamBrowLY);
+    expect(accent.ParamAngleY).toBeLessThan(-1);
+    expect(accent.ParamAngleY).toBeGreaterThan(-4);
+    const steady = motion.run({ seconds: 6, voiceLevel: 0.8 }).offsets;
+    expect(steady.ParamBrowLY).toBeCloseTo(0, 2);
+    expect(steady.ParamAngleY).toBeCloseTo(0, 2);
+  });
+
+  it("1 音ごとの強弱では頭が細かく震えない", () => {
+    const motion = createMotion();
+    const angles: number[] = [];
+    for (let syllable = 0; syllable < 48; syllable++) {
+      for (const voiceLevel of [0.9, 0.1]) {
+        angles.push(motion.run({ seconds: 1 / 15, voiceLevel }).offsets.ParamAngleY);
+      }
+    }
+    const steady = angles.slice(-16);
+    expect(Math.max(...steady) - Math.min(...steady)).toBeLessThan(0.4);
+  });
+
+  it("声が止まると、眉も頭も元へ戻る", () => {
+    const motion = createMotion();
+    motion.run({ seconds: 0.5, voiceLevel: 1 });
+    const { offsets } = motion.run({ seconds: 6 });
+    expect(offsets.ParamBrowLY).toBeCloseTo(0, 2);
+    expect(offsets.ParamAngleY).toBeCloseTo(0, 2);
   });
 });
 

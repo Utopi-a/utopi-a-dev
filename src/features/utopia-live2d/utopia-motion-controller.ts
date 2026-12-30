@@ -21,17 +21,32 @@ const REST_GLANCE = { x: 0.12, y: 0.06, minSeconds: 1.2, maxSeconds: 3.6 } as co
 /** 口が開く・閉じるときの時定数（秒）。閉じるほうを遅くして、音の切れ目で口がばたつかないようにする */
 const MOUTH_SECONDS = { open: 0.035, close: 0.09 } as const;
 
+/** 口をすぼめる・戻すときの時定数（秒）。1 音（0.1〜0.15 秒）の中で形が決まり、測定の細かい揺れは残らない長さ */
+const ROUND_SECONDS = 0.06;
+/** すぼめ具合をそのまま使い始める声の大きさ。これより小さい声は雑音と区別しにくいので、割り引いて使う */
+const ROUND_FULL_LEVEL = 0.15;
+
+/**
+ * 声の強調。すばやく追う値とゆっくり追う値の差を取るので、張った瞬間だけ動き、同じ大きさで話し続けると戻る。
+ * 速さ（1/秒）は 1 音ごとの強弱をならす遅さにし、頭が細かく震えないようにする
+ */
+const EMPHASIS_SPEED = { voice: 6, average: 1.5 } as const;
+/** 強調 1 あたりの量。頭は度で、下向きが負。眉は上げるだけで、声が弱まっても下げない */
+const EMPHASIS_RANGE = { headY: -4, brow: 0.45 } as const;
+
 /** 顔から見た向き。各軸 -1〜1 で、x は画面の右、y は上が正 */
 export type GazeDirection = { x: number; y: number };
 
 /** モーションが書いた値に足す量。キーはモデルのパラメータ ID */
-export type GazeOffsets = {
+export type MotionOffsets = {
   ParamEyeBallX: number;
   ParamEyeBallY: number;
   ParamAngleX: number;
   ParamAngleY: number;
   ParamBodyAngleX: number;
   ParamBodyAngleY: number;
+  ParamBrowLY: number;
+  ParamBrowRY: number;
 };
 
 type Follower = { value: number; velocity: number };
@@ -46,6 +61,22 @@ function follow(
   const decay = Math.exp(-speed * seconds);
   follower.value = target + (distance + drift) * decay;
   follower.velocity = (follower.velocity - speed * drift) * decay;
+}
+
+/** 指数的に近づける。止まったあとに微小な値が残らないよう、0 へ向かうときは最後に 0 で止める */
+function approach({
+  value,
+  target,
+  seconds,
+  timeConstant,
+}: {
+  value: number;
+  target: number;
+  seconds: number;
+  timeConstant: number;
+}) {
+  const next = target + (value - target) * Math.exp(-seconds / timeConstant);
+  return target === 0 && next < 0.001 ? 0 : next;
 }
 
 function createFollowerPair() {
@@ -76,6 +107,9 @@ export function createUtopiaMotionController({
   let restGlance = FRONT;
   let secondsUntilGlance: number = REST_GLANCE.minSeconds;
   let mouthOpen = 0;
+  let mouthRound = 0;
+  const voice: Follower = { value: 0, velocity: 0 };
+  const averageVoice: Follower = { value: 0, velocity: 0 };
 
   function advanceRestGlance(seconds: number) {
     secondsUntilGlance -= seconds;
@@ -103,13 +137,16 @@ export function createUtopiaMotionController({
       seconds,
       followsGaze,
       voiceLevel,
+      voiceRound,
       reducedMotion,
     }: {
       seconds: number;
       followsGaze: boolean;
       voiceLevel: number;
+      /** 声の響きから見積もった口のすぼめ具合 0〜1 */
+      voiceRound: number;
       reducedMotion: boolean;
-    }): { offsets: GazeOffsets; mouthOpen: number } {
+    }): { offsets: MotionOffsets; mouthOpen: number; mouthRound: number } {
       secondsUntilRelease -= seconds;
       if (secondsUntilRelease <= 0) {
         gazeTarget = null;
@@ -127,19 +164,38 @@ export function createUtopiaMotionController({
       head.follow({ target: bodyTarget, speed: FOLLOW_SPEED.head, seconds });
       torso.follow({ target: bodyTarget, speed: FOLLOW_SPEED.torso, seconds });
 
-      const mouthSeconds = voiceLevel > mouthOpen ? MOUTH_SECONDS.open : MOUTH_SECONDS.close;
-      mouthOpen = voiceLevel + (mouthOpen - voiceLevel) * Math.exp(-seconds / mouthSeconds);
+      mouthOpen = approach({
+        value: mouthOpen,
+        target: voiceLevel,
+        seconds,
+        timeConstant: voiceLevel > mouthOpen ? MOUTH_SECONDS.open : MOUTH_SECONDS.close,
+      });
+      mouthRound = approach({
+        value: mouthRound,
+        target: voiceRound * Math.min(1, voiceLevel / ROUND_FULL_LEVEL),
+        seconds,
+        timeConstant: ROUND_SECONDS,
+      });
+
+      const emphasisTarget = reducedMotion ? 0 : voiceLevel;
+      follow(voice, { target: emphasisTarget, speed: EMPHASIS_SPEED.voice, seconds });
+      follow(averageVoice, { target: emphasisTarget, speed: EMPHASIS_SPEED.average, seconds });
+      const emphasis = voice.value - averageVoice.value;
+      const browLift = Math.max(0, emphasis) * EMPHASIS_RANGE.brow;
 
       return {
         offsets: {
           ParamEyeBallX: eye.x.value * RANGE.eye - head.x.value * RANGE.eyeRecenter,
           ParamEyeBallY: eye.y.value * RANGE.eye - head.y.value * RANGE.eyeRecenter,
           ParamAngleX: head.x.value * RANGE.headX,
-          ParamAngleY: head.y.value * RANGE.headY,
+          ParamAngleY: head.y.value * RANGE.headY + emphasis * EMPHASIS_RANGE.headY,
           ParamBodyAngleX: torso.x.value * RANGE.torsoX,
           ParamBodyAngleY: torso.y.value * RANGE.torsoY,
+          ParamBrowLY: browLift,
+          ParamBrowRY: browLift,
         },
         mouthOpen,
+        mouthRound,
       };
     },
   };

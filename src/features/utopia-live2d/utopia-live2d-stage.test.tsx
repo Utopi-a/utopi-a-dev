@@ -24,6 +24,11 @@ const parameterIds = [
   "ParamBodyAngleX",
   "ParamBodyAngleY",
   "ParamMouthOpenY",
+  "ParamMouthRound",
+  "ParamMouthO",
+  "ParamMouthForm",
+  "ParamBrowLY",
+  "ParamBrowRY",
   "ParamEyeLOpen",
   "ParamEyeROpen",
 ];
@@ -142,22 +147,28 @@ vi.mock("untitled-pixi-live2d-engine/cubism", () => ({
 function renderStage({
   followsCursor = true,
   voiceLevel = 0,
+  voiceRound = 0,
 }: {
   followsCursor?: boolean;
   voiceLevel?: number;
+  voiceRound?: number;
 } = {}) {
   const handleRef = { current: null as Live2DStageHandle | null };
   const speechLevelRef = { current: 0 };
+  const speechRoundRef = { current: 0 };
+  const voiceLevelRef = { current: voiceLevel };
   const view = render(
     <UtopiaLive2DStage
       handleRef={handleRef}
       speechLevelRef={speechLevelRef}
-      voiceLevelRef={{ current: voiceLevel }}
+      speechRoundRef={speechRoundRef}
+      voiceLevelRef={voiceLevelRef}
+      voiceRoundRef={{ current: voiceRound }}
       followCursorRef={{ current: followsCursor }}
       reactionExpression="shy"
     />,
   );
-  return { ...view, handleRef, speechLevelRef };
+  return { ...view, handleRef, voiceLevelRef, speechLevelRef, speechRoundRef };
 }
 
 async function renderReadyStage(options?: Parameters<typeof renderStage>[0]) {
@@ -404,6 +415,58 @@ describe("口", () => {
       writeExpression: () => model.values.set("ParamMouthOpenY", 1),
     });
     expect(drawn.get("ParamMouthOpenY")).toBe(1);
+  });
+});
+
+describe("口のすぼめ", () => {
+  it("マイクの響きに合わせてすぼめ、積み重ならず、声が止まると 0 に戻る", async () => {
+    const { model, voiceLevelRef } = await renderReadyStage({ voiceLevel: 0.6, voiceRound: 0.7 });
+    expect(runFrames(model, { seconds: 1 }).get("ParamMouthRound")).toBeCloseTo(0.7, 3);
+    expect(runFrames(model, { seconds: 5 }).get("ParamMouthRound")).toBeCloseTo(0.7, 3);
+    voiceLevelRef.current = 0;
+    expect(runFrames(model, { seconds: 1 }).get("ParamMouthRound")).toBe(0);
+  });
+
+  it("マイクと読み上げが重なったら、大きいほうの響きに合わせる", async () => {
+    const { model, speechLevelRef, speechRoundRef } = await renderReadyStage({
+      voiceLevel: 0.4,
+      voiceRound: 1,
+    });
+    speechLevelRef.current = 0.8;
+    speechRoundRef.current = 0.2;
+    expect(runFrames(model, { seconds: 1 }).get("ParamMouthRound")).toBeCloseTo(0.2, 3);
+    speechLevelRef.current = 0.3;
+    expect(runFrames(model, { seconds: 1 }).get("ParamMouthRound")).toBeCloseTo(1, 3);
+  });
+
+  it.each([
+    { name: "驚きの丸い口が出ている間はすぼめない", surprise: 1, form: 0, expected: 0 },
+    { name: "驚きへの切り替え中は残りの分だけすぼめる", surprise: 0.25, form: 0, expected: 0.75 },
+    { name: "笑顔では控えめにすぼめる", surprise: 0, form: 1, expected: 0.6 },
+    { name: "むすっとした口ではそのまますぼめる", surprise: 0, form: -1, expected: 1 },
+  ])("$name", async ({ surprise, form, expected }) => {
+    const { model } = await renderReadyStage({ voiceLevel: 0.8, voiceRound: 1 });
+    const drawn = runFrames(model, {
+      seconds: 1,
+      writeExpression: () => {
+        model.values.set("ParamMouthO", surprise);
+        model.values.set("ParamMouthForm", form);
+      },
+    });
+    expect(drawn.get("ParamMouthRound")).toBeCloseTo(expected, 3);
+    expect(drawn.get("ParamMouthO")).toBe(surprise);
+  });
+});
+
+describe("声の強弱への反応", () => {
+  it("眉と頭に足した値が積み重ならず、話し続けると元の姿勢に戻る", async () => {
+    const { model } = await renderReadyStage({ voiceLevel: 0.8 });
+    const accent = runFrames(model, { seconds: 0.5 });
+    expect(accent.get("ParamBrowLY")).toBeGreaterThan(0.1);
+    expect(accent.get("ParamAngleY")).toBeLessThan(-1);
+    const steady = runFrames(model, { seconds: 6 });
+    expect(steady.get("ParamBrowLY")).toBeCloseTo(0, 2);
+    expect(steady.get("ParamAngleY")).toBeCloseTo(0, 2);
   });
 });
 

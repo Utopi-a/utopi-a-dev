@@ -26,7 +26,11 @@ function sitePages(): SitePage[] {
           `リンク: ${socialLinks.map(({ label, href }) => `${label}（${href}）`).join("、")}`,
         ].join("\n"),
     },
-    { path: "/blog", title: "Blog", summary: "ブログ（記事はまだない。準備中）" },
+    {
+      path: "/blog",
+      title: "Blog",
+      summary: "ブログ。このサイトの記事と短文、Zenn と note に書いた記事の一覧",
+    },
     {
       path: "/work",
       title: "Works",

@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { siteProfile } from "@/features/portfolio/site-config";
 
 export const siteMetadataConfig = {
-  siteUrl: "https://utopi-a.dev",
+  siteUrl: "https://www.utopi-a.dev",
   applicationName: "utopi-a.dev",
   title: {
     default: "utopi-a.dev | ゆーとぴあ",
@@ -32,6 +32,9 @@ export const siteMetadataConfig = {
   keywords: ["ポートフォリオ", "ブログ", "ゆーとぴあ", "utopi-a", "フルスタック"],
 } as const;
 
+/** ページで canonical を指定すると alternates ごと置き換わるので、そのページでも一緒に渡す。 */
+export const feedAlternates = { "application/rss+xml": "/blog/feed.xml" };
+
 export function buildRootMetadata(): Metadata {
   const { openGraphImage } = siteMetadataConfig;
 
@@ -42,6 +45,7 @@ export function buildRootMetadata(): Metadata {
     description: siteMetadataConfig.description,
     keywords: [...siteMetadataConfig.keywords],
     creator: siteMetadataConfig.creator,
+    alternates: { types: feedAlternates },
     authors: [{ name: siteMetadataConfig.creator, url: siteMetadataConfig.siteUrl }],
     icons: {
       icon: [

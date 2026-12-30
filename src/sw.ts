@@ -4,6 +4,7 @@
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { NetworkOnly, Serwist } from "serwist";
+import { isBlogPath, removeBlogResponses } from "@/features/blog/service-worker/blog-responses";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -24,7 +25,8 @@ const serwist = new Serwist({
       // 再生中の曲は残り時間を相対値で返すため、保存した応答を返すと期限が延び続ける。
       matcher: ({ sameOrigin, url: { pathname } }) =>
         sameOrigin &&
-        (pathname.startsWith("/api/ammo-ledger/") ||
+        (isBlogPath({ pathname }) ||
+          pathname.startsWith("/api/ammo-ledger/") ||
           pathname === "/api/music" ||
           pathname.startsWith("/api/music/") ||
           (pathname.startsWith("/lab/ammo-ledger") && pathname !== "/lab/ammo-ledger/~offline")),
@@ -37,11 +39,18 @@ const serwist = new Serwist({
       {
         url: "/lab/ammo-ledger/~offline",
         matcher({ request }) {
-          return request.destination === "document";
+          return (
+            request.destination === "document" &&
+            !isBlogPath({ pathname: new URL(request.url).pathname })
+          );
         },
       },
     ],
   },
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(removeBlogResponses({ caches: self.caches, origin: self.location.origin }));
 });
 
 serwist.addEventListeners();

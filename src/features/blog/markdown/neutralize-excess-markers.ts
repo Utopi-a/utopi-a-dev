@@ -39,7 +39,12 @@ export function neutralizeExcessMarkers({ body }: { body: string }): {
 
 function neutralizeBrackets(chunk: string) {
   let depth = 0;
-  return chunk.replace(/[[\]]/g, (bracket) => {
+  const lastClose = chunk.lastIndexOf("]");
+  return chunk.replace(/[[\]]/g, (bracket, offset: number) => {
+    // 閉じる角括弧がない長い段落では、脚注の書きかけ一つでも解析時間が文字数の二乗に比例する。
+    if (offset > lastClose && chunk.length - offset > 4000 && chunk[offset - 1] !== "\\") {
+      return toPlaceholder(bracket);
+    }
     if (bracket === "[") depth += 1;
     const isExcess = depth > MAX_BRACKET_DEPTH;
     if (bracket === "]" && depth > 0) depth -= 1;

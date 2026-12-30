@@ -23,6 +23,7 @@ pnpm test:blog-e2e
 | `confidentiality.spec.ts` | 匿名と持ち主でない利用者に下書きが漏れないこと |
 | `service-worker.spec.ts` | CacheStorage にブログの応答が残らないこと |
 | `markdown.spec.ts` | 記法の表示、コードのコピー、横のはみ出し |
+| `writing.spec.ts` | 脚注の挿入・再利用と往復、書式と表、短文の誤送信防止、タグ候補 |
 | `image-optimizer.spec.ts` | 記事の画像が画像変換の cache に入らないこと、既存の画像の縮小 |
 | `products.spec.ts` | 商品のクリック数、広告リンクの非表示 |
 | `embeds.spec.ts` | 記事と短文の埋め込み、表示前の外部通信の抑止、商品登録なしのカード、広告を出さない設定と RSS |

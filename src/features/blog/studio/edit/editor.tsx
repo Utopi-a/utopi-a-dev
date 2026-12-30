@@ -13,6 +13,8 @@ import { type CardInput, toCardInput } from "./build-card-markdown";
 import { CardDialog } from "./card-dialog";
 import { imageFiles } from "./image-files";
 import { insertText, surroundWithBlankLines } from "./insert-text";
+import { markdownKeyDown } from "./markdown-input";
+import { MarkdownTools } from "./markdown-tools";
 import { ProductPickerDialog } from "./product-picker-dialog";
 import { ruledFieldClass } from "./ruled-field-class";
 import { SlugField } from "./slug-field";
@@ -25,11 +27,13 @@ export function Editor({
   post,
   draft,
   products,
+  tagSuggestions,
   onSlugChanged,
 }: {
   post: Pick<BlogPostDetail, "id" | "kind" | "slug" | "publishedAt">;
   draft: Draft;
   products: BlogProduct[];
+  tagSuggestions?: string[];
   onSlugChanged: (slug: string) => void;
 }) {
   const id = useId();
@@ -86,8 +90,12 @@ export function Editor({
       <section
         aria-label="編集"
         className="flex min-w-0 flex-col gap-5"
-        onCompositionStart={draft.handleCompositionStart}
-        onCompositionEnd={draft.handleCompositionEnd}
+        onCompositionStart={(event) => {
+          if (event.currentTarget.contains(event.target as Node)) draft.handleCompositionStart();
+        }}
+        onCompositionEnd={(event) => {
+          if (event.currentTarget.contains(event.target as Node)) draft.handleCompositionEnd();
+        }}
       >
         {post.kind === "article" ? (
           <>
@@ -119,6 +127,7 @@ export function Editor({
             <TagsField
               id={`${id}-tags`}
               tags={content.tags}
+              suggestions={tagSuggestions}
               onChange={(tags) => change({ tags })}
             />
           </div>
@@ -178,7 +187,14 @@ export function Editor({
               </Button>
             </div>
           </div>
+          <fieldset
+            aria-label="本文の書式"
+            className="@container -mx-1 flex flex-wrap items-center border-t text-muted-foreground"
+          >
+            <MarkdownTools textareaRef={textareaRef} />
+          </fieldset>
           <Textarea
+            onKeyDown={markdownKeyDown}
             ref={textareaRef}
             id={`${id}-body`}
             value={content.body}

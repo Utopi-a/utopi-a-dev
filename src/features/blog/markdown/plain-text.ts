@@ -12,7 +12,7 @@ export function toPlainText({ body }: { body: string }): string {
   return collectText(parseMarkdown({ body })).replace(/\s+/g, " ").trim();
 }
 
-function collectText(node: Nodes): string {
+export function collectText(node: Nodes): string {
   switch (node.type) {
     case "text":
     case "inlineCode":

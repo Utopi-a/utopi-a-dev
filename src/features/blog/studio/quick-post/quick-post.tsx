@@ -10,6 +10,8 @@ import { cn } from "@/lib/cn";
 import { callAction } from "../call-action";
 import { createDeviceCopyKey } from "../device-copies";
 import { imageFiles } from "../edit/image-files";
+import { markdownKeyDown } from "../edit/markdown-input";
+import { MarkdownTools } from "../edit/markdown-tools";
 import { StudioDialog } from "../studio-dialog";
 import { composeShortBody } from "./compose-short-body";
 import {
@@ -44,6 +46,7 @@ export function QuickPost({
   const [isDragging, setIsDragging] = useState(false);
   const isSendingRef = useRef(false);
   const draftRef = useRef<QuickDraft | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const store = useCallback(
@@ -224,6 +227,8 @@ export function QuickPost({
         >
           <Textarea
             aria-label="短文"
+            ref={textareaRef}
+            onKeyDown={markdownKeyDown}
             autoFocus
             value={draft?.text ?? ""}
             // 送信中に書き足すと、その分が公開されずに消える
@@ -241,6 +246,8 @@ export function QuickPost({
             onRetry={retry}
             onRemove={remove}
           />
+        </div>
+        <div className="mt-2 -ml-2.5 flex flex-wrap items-center text-muted-foreground">
           <input
             ref={fileInputRef}
             type="file"
@@ -254,13 +261,14 @@ export function QuickPost({
           />
           <Button
             variant="ghost"
-            className="mt-2 -ml-2.5 h-11 px-2.5"
+            className="h-11 px-2.5"
             disabled={isSending}
             onClick={() => fileInputRef.current?.click()}
           >
             <ImagePlusIcon aria-hidden />
             写真
           </Button>
+          <MarkdownTools compact disabled={isSending} textareaRef={textareaRef} />
         </div>
         {draft?.isSeparatePost ? (
           <p role="alert" className="mt-2 text-sm">

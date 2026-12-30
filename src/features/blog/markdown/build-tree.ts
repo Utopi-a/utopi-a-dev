@@ -155,7 +155,7 @@ export function buildTree({
     footnoteLabel: "脚注",
     footnoteLabelProperties: {},
     // 異体字セレクタが無いと iOS で絵文字になる
-    footnoteBackContent: "↩\ufe0e",
+    footnoteBackContent: (_, repeat) => (repeat > 1 ? `↩\ufe0e${repeat}` : "↩\ufe0e"),
     footnoteBackLabel: (index, repeat) =>
       `本文の脚注 ${index + 1}${repeat > 1 ? ` の ${repeat} か所目` : ""} へ戻る`,
   });

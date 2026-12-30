@@ -1,6 +1,7 @@
 import type { Nodes, Root } from "mdast";
 import { visit } from "unist-util-visit";
 import { buildTree } from "@/features/blog/markdown/build-tree";
+import { checkFootnotes } from "@/features/blog/markdown/check-footnotes";
 import { getSource } from "@/features/blog/markdown/parse-markdown";
 import type { BlogContent, BlogPostKind } from "@/features/blog/model";
 
@@ -34,7 +35,10 @@ export function checkPost({
   }
 
   const result = buildTree({ kind, body });
-  const bodyIssues = checkSource({ body, tree: result.source });
+  const bodyIssues = [
+    ...checkSource({ body, tree: result.source }),
+    ...checkFootnotes({ body, tree: result.source }),
+  ];
   for (const { id, line } of [...result.images, ...result.linkedImages]) {
     if (knownAssetIds.has(id)) continue;
     const message = `画像「${id}」は登録されていません`;

@@ -298,6 +298,9 @@
 .blog-prose :is([data-footnotes] li, [data-footnote-ref]) {
   scroll-margin-top: 6rem;
 }
+.blog-prose :is([data-footnotes] li, [data-footnote-ref]):target {
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+}
 .blog-prose [data-footnotes] li p {
   margin: 0.3em 0;
 }

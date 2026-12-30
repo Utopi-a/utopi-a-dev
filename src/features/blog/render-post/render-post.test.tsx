@@ -242,3 +242,39 @@ test("広告を出さないとき、見出しの URL が目次やアンカーに
   expect(html).not.toContain("amzn");
   expect(html).toContain("Amazon");
 });
+
+test("Amazon の参加表記は、タグを設定して Amazon の広告を載せた記事だけに出る", async () => {
+  const statement = "適格販売により収入を得ています";
+  vi.stubEnv("AMAZON_CREATORS_PARTNER_TAG", "example-22");
+  expect((await render({ body: shortUrl })).html).toContain(statement);
+  expect((await render({ body: plainUrl })).html).not.toContain(statement);
+  expect((await render({ body: "::ad[傘](https://shop.example/test)" })).html).not.toContain(
+    statement,
+  );
+  vi.stubEnv("AMAZON_CREATORS_PARTNER_TAG", undefined);
+  expect((await render({ body: shortUrl })).html).not.toContain(statement);
+});
+
+test("通常 URL の公式埋め込みは公開してから読み込み、カード指定ならリンクを残す", async () => {
+  const body = "https://speakerdeck.com/jnunemaker/atom";
+  const src = "https://speakerdeck.com/player/31f86a9069ae0132dede22511952b5a3";
+  expect((await render({ body, isPreview: true })).html).not.toContain("<iframe");
+  expect(getLinkMetadata).not.toHaveBeenCalled();
+  getLinkMetadata.mockResolvedValueOnce({
+    embed: { provider: "Speaker Deck", size: "landscape", title: "スライド", src },
+  });
+  expect((await render({ body })).html).toContain(`src="${src}"`);
+  expect(getLinkMetadata).toHaveBeenCalledWith({ href: body, preferCard: false });
+  expect((await render({ body: `::card[資料](${body})` })).html).not.toContain("<iframe");
+  expect(getLinkMetadata).toHaveBeenCalledWith({ href: body, preferCard: true });
+});
+
+test("Apple Music の提携リンクは公式プレーヤーと広告表記を両立する", async () => {
+  const body = "https://music.apple.com/jp/album/example/1234567890?at=1000abc";
+  const { html, links, disclosures } = await render({ body });
+  expect(html).toContain('src="https://embed.music.apple.com/jp/album/example/1234567890"');
+  expect(links).toEqual([{ href: body, rel: "sponsored nofollow noopener" }]);
+  expect(disclosures).toBe(1);
+  vi.stubEnv("BLOG_AFFILIATE_ENABLED", "false");
+  expect((await render({ body })).html).not.toContain("music.apple.com");
+});

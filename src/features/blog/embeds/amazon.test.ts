@@ -88,10 +88,14 @@ afterEach(() => {
 });
 
 describe("getAmazonMetadata", () => {
-  it("公式の形式で日本の商品を照会し、商品名と画像の URL だけを返す", async () => {
+  it("公式の形式で日本の商品を照会し、商品名と画像と公式の詳細リンクを返す", async () => {
     const { fetchMock, requests } = stubAmazon({ items: itemsReply(item()) });
 
-    expect(await getMetadata()).toEqual({ title: "Echo Show 5", image: IMAGE });
+    expect(await getMetadata()).toEqual({
+      title: "Echo Show 5",
+      image: IMAGE,
+      detailPageURL: item().detailPageURL,
+    });
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([TOKEN_URL, ITEMS_URL]);
     expect(requests(TOKEN_URL)[0]).toMatchObject({
@@ -125,6 +129,20 @@ describe("getAmazonMetadata", () => {
     });
   });
 
+  it.each([
+    undefined,
+    `https://www.amazon.co.jp.example.com/dp/${ASIN}?tag=${TAG}`,
+    `https://example@www.amazon.co.jp/dp/${ASIN}?tag=${TAG}`,
+    `https://www.amazon.co.jp/dp/${OTHER_ASIN}?tag=${TAG}`,
+    `https://www.amazon.co.jp/dp/${ASIN}?tag=other-22`,
+    `https://www.amazon.co.jp/dp/${ASIN}?tag=${TAG}&tag=other-22`,
+    `https://www.amazon.co.jp/gp/redirect.html?tag=${TAG}`,
+    `http://www.amazon.co.jp/dp/${ASIN}?tag=${TAG}`,
+  ])("商品の公式リンクを確認できなければ API のカードに差し替えない %s", async (detailPageURL) => {
+    stubAmazon({ items: itemsReply({ ...item(), detailPageURL }) });
+    expect(await getMetadata()).toBeNull();
+  });
+
   it("GetItems の文書にある itemResults の形も読む", async () => {
     stubAmazon({
       items: () =>
@@ -133,7 +151,11 @@ describe("getAmazonMetadata", () => {
           itemResults: { items: [item()] },
         }),
     });
-    expect(await getMetadata()).toEqual({ title: "Echo Show 5", image: IMAGE });
+    expect(await getMetadata()).toEqual({
+      title: "Echo Show 5",
+      image: IMAGE,
+      detailPageURL: item().detailPageURL,
+    });
   });
 
   it.each([
@@ -175,14 +197,17 @@ describe("getAmazonMetadata", () => {
     "javascript:alert(1)",
   ])("Amazon の画像でない %s は捨て、商品名は返す", async (image) => {
     stubAmazon({ items: itemsReply(item({ image })) });
-    expect(await getMetadata()).toEqual({ title: "Echo Show 5" });
+    expect(await getMetadata()).toEqual({
+      title: "Echo Show 5",
+      detailPageURL: item().detailPageURL,
+    });
   });
 
   it("商品名が無ければ画像だけ、どちらも無ければ null を返す", async () => {
     stubAmazon({
       items: itemsReply(item({ title: null }), item({ asin: OTHER_ASIN, title: " ", image: null })),
     });
-    expect(await getMetadata()).toEqual({ image: IMAGE });
+    expect(await getMetadata()).toEqual({ image: IMAGE, detailPageURL: item().detailPageURL });
     expect(await getMetadata({ asin: OTHER_ASIN })).toBeNull();
   });
 
@@ -270,7 +295,11 @@ describe("getAmazonMetadata", () => {
 
     stubAmazon({ items: itemsReply(item()) });
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
-    expect(await getMetadata()).toEqual({ title: "Echo Show 5", image: IMAGE });
+    expect(await getMetadata()).toEqual({
+      title: "Echo Show 5",
+      image: IMAGE,
+      detailPageURL: item().detailPageURL,
+    });
   });
 
   it("無効になったトークンは次の照会で取り直す", async () => {

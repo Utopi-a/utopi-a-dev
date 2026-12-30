@@ -2,7 +2,7 @@ import type { Element, ElementContent, Root } from "hast";
 import { toString as toText } from "hast-util-to-string";
 import type { ReactNode } from "react";
 import { SKIP, visit } from "unist-util-visit";
-import { isCardUrl } from "@/features/blog/markdown/media-url";
+import { findImageAssetId, isCardUrl } from "@/features/blog/markdown/media-url";
 import type { CardDirective } from "@/features/blog/markdown/parse-markdown";
 import type { BlogPostKind } from "@/features/blog/model";
 
@@ -11,6 +11,7 @@ export type BodyLink = {
   href: string;
   /** `[名前](URL)` の名前。URL をそのまま書いたリンクには無い */
   label?: string;
+  imageId?: string;
   /** `::card[名前](URL)` か `::ad[名前](URL)` で書かれている */
   card?: CardDirective;
   /** 前後に文章が無く、カードや埋め込みに置き換えてよい */
@@ -154,7 +155,17 @@ function findStandaloneLink({
   if (nodes.length !== 1 || node.type !== "element" || !node.position) return null;
   const link = toBodyLink({ node, body, isStandalone: true });
   if (!link || !isCardUrl(link.href)) return null;
-  // 装飾や画像のある名前は、カードにすると失われる
+  const [image] = node.children;
+  if (
+    link.card &&
+    node.children.length === 1 &&
+    image?.type === "element" &&
+    image.tagName === "img"
+  ) {
+    const id = findImageAssetId(String(image.properties.src));
+    if (id) return { ...link, imageId: id, label: String(image.properties.alt ?? "") };
+  }
+  // 通常のリンクでは装飾や画像を残す
   const isPlain = node.children.every(({ type }) => type === "text");
   return isPlain || link.card ? link : null;
 }

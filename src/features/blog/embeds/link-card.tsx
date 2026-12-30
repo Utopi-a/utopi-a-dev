@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from "lucide-react";
+import { ExternalLinkIcon, ShoppingBagIcon } from "lucide-react";
 import { LinkCardImage } from "@/features/blog/embeds/link-card-image";
 import type { describeMerchant } from "@/features/blog/embeds/merchant";
 import type { getLinkMetadata } from "@/features/blog/embeds/metadata";
@@ -34,8 +34,15 @@ export function LinkCard({
           : `${title}（${domain}、新しいタブで開く）`
       }
       className="blog-link-card"
+      data-product={merchant ? "" : undefined}
     >
-      {metadata?.image ? <LinkCardImage src={metadata.image} /> : null}
+      {metadata?.image ? (
+        <LinkCardImage key={metadata.image} src={metadata.image} />
+      ) : merchant ? (
+        <span className="blog-shop-symbol" aria-hidden>
+          <ShoppingBagIcon />
+        </span>
+      ) : null}
       <span className="blog-link-card-body">
         <span className="blog-link-card-title">{title}</span>
         {metadata?.description ? (

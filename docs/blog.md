@@ -107,19 +107,24 @@ https://zenn.dev/utopi_a
 ::ad[愛用の折りたたみ傘](https://shop.example.com/umbrella?ref=demo)
 ```
 
-URL だけなら、対応する動画や音楽はプレーヤー、SNS の投稿は埋め込み、その他のページはリンクカードになります。`::card` なら動画もカードにでき、角括弧に書いた題名が優先されます。判別できない広告は「広告リンク」にチェックするか、`::ad` を使ってください。リンク先が書き換わることはありません。
+URL だけなら、対応する動画や音楽はプレーヤー、SNS の投稿は埋め込み、その他のページはリンクカードになります。`::card` なら動画もカードにでき、角括弧に書いた題名が優先されます。判別できない広告は「広告リンク」にチェックするか、`::ad` を使ってください。読者が押すリンクには、原稿の URL を使います。Amazon の公式 API で商品情報を取得できた場合だけ、同じ商品とタグを指す公式リンクに切り替えます。
 
 | 種類 | 主な対応先と条件 |
 | --- | --- |
-| 動画 | YouTube（短縮 URL、ショート、開始位置、再生リストを含む）、Vimeo、ニコニコ動画、TikTok |
-| 音楽・音声 | Spotify、Apple Music、Apple Podcasts、SoundCloud、Mixcloud |
-| 投稿 | X（Twitter）、Instagram、Threads、Facebook、Reddit、note、Mastodon の一部、Bluesky の DID 形式 |
-| 資料・地図 | Google ドキュメント、スライド、スプレッドシートのウェブ公開用 URL、Google フォーム、Google マイマップ、Google マップの埋め込み用 URL、ドクセル、Speaker Deck と SlideShare のプレーヤー用 URL |
-| 制作・開発 | Figma、CodePen、CodeSandbox、StackBlitz、Scratch |
+| 動画・配信 | YouTube（ショート、開始位置、再生リストを含む）、Vimeo、ニコニコ動画、ニコニコ生放送、TikTok、Twitch、Kick、ツイキャスの配信、bilibili、Streamable、Loom、TED、Internet Archive、Dailymotion のプレーヤー用 URL |
+| 音楽 | Spotify、Apple Music、Amazon Music、SoundCloud、Mixcloud、Deezer、TIDAL、Audiomack、Bandcamp のプレーヤー用 URL |
+| ラジオ・ポッドキャスト | Apple Podcasts、stand.fm、Voicy、Radiotalk、LISTEN、Acast、Audioboom、Podbean、Spreaker、Transistor |
+| 投稿・画像 | X（Twitter）、Instagram、Threads、Facebook、Reddit、note、Bluesky、LinkedIn、Telegram、Pinterest、GIPHY、一部の Mastodon と Misskey |
+| 資料 | Speaker Deck、SlideShare、ドクセル、Canva の閲覧用 URL、Google ドライブのファイル、Google ドキュメント・スライド・スプレッドシートのウェブ公開用 URL |
+| 共同作業・予約 | Miro、Notion、Padlet、Airtable、Google フォーム、Google カレンダー、Calendly、Tally、Typeform |
+| グラフ | Datawrapper、Flourish、Our World in Data、Tableau Public、Power BI、Looker Studio |
+| 地図・ルート | 地理院地図、OpenStreetMap、Google マイマップ、Google マップの埋め込み用 URL、Strava、komoot、Ride with GPS |
+| 開発 | CodePen、CodeSandbox、StackBlitz、JSFiddle、.NET Fiddle、Svelte Playground、Observable、marimo、asciinema、Hugging Face Spaces |
+| デザイン・作品 | Figma、Excalidraw の閲覧用 URL、Sketchfab、Spline、LottieFiles、OpenProcessing、p5.js Web Editor、Scratch、itch.io |
 
-各サービスのすべての URL に対応しているわけではありません。通常の共有 URL から埋め込み先を特定できない場合はカードになります。提供元が表示を制限しているときも元のページを開けます。
+対応するのは各サービスが埋め込みに使える公開 URL の一部です。共有リンクに編集権限や閲覧用の鍵が含まれていないか、投稿前に確かめてください。通常の共有 URL から埋め込み先を特定できない場合はカードになります。提供元が表示を制限しているときも元のページを開けます。
 
-下書きの URL を外部へ送らないよう、プレビューでは外部の題名や画像を取得しません。プレーヤーや投稿は表示ボタンを押したときだけ読み込みます。公開後はリンク先の題名や説明、画像を取得できる場合に表示します。初回の取得を待たずに本文が読めるよう、まず URL から作ったカードを出します。取得するのは記事ごとに最大 8 件、短文ごとに最大 2 件です。
+下書きの URL を外部へ送らないよう、プレビューでは外部の題名や画像を取得しません。プレーヤーや投稿は表示ボタンを押したときだけ読み込みます。共有 URL から提供元への問い合わせが必要な Speaker Deck、SlideShare、Bluesky の投稿は公開後に埋め込みに変わります。公開後はリンク先の題名や説明、画像を取得できる場合に表示します。初回の取得を待たずに本文が読めるよう、まず URL から作ったカードを出します。取得するのは記事ごとに最大 8 件、短文ごとに最大 2 件です。
 
 公開記事の末尾では、記事の URL または Markdown のリンクをコピーできます。端末の共有機能が使える場合は「共有」も表示します。
 
@@ -138,9 +143,17 @@ URL だけなら、対応する動画や音楽はプレーヤー、SNS の投稿
 
 ## 商品と広告
 
-Amazon、楽天市場、Yahoo!ショッピングなどの商品ページは、URL を貼るだけで販売先を表示します。短縮 URL の転送先は確認しません。`amzn.to`、`amzn.asia`、`a.co` は広告として扱います。商品名が分からない場合は `::card[折りたたみ傘](https://…)` で名前を付けられます。
+「カード」の URL 欄には、商品名と URL を含む共有文も貼れます。自分で撮った写真を使うときは「写真を添える」を押します。商品登録は不要です。AI で書く場合も、アップロード済みの画像を次のように指定できます。
 
-Amazon.co.jp の商品名と画像を自動取得する場合は、[Creators API](https://affiliate.amazon.co.jp/creatorsapi/docs/en-us/get-started/using-curl) の日本向け認証情報を `AMAZON_CREATORS_CLIENT_ID`、`AMAZON_CREATORS_CLIENT_SECRET`、`AMAZON_CREATORS_PARTNER_TAG` に設定します。対象は ASIN を含み、`tag` が設定値と一致する直接の商品 URL です。未設定でもカードは使えます。
+```markdown
+::card[![折りたたみ傘](/blog/media/00000000-0000-0000-0000-000000000000)](https://shop.example.com/umbrella)
+```
+
+画像の ID は自分の画像のものに置き換えます。広告なら `::card` を `::ad` に変えます。写真を指定すると、そのカードには外部から情報を取得しません。
+
+Amazon、楽天市場、Yahoo!ショッピング、メルカリ、ユニクロ、無印良品、サウンドハウス、紀伊國屋書店、Steam、App Store、Google Play などの商品ページは、URL を貼るだけで販売先を表示します。短縮 URL の転送先は確認しません。`amzn.to`、`amzn.asia`、`a.co` は広告として扱います。商品名が分からない場合は `::card[折りたたみ傘](https://…)` で名前を付けられます。
+
+Amazon.co.jp の商品名と画像を自動取得する場合は、[Creators API](https://affiliate.amazon.co.jp/creatorsapi/docs/en-us/get-started/using-curl) の日本向け認証情報を `AMAZON_CREATORS_CLIENT_ID`、`AMAZON_CREATORS_CLIENT_SECRET`、`AMAZON_CREATORS_PARTNER_TAG` に設定します。対象は ASIN を含み、`tag` が設定値と一致する直接の商品 URL です。Amazon の商品ページを直接読み取って画像を集めることはしません。未設定でもカードは使えます。Amazon アソシエイトに参加したら、API を使う前でも `AMAZON_CREATORS_PARTNER_TAG` を設定してください。Amazon の広告がある記事に参加表記を追加します。
 
 本文に直接貼った広告にも下記の表示設定と記事冒頭の広告表記が適用されます。商品ごとのクリック集計や複数の記事での一括修正には商品登録を使います。
 

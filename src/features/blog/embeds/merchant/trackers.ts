@@ -1,5 +1,6 @@
 type Tracker = {
   name: string;
+  /** 「.」で始まる値は、そのドメインのサブドメインすべてに一致する。 */
   hosts: string[];
   path: RegExp;
   requiredParams?: string[];
@@ -62,12 +63,79 @@ const trackers: Tracker[] = [
     requiredParams: ["id"],
     destinationParam: "murl",
   },
+  {
+    name: "DMM",
+    hosts: ["al.dmm.com"],
+    path: /^\/$/,
+    requiredParams: ["af_id"],
+    destinationParam: "lurl",
+  },
+  {
+    name: "FANZA",
+    hosts: ["al.fanza.co.jp", "al.dmm.co.jp"],
+    path: /^\/$/,
+    requiredParams: ["af_id"],
+    destinationParam: "lurl",
+  },
+  { name: "DLsite", hosts: ["dlaf.jp"], path: /^\/./ },
+  { name: "DLsite", hosts: ["www.dlsite.com"], path: /^\/[a-z]+\/dlaf\/?=\/./ },
+  { name: "TGアフィリエイト", hosts: ["ad2.trafficgate.net"], path: /^\/t\/r\/./ },
+  { name: "JANet", hosts: ["click.j-a-net.jp"], path: /^\/./ },
+  {
+    name: "AliExpress",
+    hosts: ["s.click.aliexpress.com"],
+    path: /^\/(?:[es]\/[\w-]+|deep_link\.htm)$/,
+    destinationParam: "dl_target_url",
+  },
+  {
+    name: "eBay",
+    hosts: ["rover.ebay.com"],
+    path: /^\/rover\/1\/./,
+    requiredParams: ["campid"],
+    destinationParam: "mpre",
+  },
+  {
+    name: "Awin",
+    hosts: ["www.awin1.com", "awin1.com"],
+    path: /^\/(?:cread|awclick|pclick)\.php$/,
+    destinationParam: "ued",
+  },
+  { name: "Awin", hosts: ["tidd.ly"], path: /^\/\w+$/ },
+  {
+    name: "ShareASale",
+    hosts: ["www.shareasale.com", "shareasale.com"],
+    path: /^\/(?:r|u|m-pr)\.cfm$/,
+    destinationParam: "urllink",
+  },
+  {
+    name: "CJ",
+    hosts: [
+      "www.anrdoezrs.net",
+      "www.dpbolvw.net",
+      "www.jdoqocy.com",
+      "www.kqzyfj.com",
+      "www.tkqlhce.com",
+    ],
+    path: /^\/(?:click-\d+-\d+$|links\/\d+\/type\/dlg\/)/,
+    destinationParam: "url",
+  },
+  { name: "impact.com", hosts: [".pxf.io", ".sjv.io"], path: /^\/./, destinationParam: "u" },
+  { name: "Partnerize", hosts: ["prf.hn", ".prf.hn"], path: /^\/(?:click|l)\/./ },
+  {
+    name: "Skimlinks",
+    hosts: ["go.redirectingat.com", "go.skimresources.com"],
+    path: /^\/$/,
+    requiredParams: ["id"],
+    destinationParam: "url",
+  },
 ];
 
 export function findTracker({ url }: { url: URL }): Tracker | undefined {
   return trackers.find(
     ({ hosts, path, requiredParams = [] }) =>
-      hosts.includes(url.hostname) &&
+      hosts.some((host) =>
+        host.startsWith(".") ? url.hostname.endsWith(host) : url.hostname === host,
+      ) &&
       path.test(url.pathname) &&
       requiredParams.every((param) => url.searchParams.get(param)),
   );

@@ -1,7 +1,8 @@
 "use client";
 
-import { type FormEvent, useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { ImagePlusIcon, XIcon } from "lucide-react";
+import { type ClipboardEvent, type FormEvent, useId, useRef, useState } from "react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StudioDialog } from "../studio-dialog";
@@ -10,7 +11,9 @@ import {
   type CardInput,
   MAX_CARD_TITLE_LENGTH,
   MAX_CARD_URL_LENGTH,
+  splitPastedCard,
 } from "./build-card-markdown";
+import { uploadImage } from "./upload-image";
 
 export function CardDialog({
   initial,
@@ -24,7 +27,10 @@ export function CardDialog({
   const id = useId();
   const [open, setOpen] = useState(true);
   const [input, setInput] = useState(initial);
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState("");
   const [failure, setFailure] = useState<{ field: "url" | "title"; error: string } | null>(null);
+  const filledTitleRef = useRef(initial.url ? initial.title : "");
   const markdownRef = useRef<string | null>(null);
   const errorId = `${id}-error`;
 
@@ -33,8 +39,30 @@ export function CardDialog({
     setFailure(null);
   };
 
+  const pasteUrl = (event: ClipboardEvent) => {
+    const pasted = splitPastedCard({
+      text: event.clipboardData.getData("text/plain"),
+      title: input.title,
+      filledTitle: filledTitleRef.current,
+    });
+    if (!pasted) return;
+    event.preventDefault();
+    if (pasted.title !== input.title) filledTitleRef.current = pasted.title;
+    change(pasted);
+  };
+
+  const addPhoto = async (file: File) => {
+    setUploading(true);
+    setPhotoError("");
+    const result = await uploadImage({ file });
+    setUploading(false);
+    if (result.ok) change({ photoUrl: result.asset.url });
+    else setPhotoError(result.error);
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (uploading) return;
     const result = buildCardMarkdown(input);
     if (!result.ok) {
       setFailure(result);
@@ -66,7 +94,7 @@ export function CardDialog({
         onClose();
       }}
       footer={
-        <Button type="submit" form={`${id}-form`} size="lg">
+        <Button disabled={uploading} type="submit" form={`${id}-form`} size="lg">
           入れる
         </Button>
       }
@@ -86,6 +114,7 @@ export function CardDialog({
             spellCheck={false}
             className="h-11 md:text-base"
             onChange={(event) => change({ url: event.target.value })}
+            onPaste={pasteUrl}
           />
         </div>
         <div className="space-y-1">
@@ -99,15 +128,64 @@ export function CardDialog({
             onChange={(event) => change({ title: event.target.value })}
           />
         </div>
-        <label className="flex min-h-11 w-fit items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={input.isAd}
-            className="size-4 accent-primary"
-            onChange={(event) => change({ isAd: event.target.checked })}
-          />
-          広告リンク
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <div className="flex items-center gap-1">
+            <label
+              className={buttonVariants({
+                variant: "outline",
+                className: "relative min-h-11 focus-within:ring-2",
+              })}
+            >
+              <input
+                type="file"
+                className="absolute inset-0 w-full cursor-pointer opacity-0"
+                accept="image/*"
+                disabled={uploading}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void addPhoto(file);
+                }}
+              />
+              {input.photoUrl ? (
+                // biome-ignore lint/performance/noImgElement: 投稿前の画像を共有キャッシュに保存しない
+                <img src={input.photoUrl} alt="" className="size-8 rounded object-cover" />
+              ) : (
+                <ImagePlusIcon aria-hidden />
+              )}
+              {uploading ? "送信中…" : input.photoUrl ? "写真を変更" : "写真を添える"}
+            </label>
+            {input.photoUrl ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={uploading}
+                aria-label="写真を外す"
+                onClick={() => {
+                  change({ photoUrl: undefined });
+                  setPhotoError("");
+                }}
+              >
+                <XIcon aria-hidden />
+              </Button>
+            ) : null}
+          </div>
+          <label className="flex min-h-11 w-fit items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={input.isAd}
+              className="size-4 accent-primary"
+              onChange={(event) => change({ isAd: event.target.checked })}
+            />
+            広告リンク
+          </label>
+        </div>
+        {photoError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {photoError}
+          </p>
+        ) : null}
         {failure ? (
           <p id={errorId} role="alert" className="text-sm text-destructive">
             {failure.error}

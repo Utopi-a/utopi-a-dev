@@ -23,7 +23,7 @@ export async function renderPost({
     getImages({ ids: assetIds }),
     getProducts({ ids: productIds }),
   ]);
-  const links = createLinkResolver({ kind, postId });
+  const links = createLinkResolver({ kind, postId, images });
   const { content, toc } = renderMarkdown({
     kind,
     body,
@@ -44,6 +44,7 @@ export async function renderPost({
         <AffiliateDisclosure
           products={[...products.values()]}
           hasSponsoredLink={links.hasSponsoredLink()}
+          hasAmazonAd={links.hasAmazonAd()}
         />
         {content}
       </>

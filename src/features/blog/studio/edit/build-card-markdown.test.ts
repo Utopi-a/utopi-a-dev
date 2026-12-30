@@ -1,7 +1,7 @@
 import type { Paragraph } from "mdast";
 import { describe, expect, it } from "vitest";
 import { parseMarkdown } from "@/features/blog/markdown/parse-markdown";
-import { buildCardMarkdown, toCardInput } from "./build-card-markdown";
+import { buildCardMarkdown, splitPastedCard, toCardInput } from "./build-card-markdown";
 
 function build({ url, title = "", isAd = false }: { url: string; title?: string; isAd?: boolean }) {
   const result = buildCardMarkdown({ url, title, isAd });
@@ -114,4 +114,81 @@ it.each([
   ["1 段落目\n\n2 段落目", "", ""],
 ])("選んだ文字 %j を初期値にする", (selection, url, title) => {
   expect(toCardInput({ selection })).toEqual({ url, title, isAd: false });
+});
+
+describe("題名と URL の共有文", () => {
+  const url = "https://amzn.asia/d/0abcDEF?ref_=cm_sw_r&tag=example-22#詳細";
+  const title = "架空の 充電器 [65W]";
+
+  it.each([
+    ["題名の後に URL", `${title} ${url}`],
+    ["題名の次の行に URL", `${title}\n${url}\n`],
+    ["空行と CRLF", `${title}\r\n\r\n${url}`],
+    ["URL の後に題名", `${url} ${title}`],
+    ["URL の次の行に題名", `${url}\n${title}`],
+    ["全角空白と複数行の題名", `架空の\n充電器\u3000[65W]\u3000${url}`],
+    ["同じ URL の繰り返し", `${url}\n${title}\n${url}`],
+  ])("%s を、貼っても選んでも同じ欄に分ける", (_, text) => {
+    expect(splitPastedCard({ text, title: "", filledTitle: "" })).toEqual({ url, title });
+    expect(toCardInput({ selection: text })).toEqual({ url, title, isAd: false });
+  });
+
+  it.each([
+    "<b>太字</b> <img src=x onerror=alert(1)> &amp;",
+    "](javascript:alert(1)) ::ad[x]",
+    "Amazon.co.jp: 充電器 #PR @example www.example.com",
+  ])("題名 %s は文字のまま、URL のリンク 1 つに収まる", (tricky) => {
+    const input = toCardInput({ selection: `${tricky}\n${url}` });
+    expect(input).toEqual({ url, title: tricky, isAd: false });
+    expect(parseOnlyParagraph(build(input))).toMatchObject([
+      { type: "link", url, children: [{ type: "text", value: tricky }] },
+    ]);
+  });
+
+  it.each([
+    "題名 https://a.example https://b.example",
+    "https://a.example\nhttps://b.example",
+    "https://a.example/?x=1 題名 https://a.example/?x=2",
+    "[題名](https://b.example) https://a.example",
+    '<a href="https://b.example">題名</a> https://a.example',
+    "題名https://a.example",
+  ])("リンク先を 1 つに決められない %s は分けない", (text) => {
+    expect(splitPastedCard({ text, title: "", filledTitle: "" })).toBeNull();
+    expect(toCardInput({ selection: text })).toEqual({ url: "", title: "", isAd: false });
+  });
+
+  it("長すぎる題名は黙って切らず、入れるときに知らせる", () => {
+    const long = "あ".repeat(201);
+    const input = toCardInput({ selection: `${long} ${url}` });
+    expect(input.title).toBe(long);
+    expect(buildCardMarkdown(input)).toMatchObject({ ok: false, field: "title" });
+  });
+
+  it("自分で書いた題名を残し、自動で入れた題名だけを替える", () => {
+    const text = `${title} ${url}`;
+    expect(splitPastedCard({ text, title: "自分の題名", filledTitle: "" })).toEqual({
+      url,
+      title: "自分の題名",
+    });
+    expect(splitPastedCard({ text, title: "前の商品（改）", filledTitle: "前の商品" })).toEqual({
+      url,
+      title: "前の商品（改）",
+    });
+    expect(splitPastedCard({ text, title: "前の商品", filledTitle: "前の商品" })).toEqual({
+      url,
+      title,
+    });
+  });
+
+  it("URL だけの貼り付けでは、前の商品の題名だけを消す", () => {
+    const paste = { text: url, filledTitle: "前の商品" };
+    expect(splitPastedCard({ ...paste, title: "前の商品" })).toEqual({ url, title: "" });
+    expect(splitPastedCard({ ...paste, title: "自分の題名" })).toBeNull();
+    expect(splitPastedCard({ ...paste, title: "" })).toBeNull();
+  });
+});
+
+it("動画の URL だけを選ぶと、公式の埋め込みになる裸の URL を入れる", () => {
+  const url = "https://www.youtube.com/watch?v=aaaaaaaaaaa&t=10s";
+  expect(build(toCardInput({ selection: `${url}\n` }))).toBe(url);
 });

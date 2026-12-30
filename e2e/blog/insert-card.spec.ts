@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, expectNoHorizontalScroll, test } from "./fixtures";
-import { expectSaved, writeArticle } from "./studio-steps";
+import { createPhoto, expect, expectNoHorizontalScroll, test } from "./fixtures";
+import { expectSaved, openView, publish, writeArticle } from "./studio-steps";
 
 const markdownField = ({ studio }: { studio: Page }) =>
   studio.getByRole("textbox", { name: "Markdown" });
@@ -62,4 +62,46 @@ test("幅 320px の暗い画面で、選んだ URL だけを Enter で段落に�
   await expect(dialog).toBeHidden();
   await expect(markdownField({ studio })).toHaveValue(`動画 \n\n${url}\n\n の感想`);
   await expectSaved({ studio });
+});
+
+test("Amazon の共有文に自分の写真を添えて商品登録なしで公開する", async ({ studio, visitor }) => {
+  const url = "https://www.amazon.co.jp/dp/B0EXAMPLE1";
+  const title = "持ち歩き用の傘 [軽量]";
+  await writeArticle({ studio, title: `写真つきカード ${randomUUID()}`, body: "散歩の道具" });
+  const dialog = await openCardDialog({ studio });
+  await dialog.getByLabel("URL").evaluate((input, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    input.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, `${title}\n${url}`);
+  await expect(dialog.getByLabel("URL")).toHaveValue(url);
+  await expect(dialog.getByLabel("題名（任意）")).toHaveValue(title);
+  await dialog.locator("input[type=file]").setInputFiles(await createPhoto());
+  await dialog.getByRole("button", { name: "入れる" }).click();
+  await expectSaved({ studio });
+  await openView({ studio, view: "プレビュー" });
+  const preview = studio
+    .getByRole("article")
+    .first()
+    .getByRole("link", { name: /持ち歩き用の傘/ });
+  await expect(preview).toHaveAttribute("href", url);
+  await expect(preview.locator("img")).toBeVisible();
+  const src = await preview.locator("img").getAttribute("src");
+  if (!src) throw new Error("カードに写真がありません");
+  expect(src).toMatch(/^\/blog\/media\//);
+  expect((await visitor.request.get(src)).status()).toBe(404);
+  await openView({ studio, view: "編集" });
+  const { path } = await publish({ studio });
+  await visitor.goto(path);
+  const card = visitor
+    .getByRole("article")
+    .first()
+    .getByRole("link", { name: /持ち歩き用の傘/ });
+  await expect(card).toHaveAttribute("href", url);
+  await expect(card).toContainText(title);
+  await expect(card.locator("img")).toHaveAttribute("src", src);
+  expect((await visitor.request.get(src)).status()).toBe(200);
+  await expectNoHorizontalScroll({ page: visitor });
 });

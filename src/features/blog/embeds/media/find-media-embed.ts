@@ -1,4 +1,8 @@
 import type { Embed } from "@/features/blog/embeds/media/embed-card";
+import { findAudioEmbed } from "./audio-embed";
+import { findCommunityEmbed } from "./community-embed";
+import { findDeveloperEmbed } from "./developer-embed";
+import { findDocumentEmbed } from "./document-embed";
 import { findSiteEmbed } from "./site-embed";
 
 type FindEmbed = (url: URL) => Embed | null;
@@ -292,5 +296,12 @@ const embedFinders = new Map<string, FindEmbed>([
 export function findMediaEmbed({ href }: { href: string }): Embed | null {
   const url = URL.parse(href);
   if (url?.protocol !== "https:" || url.port || url.username || url.password) return null;
-  return embedFinders.get(url.hostname)?.(url) ?? findSiteEmbed(url);
+  return (
+    embedFinders.get(url.hostname)?.(url) ??
+    findSiteEmbed(url) ??
+    findAudioEmbed(url) ??
+    findCommunityEmbed(url) ??
+    findDeveloperEmbed(url) ??
+    findDocumentEmbed(url)
+  );
 }

@@ -1,8 +1,10 @@
 import type { BlogProductLink } from "@/db/schema/blog";
 import { buildAssetUrl } from "@/features/blog/assets/asset-url";
+import { describeMerchant } from "@/features/blog/embeds/merchant";
 import type { BlogProduct } from "@/features/blog/model";
 import { ProductLink } from "@/features/blog/products/product-link";
 import { isAffiliateEnabled } from "@/features/blog/products/products";
+import { siteMetadataConfig } from "@/features/portfolio/site-metadata";
 import "./product-card.css";
 
 function getVisibleLinks({ product }: { product: BlogProduct }): BlogProductLink[] {
@@ -62,14 +64,28 @@ export function ProductCard({ product, postId }: { product: BlogProduct; postId:
 export function AffiliateDisclosure({
   products,
   hasSponsoredLink = false,
+  hasAmazonAd = false,
 }: {
   products: BlogProduct[];
   /** 商品として登録していない広告リンクが本文にある */
   hasSponsoredLink?: boolean;
+  hasAmazonAd?: boolean;
 }) {
-  const hasAffiliateLink =
-    hasSponsoredLink ||
-    products.some((product) => getVisibleLinks({ product }).some(({ affiliate }) => affiliate));
-  if (!hasAffiliateLink) return null;
-  return <div className="blog-affiliate-disclosure">この記事には広告リンクが含まれます</div>;
+  const ads = products
+    .flatMap((product) => getVisibleLinks({ product }))
+    .filter((link) => link.affiliate);
+  if (!hasSponsoredLink && !ads.length) return null;
+  const discloseAmazon =
+    process.env.AMAZON_CREATORS_PARTNER_TAG &&
+    (hasAmazonAd || ads.some(({ url }) => describeMerchant({ href: url })?.name === "Amazon"));
+  return (
+    <div className="blog-affiliate-disclosure">
+      この記事には広告リンクが含まれます
+      {discloseAmazon ? (
+        <div>
+          Amazonのアソシエイトとして、{siteMetadataConfig.creator}は適格販売により収入を得ています。
+        </div>
+      ) : null}
+    </div>
+  );
 }

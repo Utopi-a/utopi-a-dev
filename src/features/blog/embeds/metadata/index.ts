@@ -1,7 +1,12 @@
 import { unstable_cache } from "next/cache";
+import type { Embed } from "../media/embed-card";
+import { getOEmbed, supportsOEmbed } from "../media/oembed";
+
 import { fetchHtml } from "./fetch-html";
 import { type LinkMetadata, parseLinkMetadata } from "./parse-link-metadata";
 import { parsePageUrl } from "./public-url";
+
+type LinkPreview = LinkMetadata & { embed?: Embed };
 
 const DEADLINE_MS = 5_000;
 const MAX_CONCURRENT = 6;
@@ -27,11 +32,16 @@ async function withSlot<T>(run: () => Promise<T>): Promise<T> {
 
 // 取得できないときは例外にする。null を返すと、一時的な失敗が前回の結果を上書きして 1 日残る
 const loadMetadata = unstable_cache(
-  async (href: string): Promise<LinkMetadata> => {
+  async (href: string, embed: boolean): Promise<LinkPreview> => {
     // 枠を待つ時間も期限に含め、リンクが多い記事でも表示を待たせる時間を一定にする
     const signal = AbortSignal.timeout(DEADLINE_MS);
     return withSlot(async () => {
       signal.throwIfAborted();
+      if (embed) {
+        const player = await getOEmbed({ href, signal }).catch(() => null);
+        if (player) return { embed: player };
+        signal.throwIfAborted();
+      }
       const { html, url } = await fetchHtml({ url: new URL(href), signal });
       const metadata = parseLinkMetadata({ html, url });
       if (!metadata) throw new Error("page has no metadata");
@@ -42,21 +52,21 @@ const loadMetadata = unstable_cache(
   { revalidate: 86_400 },
 );
 
-type Remembered = { result: Promise<LinkMetadata | null>; expiresAt: number };
+type Remembered = { result: Promise<LinkPreview | null>; expiresAt: number };
 const remembered = new Map<string, Remembered>();
 
-function remember({ href }: { href: string }): Remembered {
+function remember({ href, key, embed }: { href: string; key: string; embed: boolean }): Remembered {
   const entry: Remembered = {
     expiresAt: Number.POSITIVE_INFINITY,
-    result: loadMetadata(href)
+    result: loadMetadata(href, embed)
       .catch(() => null)
       .then((metadata) => {
         entry.expiresAt = Date.now() + (metadata ? SUCCESS_TTL_MS : FAILURE_TTL_MS);
         return metadata;
       }),
   };
-  remembered.delete(href);
-  remembered.set(href, entry);
+  remembered.delete(key);
+  remembered.set(key, entry);
   const oldest = remembered.keys().next();
   if (remembered.size > MAX_REMEMBERED && !oldest.done) remembered.delete(oldest.value);
   return entry;
@@ -66,11 +76,20 @@ function remember({ href }: { href: string }): Remembered {
  * 公開中の記事に書かれたリンクのカード用の情報。サーバー専用で、取得できなければ null を返す。
  * 相手のサイトへ実際にアクセスするので、下書きの URL は渡さない。
  */
-export async function getLinkMetadata({ href }: { href: string }): Promise<LinkMetadata | null> {
+export async function getLinkMetadata({
+  href,
+  preferCard = false,
+}: {
+  href: string;
+  preferCard?: boolean;
+}): Promise<LinkPreview | null> {
   const url = parsePageUrl({ href });
   if (!url) return null;
   url.hash = "";
-  const known = remembered.get(url.href);
-  const entry = known && known.expiresAt > Date.now() ? known : remember({ href: url.href });
+  const embed = !preferCard && supportsOEmbed(url.href);
+  const key = embed ? `embed:${url.href}` : url.href;
+  const known = remembered.get(key);
+  const entry =
+    known && known.expiresAt > Date.now() ? known : remember({ href: url.href, key, embed });
   return entry.result;
 }

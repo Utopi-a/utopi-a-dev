@@ -13,10 +13,12 @@ export function EmbedCard({
   embed: { provider, ...source },
   href,
   preview,
+  rel = "noopener",
 }: {
   embed: Embed;
   href: string;
   preview: boolean;
+  rel?: string;
 }) {
   return (
     <div
@@ -24,7 +26,7 @@ export function EmbedCard({
       data-size={typeof source.size === "number" ? undefined : source.size}
     >
       <EmbedFrame key={source.src} {...source} preview={preview} />
-      <a href={href} target="_blank" rel="noopener" className="blog-embed-link">
+      <a href={href} target="_blank" rel={rel} className="blog-embed-link">
         {provider} で開く
         <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
       </a>

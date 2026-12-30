@@ -104,3 +104,32 @@
     display: none;
   }
 }
+
+.blog-link-card[data-product] .blog-link-card-image {
+  order: 0;
+  background: white;
+  inline-size: min(32%, 10rem);
+}
+
+.blog-link-card[data-product] .blog-link-card-image img {
+  object-fit: contain;
+  padding: 0.375rem;
+}
+
+.blog-shop-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-inline-start: 1rem;
+  align-self: center;
+  border-radius: 0.75rem;
+  width: clamp(2.5rem, 12%, 4rem);
+  aspect-ratio: 1;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.blog-shop-symbol svg {
+  width: 50%;
+  height: 50%;
+}

@@ -83,3 +83,39 @@ test("短文中の楽曲と投稿を一覧に埋め込み、無効な広告は�
   expect(rss).toContain(text);
   expect(rss).not.toContain(tracking);
 });
+
+test("配信・音声・コード・資料・買い物の共有 URL を同じ記事に貼る", async ({ studio, visitor }) => {
+  const urls = [
+    "https://www.twitch.tv/twitch",
+    "https://stand.fm/episodes/634f7c044d0601d8ba1256ab",
+    "https://jsfiddle.net/chrisvfritz/50wL7mdz/",
+    "https://www.canva.com/design/DAFy5mAdngg/qQ4Yt0vtCKYyqGPZ4ryGjQ/view",
+    "https://store.steampowered.com/app/4560870/",
+  ];
+  await writeArticle({ studio, title: "配信と資料", body: urls.join("\n\n") });
+  await openView({ studio, view: "プレビュー" });
+  const preview = studio.getByRole("article").first();
+  await expect(preview.locator("iframe")).toHaveCount(0);
+  await expect(preview.getByRole("link", { name: /Steam/ })).toHaveAttribute("href", urls[4]);
+  // 公開テストから実際の店を見に行かないよう、商品はプレビューまでにする
+  await openView({ studio, view: "編集" });
+  await studio.getByRole("textbox", { name: "Markdown" }).fill(urls.slice(0, 4).join("\n\n"));
+  const { path } = await publish({ studio });
+  await visitor.goto(path);
+  const frames = visitor.getByRole("article").first().locator("iframe");
+  await expect(frames).toHaveCount(4);
+  await expect(frames.nth(0)).toHaveAttribute(
+    "src",
+    /^https:\/\/player\.twitch\.tv\/\?channel=twitch&autoplay=false&parent=www\.utopi-a\.dev/,
+  );
+  await expect(frames.nth(1)).toHaveAttribute(
+    "src",
+    "https://stand.fm/embed/episodes/634f7c044d0601d8ba1256ab",
+  );
+  await expect(frames.nth(2)).toHaveAttribute(
+    "src",
+    "https://jsfiddle.net/chrisvfritz/50wL7mdz/embedded/result,js,html,css/",
+  );
+  await expect(frames.nth(3)).toHaveAttribute("src", `${urls[3]}?embed`);
+  await expectNoHorizontalScroll({ page: visitor });
+});

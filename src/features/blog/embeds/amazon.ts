@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { describeMerchant } from "./merchant";
 
 const TOKEN_URL = "https://api.amazon.co.jp/auth/o2/token";
 const ITEMS_URL = "https://creatorsapi.amazon/catalog/v1/getItems";
@@ -14,7 +15,7 @@ const FAILURE_TTL_MS = 5 * 60_000;
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const MAX_CACHED_ITEMS = 200;
 
-type AmazonMetadata = { title?: string; image?: string };
+type AmazonMetadata = { detailPageURL: string; title?: string; image?: string };
 type Items = Map<string, AmazonMetadata>;
 
 const tokenResponse = z.object({
@@ -26,6 +27,7 @@ const itemList = z.object({ items: z.array(z.unknown()) }).nullish();
 const itemsResponse = z.object({ itemsResult: itemList, itemResults: itemList });
 const itemResponse = z.object({
   asin: z.string(),
+  detailPageURL: z.string(),
   itemInfo: z.object({ title: z.object({ displayValue: z.string() }).nullish() }).nullish(),
   images: z
     .object({ primary: z.object({ large: z.object({ url: z.string() }).nullish() }).nullish() })
@@ -133,13 +135,25 @@ async function fetchItems({ asins, config }: { asins: string[]; config: Config }
   for (const entry of (itemsResult ?? itemResults)?.items ?? []) {
     const item = itemResponse.safeParse(entry).data;
     if (!item) continue;
+    // API 経由の成果を計測できるよう、同じ商品とタグだと確認したリンクをクエリごと使う
+    const href = item.detailPageURL;
+    const url = URL.parse(href);
+    if (
+      url?.origin !== "https://www.amazon.co.jp" ||
+      url.href !== href ||
+      url.searchParams.getAll("tag").length !== 1 ||
+      url.searchParams.get("tag") !== config.partnerTag ||
+      describeMerchant({ href })?.amazonJp?.asin !== item.asin
+    )
+      continue;
     const title = item.itemInfo?.title?.displayValue.trim();
     const image = item.images?.primary?.large?.url;
     const metadata = {
       ...(title && { title }),
       ...(image && isImageUrl(image) && { image }),
     };
-    if (Object.keys(metadata).length > 0) items.set(item.asin, metadata);
+    if (Object.keys(metadata).length > 0)
+      items.set(item.asin, { ...metadata, detailPageURL: href });
   }
   return items;
 }

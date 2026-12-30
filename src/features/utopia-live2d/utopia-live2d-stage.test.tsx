@@ -24,6 +24,8 @@ const parameterIds = [
   "ParamBodyAngleX",
   "ParamBodyAngleY",
   "ParamMouthOpenY",
+  "ParamEyeLOpen",
+  "ParamEyeROpen",
 ];
 
 const engine = vi.hoisted(() => ({
@@ -35,6 +37,7 @@ const engine = vi.hoisted(() => ({
 
 type FakeModelState = {
   elapsedTime: number;
+  blinksAutomatically: boolean;
   values: Map<string, number>;
   automator: { autoUpdate: boolean; destroy: ReturnType<typeof vi.fn> };
   destroy: ReturnType<typeof vi.fn>;
@@ -106,6 +109,7 @@ vi.mock("untitled-pixi-live2d-engine/cubism", () => ({
   Live2DPlugin: {},
   Live2DModel: class {
     elapsedTime = 0;
+    blinksAutomatically = true;
     values = new Map<string, number>();
     automator = { autoUpdate: false, destroy: vi.fn() };
     destroy = vi.fn();
@@ -121,7 +125,12 @@ vi.mock("untitled-pixi-live2d-engine/cubism", () => ({
     }
   },
   Live2DFactory: {
-    setupLive2DModel: async (model: FakeModelState) => {
+    setupLive2DModel: async (
+      model: FakeModelState,
+      _source: string,
+      options: { eyeBlink?: boolean },
+    ) => {
+      model.blinksAutomatically = options.eyeBlink !== false;
       if (engine.loadsInternalModel) {
         model.internalModel = createInternalModel(model.values);
       }
@@ -174,7 +183,7 @@ function runFrames(
   model: FakeModelState,
   {
     seconds,
-    writeMotion = () => {},
+    writeMotion,
     writeExpression = () => {},
   }: { seconds: number; writeMotion?: () => void; writeExpression?: () => void },
 ) {
@@ -182,10 +191,15 @@ function runFrames(
   for (let frame = 0; frame < seconds * 60; frame++) {
     model.elapsedTime += 1000 / 60;
     model.internalModel?.emit("beforeMotionUpdate");
-    writeMotion();
+    writeMotion?.();
     model.internalModel?.emit("afterMotionUpdate");
     const saved = new Map(model.values);
     writeExpression();
+    // 実物の自動まばたきは、モーションが値を書かなかったフレームだけ、表情のあとに両目を上書きする
+    if (!writeMotion && model.blinksAutomatically) {
+      model.values.set("ParamEyeLOpen", 1);
+      model.values.set("ParamEyeROpen", 1);
+    }
     model.internalModel?.emit("beforeModelUpdate");
     drawn = new Map(model.values);
     for (const id of parameterIds) {
@@ -307,6 +321,73 @@ describe("視線", () => {
     expect(new Set(seenByMotion)).toEqual(new Set([5]));
     expect(drawn.get("ParamAngleX")).toBeGreaterThan(12);
     expect(drawn.get("ParamAngleX")).toBeLessThanOrEqual(13);
+  });
+});
+
+describe("まぶた", () => {
+  function writeEyes(
+    model: FakeModelState,
+    { left, right, gazeY }: { left: number; right: number; gazeY: number },
+  ) {
+    model.values.set("ParamEyeLOpen", left);
+    model.values.set("ParamEyeROpen", right);
+    model.values.set("ParamEyeBallY", gazeY);
+  }
+
+  it.each([
+    { name: "ウインク", left: 0, right: 1 },
+    { name: "にっこり", left: 0, right: 0 },
+  ])("モーションの継ぎ目でも$nameの目を開かない", async ({ left, right }) => {
+    const { model } = await renderReadyStage({ followsCursor: false });
+    const drawn = runFrames(model, {
+      seconds: 1 / 60,
+      writeExpression: () => writeEyes(model, { left, right, gazeY: 0 }),
+    });
+    expect(drawn.get("ParamEyeLOpen")).toBe(left);
+    expect(drawn.get("ParamEyeROpen")).toBe(right);
+  });
+
+  it.each([
+    { name: "正面では変えない", gazeY: 0, left: 1, right: 1, expected: [1, 1] },
+    { name: "上向きでは変えない", gazeY: 1, left: 1, right: 0.5, expected: [1, 0.5] },
+    {
+      name: "下向きの深さに合わせて狭める",
+      gazeY: -0.5,
+      left: 1,
+      right: 0.5,
+      expected: [0.92, 0.46],
+    },
+    { name: "狭める量は 16% まで", gazeY: -2, left: 1, right: 1, expected: [0.84, 0.84] },
+    { name: "ウインクの閉じた目は閉じたまま", gazeY: -1, left: 0, right: 1, expected: [0, 0.84] },
+  ])("$name", async ({ gazeY, left, right, expected }) => {
+    const { model } = await renderReadyStage({ followsCursor: false });
+    const drawn = runFrames(model, {
+      seconds: 1 / 60,
+      writeExpression: () => writeEyes(model, { left, right, gazeY }),
+    });
+    expect(drawn.get("ParamEyeLOpen")).toBeCloseTo(expected[0], 5);
+    expect(drawn.get("ParamEyeROpen")).toBeCloseTo(expected[1], 5);
+  });
+
+  it("下を見続けても狭める量が積み重ならない", async () => {
+    const { model } = await renderReadyStage();
+    writeEyes(model, { left: 1, right: 1, gazeY: 0 });
+    firePointer(window, "pointermove", { clientX: 50, clientY: 900 });
+    const drawn = runFrames(model, { seconds: 5 });
+    expect(drawn.get("ParamEyeLOpen")).toBeLessThan(0.95);
+    expect(drawn.get("ParamEyeLOpen")).toBeGreaterThanOrEqual(0.84);
+    expect(drawn.get("ParamEyeROpen")).toBe(drawn.get("ParamEyeLOpen"));
+  });
+
+  it("動きを減らす設定では下を見てもまぶたを連動させない", async () => {
+    stubReducedMotion(true);
+    const { model } = await renderReadyStage();
+    writeEyes(model, { left: 1, right: 1, gazeY: 0 });
+    firePointer(window, "pointermove", { clientX: 50, clientY: 900 });
+    const drawn = runFrames(model, { seconds: 3 });
+    expect(drawn.get("ParamEyeBallY")).toBeLessThan(-0.5);
+    expect(drawn.get("ParamEyeLOpen")).toBe(1);
+    expect(drawn.get("ParamEyeROpen")).toBe(1);
   });
 });
 

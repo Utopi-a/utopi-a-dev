@@ -120,5 +120,6 @@ function productNotFound(): BlogResult<null> {
 }
 
 export function isAffiliateEnabled() {
-  return process.env.BLOG_AFFILIATE_ENABLED === "true";
+  const setting = process.env.BLOG_AFFILIATE_ENABLED;
+  return setting === undefined ? process.env.VERCEL_ENV === "production" : setting === "true";
 }

@@ -74,7 +74,7 @@ type OpenDialog =
   | { type: "proposals" }
   | { type: "publish"; revision: number }
   | { type: "withdraw"; revision: number }
-  | { type: "delete"; revision: number }
+  | { type: "delete"; revision: number; needsWithdrawal: boolean }
   | { type: "expand" };
 
 const VIEWS = [
@@ -209,6 +209,8 @@ export function PostStudio({
     setIsSheetOpen(false);
     const saved = await flush();
     if (saved === null) toast.error(UNSAVED.error);
+    else if (type === "delete")
+      setDialog({ type, revision: saved, needsWithdrawal: post.isPublished });
     else setDialog({ type, revision: saved });
   };
 
@@ -245,7 +247,9 @@ export function PostStudio({
     setPost((current) => ({ ...current, isPublished: false, hasUnpublishedChanges: false }));
     // 削除から来たときは開いたままにし、続けて削除の確認を見せる
     setDialog((current) =>
-      current?.type === "delete" ? { type: "delete", revision: result.value.revision } : null,
+      current?.type === "delete"
+        ? { type: "delete", revision: result.value.revision, needsWithdrawal: false }
+        : null,
     );
     toast("取り下げました");
     await reload();
@@ -697,7 +701,7 @@ export function PostStudio({
           onConfirm={() => withdraw({ expectedRevision: dialog.revision })}
         />
       ) : null}
-      {dialog?.type === "delete" && post.isPublished ? (
+      {dialog?.type === "delete" && dialog.needsWithdrawal ? (
         <ConfirmDialog
           title="先に取り下げてください"
           message="公開中の原稿は削除できません。取り下げると公開ページと一覧から消え、続けて削除の確認に進みます。"
@@ -706,7 +710,7 @@ export function PostStudio({
           onConfirm={() => withdraw({ expectedRevision: dialog.revision })}
         />
       ) : null}
-      {dialog?.type === "delete" && !post.isPublished ? (
+      {dialog?.type === "delete" && !dialog.needsWithdrawal ? (
         <ConfirmDialog
           title="原稿を完全に削除しますか"
           message="原稿、履歴、メモ、改稿案がすべて消えます。元には戻せません。"

@@ -114,13 +114,10 @@ test("確認中に別の端末で公開された原稿は、内容が同じで�
 
   const dialog = await openDeleteConfirm({ studio });
   const { path } = await publish({ studio: other });
-  const response = studio.waitForResponse(
-    (candidate) =>
-      candidate.request().method() === "POST" &&
-      Boolean(candidate.request().postData()?.includes("expectedPublished")),
-  );
   await dialog.getByRole("button", { name: "完全に削除" }).click();
-  await (await response).finished();
+  await expect(studio.getByText(/^原稿が更新されたため/)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(studio.getByRole("button", { name: "公開中", exact: true })).toBeVisible();
   expect((await visitor.goto(path))?.status()).toBe(200);
   await studio.reload();
   await expect(studio.getByRole("button", { name: "公開中", exact: true })).toBeVisible();

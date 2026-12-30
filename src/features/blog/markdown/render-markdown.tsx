@@ -11,6 +11,7 @@ import { buildAssetUrl } from "@/features/blog/assets/asset-url";
 import { buildTree, describeMissingImage, PRODUCT_TAG } from "@/features/blog/markdown/build-tree";
 import { CopyCodeButton } from "@/features/blog/markdown/copy-code-button";
 import { findImageAssetId } from "@/features/blog/markdown/media-url";
+import { EMBED_TAG, type ResolveLink, resolveLinks } from "@/features/blog/markdown/resolve-links";
 import type { BlogImage, BlogPostKind } from "@/features/blog/model";
 
 export type TocItem = { id: string; text: string; depth: 2 | 3 };
@@ -38,16 +39,20 @@ export function renderMarkdown({
   body,
   images,
   renderProduct,
+  resolveLink,
   idPrefix,
 }: {
   kind: BlogPostKind;
   body: string;
   images: ReadonlyMap<string, BlogImage>;
   renderProduct: (options: { productId: string }) => ReactNode;
+  /** 戻る前に、本文のすべてのリンクについて呼び終える */
+  resolveLink?: ResolveLink;
   /** 1 ページに複数の本文を並べるとき、見出しと脚注の id が重ならないように付ける */
   idPrefix?: string;
 }): RenderedMarkdown {
   const { tree, toc } = buildTree({ kind, body, idPrefix });
+  const embeds = resolveLink ? resolveLinks({ tree, body, kind, resolveLink }) : [];
   const components = {
     img: ({ node: _node, ...props }: ComponentProps<"img"> & ExtraProps) => (
       <MarkdownImage {...props} images={images} />
@@ -62,6 +67,11 @@ export function renderMarkdown({
         </div>
       ) : null;
     },
+    [EMBED_TAG]: (props: { "data-embed": number; "data-block"?: number }) => (
+      <div className="blog-embed" data-block={props["data-block"]}>
+        {embeds[props["data-embed"]]}
+      </div>
+    ),
   } as Components;
   const content = toJsxRuntime(decorate.runSync(tree) as Root, {
     Fragment,

@@ -81,7 +81,7 @@ tags: ["充電", "OPPO"]
 
 ## Markdown
 
-CommonMark と GitHub Flavored Markdown（表、タスクリスト、打ち消し線、自動リンク、脚注）に、数式（`$…$`、`$$…$$`）と商品を足しています。公開ページとプレビューは同じ処理で描画します。
+CommonMark と GitHub Flavored Markdown（表、タスクリスト、打ち消し線、自動リンク、脚注）に、数式（`$…$`、`$$…$$`）、商品、リンクカードと埋め込みを加えています。公開ページとプレビューは同じ処理で描画します。
 
 | 書き方 | 動作 |
 | --- | --- |
@@ -92,6 +92,36 @@ CommonMark と GitHub Flavored Markdown（表、タスクリスト、打ち消�
 | `<div>` などの HTML | 実行せず、書いた文字のまま表示 |
 
 題名が空の記事、登録の無い画像や商品、使えないリンクがあると公開できません。
+
+### URL からカードを作る
+
+商品登録は不要です。記事では HTTPS の URL を前後に空行を入れて貼ります。短文なら、感想の次の行に URL を置けます。文中のリンクやコード例はそのまま残ります。
+
+編集画面では、本文の文字や URL を選んで「カード」を押すと、選択した部分が題名か URL の欄に入ります。AI に原稿を頼むときも、次の例と同じ Markdown が使えます。
+
+```markdown
+https://zenn.dev/utopi_a
+
+::card[ほかの記事を読む](https://note.com/utopia_biol)
+
+::ad[愛用の折りたたみ傘](https://shop.example.com/umbrella?ref=demo)
+```
+
+URL だけなら、対応する動画や音楽はプレーヤー、SNS の投稿は埋め込み、その他のページはリンクカードになります。`::card` なら動画もカードにでき、角括弧に書いた題名が優先されます。判別できない広告は「広告リンク」にチェックするか、`::ad` を使ってください。リンク先が書き換わることはありません。
+
+| 種類 | 主な対応先と条件 |
+| --- | --- |
+| 動画 | YouTube（短縮 URL、ショート、開始位置、再生リストを含む）、Vimeo、ニコニコ動画、TikTok |
+| 音楽・音声 | Spotify、Apple Music、Apple Podcasts、SoundCloud、Mixcloud |
+| 投稿 | X（Twitter）、Instagram、Threads、Facebook、Reddit、note、Mastodon の一部、Bluesky の DID 形式 |
+| 資料・地図 | Google ドキュメント、スライド、スプレッドシートのウェブ公開用 URL、Google フォーム、Google マイマップ、Google マップの埋め込み用 URL、ドクセル、Speaker Deck と SlideShare のプレーヤー用 URL |
+| 制作・開発 | Figma、CodePen、CodeSandbox、StackBlitz、Scratch |
+
+各サービスのすべての URL に対応しているわけではありません。通常の共有 URL から埋め込み先を特定できない場合はカードになります。提供元が表示を制限しているときも元のページを開けます。
+
+下書きの URL を外部へ送らないよう、プレビューでは外部の題名や画像を取得しません。プレーヤーや投稿は表示ボタンを押したときだけ読み込みます。公開後はリンク先の題名や説明、画像を取得できる場合に表示します。初回の取得を待たずに本文が読めるよう、まず URL から作ったカードを出します。取得するのは記事ごとに最大 8 件、短文ごとに最大 2 件です。
+
+公開記事の末尾では、記事の URL または Markdown のリンクをコピーできます。端末の共有機能が使える場合は「共有」も表示します。
 
 ## 公開と非公開の境界
 
@@ -107,6 +137,12 @@ CommonMark と GitHub Flavored Markdown（表、タスクリスト、打ち消�
 `https://zenn.dev/utopi_a/feed` と `https://note.com/utopia_biol/rss` から、題名、URL、公開日だけを取り込みます。更新は 1 日 1 回の cron（`CRON_SECRET` が必要）と、前回から 6 時間たった後の `/blog` の表示です。取得に失敗したときは、前回の一覧を残します。
 
 ## 商品と広告
+
+Amazon、楽天市場、Yahoo!ショッピングなどの商品ページは、URL を貼るだけで販売先を表示します。短縮 URL の転送先は確認しません。`amzn.to`、`amzn.asia`、`a.co` は広告として扱います。商品名が分からない場合は `::card[折りたたみ傘](https://…)` で名前を付けられます。
+
+Amazon.co.jp の商品名と画像を自動取得する場合は、[Creators API](https://affiliate.amazon.co.jp/creatorsapi/docs/en-us/get-started/using-curl) の日本向け認証情報を `AMAZON_CREATORS_CLIENT_ID`、`AMAZON_CREATORS_CLIENT_SECRET`、`AMAZON_CREATORS_PARTNER_TAG` に設定します。対象は ASIN を含み、`tag` が設定値と一致する直接の商品 URL です。未設定でもカードは使えます。
+
+本文に直接貼った広告にも下記の表示設定と記事冒頭の広告表記が適用されます。商品ごとのクリック集計や複数の記事での一括修正には商品登録を使います。
 
 `/lab/blog/products` で登録した商品は、複数の記事で使い回せます。リンクを直すと、使っている記事すべてに反映されます。広告として登録したリンクを公開側に出すかは、`BLOG_AFFILIATE_ENABLED` で決まります。
 

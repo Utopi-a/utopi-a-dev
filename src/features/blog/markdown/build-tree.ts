@@ -6,6 +6,7 @@ import remarkBreaks from "remark-breaks";
 import remarkRehype, { type Options as RemarkRehypeOptions } from "remark-rehype";
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
+import { describeMerchant } from "@/features/blog/embeds/merchant";
 import {
   findImageAssetId,
   findLinkedAssetId,
@@ -50,6 +51,7 @@ const schema: Schema = {
       "dataFootnoteBackref",
       "ariaDescribedBy",
       "ariaLabel",
+      ["dataCard", "card", "ad"],
       ["className", "blog-anchor"],
     ],
     code: [["className", /^language-./, "math-inline", "math-display"]],
@@ -281,6 +283,14 @@ function labelHeadings({
     if (typeof properties.id === "string") ids.add(properties.id);
     if (!/^h[2-6]$/.test(node.tagName)) return;
 
+    // 目次と見出しの ID に広告の計測用 URL を残さない
+    visit(node, "element", (link) => {
+      const href = link.properties.href;
+      if (link.tagName !== "a" || typeof href !== "string" || !/^https?:\/\//i.test(toText(link)))
+        return;
+      const merchant = describeMerchant({ href });
+      if (merchant?.affiliate) link.children = [{ type: "text", value: merchant.name }];
+    });
     const text = toText(node).replace(/\s+/g, " ").trim();
     const slug = idPrefix + (toSlug(text) || "section");
     let id = slug;

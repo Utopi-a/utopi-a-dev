@@ -23,3 +23,6 @@ pnpm test:blog-e2e
 | `markdown.spec.ts` | 記法の表示、コードのコピー、横のはみ出し |
 | `image-optimizer.spec.ts` | 記事の画像が画像変換の cache に入らないこと、既存の画像の縮小 |
 | `products.spec.ts` | 商品のクリック数、広告リンクの非表示 |
+| `embeds.spec.ts` | 記事と短文の埋め込み、表示前の外部通信の抑止、商品登録なしのカード、広告を出さない設定と RSS |
+| `insert-card.spec.ts` | 選択した URL や題名からのカード挿入、取り消し、自動保存 |
+| `share-post.spec.ts` | 記事の URL と Markdown のコピー、端末の共有機能 |

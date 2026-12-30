@@ -1,8 +1,9 @@
-import type { Nodes, Paragraph, Root } from "mdast";
+import type { Link, Nodes, Paragraph, Root } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { type Processor, unified } from "unified";
+import { isCardUrl } from "@/features/blog/markdown/media-url";
 import { neutralizeExcessMarkers } from "@/features/blog/markdown/neutralize-excess-markers";
 
 /** 1 段落が `::product[id]` だけのとき、その段落と置き換わる。 */
@@ -11,6 +12,9 @@ export type ProductNode = {
   productId: string;
   position?: Paragraph["position"];
 };
+
+/** 1 段落が `::card[名前](URL)` か `::ad[名前](URL)` だけのときの、カードの種類。 */
+export type CardDirective = "card" | "ad";
 
 declare module "mdast" {
   interface RootContentMap {
@@ -46,6 +50,7 @@ export function parseMarkdown({ body }: { body: string }): Root {
     if (!("children" in node)) continue;
     const children = node.children as Nodes[];
     for (const [index, child] of children.entries()) {
+      if (depth === 0) markCardLink({ node: child, body });
       const replacement =
         toProductNode({ node: child, body }) ??
         (depth >= MAX_DEPTH ? toSourceText({ node: child, body }) : null);
@@ -65,6 +70,18 @@ function toProductNode({ node, body }: { node: Nodes; body: string }): ProductNo
   // 同じ名前の link 定義があると参照リンクとして解釈されるため、木ではなく原文で見分ける
   const productId = /^::product\[([a-z0-9-]{1,60})\]$/.exec(getSource({ node, body }).trim())?.[1];
   return productId ? { type: "blogProduct", productId, position: node.position } : null;
+}
+
+/** 接頭辞を除いて普通のリンクの段落にし、種類は描画する要素の data-card 属性に残す。 */
+function markCardLink({ node, body }: { node: Nodes; body: string }) {
+  if (node.type !== "paragraph" || node.children.length !== 2) return;
+  const [prefix, link] = node.children;
+  // `\::card` のように逃がした文字と区別するため、原文で見分ける
+  const directive = /^::(card|ad)$/.exec(getSource({ node: prefix, body }))?.[1];
+  if (!directive || link.type !== "link" || !isCardUrl(link.url)) return;
+  // `::card<https://…>` は名前の角括弧が無い
+  if (!getSource({ node: link, body }).startsWith("[")) return;
+  node.children = [{ ...link, data: { hProperties: { dataCard: directive } } } satisfies Link];
 }
 
 function toSourceText({ node, body }: { node: Nodes; body: string }): Nodes | null {

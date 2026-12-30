@@ -145,6 +145,27 @@
   max-inline-size: 43.5rem;
 }
 
+.blog-share {
+  min-inline-size: 0;
+  max-inline-size: 43.5rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.blog-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline: -0.375rem;
+  color: var(--muted-foreground);
+}
+
+.blog-share-status {
+  min-block-size: 1.5rem;
+  font-size: var(--site-step--1);
+  line-height: 1.5rem;
+  color: var(--muted-foreground);
+}
+
 .blog-toc-side {
   display: none;
 }

@@ -59,10 +59,17 @@ export function ProductCard({ product, postId }: { product: BlogProduct; postId:
   );
 }
 
-export function AffiliateDisclosure({ products }: { products: BlogProduct[] }) {
-  const hasAffiliateLink = products.some((product) =>
-    getVisibleLinks({ product }).some(({ affiliate }) => affiliate),
-  );
+export function AffiliateDisclosure({
+  products,
+  hasSponsoredLink = false,
+}: {
+  products: BlogProduct[];
+  /** 商品として登録していない広告リンクが本文にある */
+  hasSponsoredLink?: boolean;
+}) {
+  const hasAffiliateLink =
+    hasSponsoredLink ||
+    products.some((product) => getVisibleLinks({ product }).some(({ affiliate }) => affiliate));
   if (!hasAffiliateLink) return null;
   return <div className="blog-affiliate-disclosure">この記事には広告リンクが含まれます</div>;
 }

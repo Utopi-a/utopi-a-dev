@@ -221,6 +221,142 @@ describe("商品", () => {
   });
 });
 
+describe("リンクの置き換え", () => {
+  const url = "https://example.com/a";
+
+  function renderLinks(body: string, options: { kind?: BlogPostKind } = {}) {
+    const { content } = renderMarkdown({
+      kind: options.kind ?? "article",
+      body,
+      images,
+      renderProduct: ({ productId }) => <span>商品 {productId}</span>,
+      resolveLink: ({ href, label, card, isStandalone }) => {
+        if (href.includes("hidden")) return { type: "unlink", name: "店", note: "（注）" };
+        if (href.includes("ad.example")) return { type: "link", rel: ["sponsored"] };
+        if (!isStandalone || (label !== undefined && !card)) return null;
+        return {
+          type: "embed",
+          content: href.includes("empty") ? null : `[${card ?? "url"} ${label ?? ""} ${href}]`,
+        };
+      },
+    });
+    const { container } = render(<div>{content}</div>);
+    const root = container.firstElementChild as HTMLElement;
+    const embeds = [...root.querySelectorAll(".blog-embed")].map(({ textContent }) => textContent);
+    return { root, embeds };
+  }
+
+  test.each([
+    ["URL だけの段落", url],
+    ["山括弧で囲んだ URL", `<${url}>`],
+    ["前後の空白", `  ${url}  `],
+  ])("%s を埋め込みにし、段落の番号を引き継ぐ", (_name, source) => {
+    const { root, embeds } = renderLinks(`前\n\n${source}\n\n後`);
+    expect(embeds).toEqual([`[url  ${url}]`]);
+    expect([...root.children].map((element) => element.getAttribute("data-block"))).toEqual([
+      "0",
+      "1",
+      "2",
+    ]);
+    expect(root.querySelector('[data-block="1"]')).toHaveClass("blog-embed");
+  });
+
+  test.each([
+    `文の中の ${url} です`,
+    `${url} ${url}`,
+    `\`${url}\``,
+    `\`\`\`\n${url}\n\`\`\``,
+    `    ${url}`,
+    String.raw`https\://example.com/a`,
+    `- ${url}`,
+    `> ${url}`,
+    `# ${url}`,
+    `[名前](${url})`,
+    `**${url}**`,
+    "http://example.com/a",
+    "https://user:pass@example.com/a",
+    "/blog/a",
+    `[a]: ${url}`,
+    `<iframe src="${url}"></iframe>`,
+    `文\n${url}`,
+  ])("記事の %j は埋め込みにせず、resolveLink が無いときと同じに描画する", (body) => {
+    const { root, embeds } = renderLinks(body);
+    expect(embeds).toEqual([]);
+    expect(root.innerHTML).toBe(renderBody(body).root.innerHTML);
+  });
+
+  test("URL だけの行が続くと、1 つの段落の番号の下にそれぞれ埋め込む", () => {
+    const { root, embeds } = renderLinks(`${url}\n${url}2`);
+    expect(embeds).toEqual([`[url  ${url}]`, `[url  ${url}2]`]);
+    expect(root.querySelectorAll("[data-block]")).toHaveLength(1);
+  });
+
+  test("短文では、文に続く URL だけの行を埋め込み、文の改行を残す", () => {
+    const { root, embeds } = renderLinks(`一行目\n二行目\n${url}\n三行目`, { kind: "short" });
+    expect(embeds).toEqual([`[url  ${url}]`]);
+    const [first, last] = root.querySelectorAll("p");
+    expect(first.querySelectorAll("br")).toHaveLength(1);
+    expect(first).toHaveTextContent("一行目二行目");
+    expect(last).toHaveTextContent("三行目");
+    expect(root.querySelectorAll("[data-block]")).toHaveLength(1);
+  });
+
+  test("短文でも、文の中の URL や名前付きリンクの行は変えない", () => {
+    const body = `見て ${url}\n[名前](${url})`;
+    const { root, embeds } = renderLinks(body, { kind: "short" });
+    expect(embeds).toEqual([]);
+    expect(root.innerHTML).toBe(renderBody(body, { kind: "short" }).root.innerHTML);
+  });
+
+  test("短文では、名前付きリンクの行を残したまま、URL だけの行を埋め込む", () => {
+    const { root, embeds } = renderLinks(`[名前](${url})\n${url}`, { kind: "short" });
+    expect(embeds).toEqual([`[url  ${url}]`]);
+    expect(within(root).getByRole("link", { name: "名前" })).toHaveAttribute("href", url);
+  });
+
+  test("中身の無い埋め込みは、段落ごと出さない", () => {
+    const { root } = renderLinks("前\n\nhttps://example.com/empty\n\n後");
+    expect(root.children).toHaveLength(2);
+  });
+
+  test("引用や脚注のリンクにも rel を付け、装飾を残してリンクを外す", () => {
+    const { root } = renderLinks(
+      "> [**強**調](https://ad.example/)\n\n[**太**字](https://hidden.example/) https://hidden.example/x と[^1]\n\n[^1]: https://ad.example/note",
+    );
+    const sponsored = [...root.querySelectorAll('a[rel="sponsored"]')];
+    expect(sponsored.map((link) => link.getAttribute("href"))).toEqual([
+      "https://ad.example/",
+      "https://ad.example/note",
+    ]);
+    expect(root.innerHTML).not.toContain("hidden.example");
+    expect(root).toHaveTextContent("太字（注） 店（注） と");
+    expect(root.querySelectorAll("strong")).toHaveLength(2);
+  });
+
+  test.each([
+    [`::card[名前](${url})`, `[card 名前 ${url}]`],
+    [`::ad[**名**前](<${url}>)`, `[ad 名前 ${url}]`],
+    [`::card[](${url})`, `[card  ${url}]`],
+  ])("%s をカードにする", (body, expected) => {
+    expect(renderLinks(body).embeds).toEqual([expected]);
+  });
+
+  test.each([
+    `文 ::card[名前](${url})`,
+    `::card[名前](${url}) 文`,
+    `::card [名前](${url})`,
+    `::CARD[名前](${url})`,
+    String.raw`\::card[名前](https://example.com/a)`,
+    `\`::ad[名前](${url})\``,
+    `- ::ad[名前](${url})`,
+    "::card[名前](http://example.com/a)",
+    "::card[名前](javascript:alert(1))",
+    `::card<${url}>`,
+  ])("%s はカードにしない", (body) => {
+    expect(renderLinks(body).embeds).toEqual([]);
+  });
+});
+
 describe("見出し", () => {
   test("h1 を h2 に下げ、日本語の id と重複の番号を付ける", () => {
     const { root, toc } = renderBody("# はじめに\n\n## はじめに\n\n### 80W、本当？\n\n#### 深い段");

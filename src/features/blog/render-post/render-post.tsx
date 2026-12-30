@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { getImages } from "@/features/blog/assets/assets";
+import { createLinkResolver } from "@/features/blog/embeds/create-link-resolver";
 import { extractReferences } from "@/features/blog/markdown/references";
 import { renderMarkdown, type TocItem } from "@/features/blog/markdown/render-markdown";
 import type { BlogPostKind } from "@/features/blog/model";
@@ -22,12 +23,14 @@ export async function renderPost({
     getImages({ ids: assetIds }),
     getProducts({ ids: productIds }),
   ]);
+  const links = createLinkResolver({ kind, postId });
   const { content, toc } = renderMarkdown({
     kind,
     body,
     images,
     // 一覧には短文が並ぶので、見出しと脚注の id が重ならないようにする
     idPrefix: kind === "short" && postId ? `${postId}-` : undefined,
+    resolveLink: links.resolveLink,
     renderProduct: ({ productId }) => {
       const product = products.get(productId);
       if (product) return <ProductCard product={product} postId={postId} />;
@@ -38,7 +41,10 @@ export async function renderPost({
     toc,
     content: (
       <>
-        <AffiliateDisclosure products={[...products.values()]} />
+        <AffiliateDisclosure
+          products={[...products.values()]}
+          hasSponsoredLink={links.hasSponsoredLink()}
+        />
         {content}
       </>
     ),

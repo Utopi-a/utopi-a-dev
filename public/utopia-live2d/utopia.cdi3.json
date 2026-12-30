@@ -147,6 +147,16 @@
 			"Name": "ahoge"
 		},
 		{
+			"Id": "ParamMouthRound",
+			"GroupId": "",
+			"Name": "唇のすぼめ"
+		},
+		{
+			"Id": "ParamCheekLift",
+			"GroupId": "",
+			"Name": "頬の持ち上げ"
+		},
+		{
 			"Id": "ParamBrowLAngle",
 			"GroupId": "",
 			"Name": "左眉 角度"

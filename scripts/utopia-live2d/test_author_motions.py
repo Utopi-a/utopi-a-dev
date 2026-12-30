@@ -26,6 +26,22 @@ RANGES = {
 RUNTIME_OFFSETS = {"ParamAngleX": 7.5 + 8, "ParamAngleY": 4 + 6, "ParamAngleZ": 5, "ParamBodyAngleX": 2.5, "ParamBodyAngleY": 1}
 # 差し替え前のモーションで使っていた首の振れ幅。絵が破綻しないと分かっている範囲
 PROVEN_HEAD_TURN = {"ParamAngleX": 20, "ParamAngleY": 18}
+# 画面で確認済みの振れ幅（各軸の絶対値の最大）。仕草の強さはこれを上限にし、緩急はタイミングで付ける
+PROVEN_REACH = {
+    "idle": {
+        "ParamAngleX": 7.2, "ParamAngleY": 3.4, "ParamAngleZ": 5.2,
+        "ParamBodyAngleX": 2.0, "ParamBodyAngleY": 1.5, "ParamBodyAngleZ": 1.5, "ParamBreath": 1.0,
+    },
+    "nod": {
+        "ParamAngleX": 1.8, "ParamAngleY": 14.5, "ParamAngleZ": 2.4,
+        "ParamBodyAngleX": 0.6, "ParamBodyAngleY": 3.2, "ParamBodyAngleZ": 0.7, "ParamBreath": 0.45,
+    },
+    "shake": {
+        "ParamAngleX": 3.8, "ParamAngleY": 6.5, "ParamAngleZ": 7.5,
+        "ParamBodyAngleX": 1.3, "ParamBodyAngleY": 2.4, "ParamBodyAngleZ": 2.2, "ParamBreath": 0.6,
+    },
+}
+HEAD = ("ParamAngleX", "ParamAngleY", "ParamAngleZ")
 EYES = ("ParamEyeLOpen", "ParamEyeROpen")
 
 
@@ -59,6 +75,15 @@ def correlation(a: list[float], b: list[float]) -> float:
     mean_a, mean_b = sum(a) / len(a), sum(b) / len(b)
     cross = sum((x - mean_a) * (y - mean_b) for x, y in zip(a, b))
     return cross / math.sqrt(sum((x - mean_a) ** 2 for x in a) * sum((y - mean_b) ** 2 for y in b))
+
+
+def turning_points(values: list[float]) -> list[tuple[float, float]]:
+    """動きの向きが変わる (秒, 値)。"""
+    return [
+        (i * FRAME, values[i])
+        for i in range(1, len(values) - 1)
+        if (values[i] - values[i - 1]) * (values[i + 1] - values[i]) < 0
+    ]
 
 
 class AuthorMotionsTest(unittest.TestCase):
@@ -197,6 +222,73 @@ class AuthorMotionsTest(unittest.TestCase):
         self.assertGreater(reach("nod", "ParamAngleY"), 4 * reach("nod", "ParamAngleX"))
         self.assertLess(min(self.samples["nod"]["ParamAngleY"]), -10)
         self.assertGreater(reach("shake", "ParamAngleZ"), 1.5 * reach("shake", "ParamAngleX"))
+
+    def test_gestures_keep_the_proven_reach(self):
+        for name, reaches in PROVEN_REACH.items():
+            for parameter, reach in reaches.items():
+                with self.subTest(f"{name} {parameter}"):
+                    actual = max(abs(value) for value in self.samples[name][parameter])
+                    self.assertLessEqual(actual, reach + 1e-4)
+                    self.assertGreater(actual, reach * 0.95)
+
+    def test_idle_head_alternates_between_rest_and_quick_turns(self):
+        axes = [self.samples["idle"][parameter] for parameter in HEAD]
+        speeds = [
+            math.hypot(*(axis[i + 1] - axis[i] for axis in axes)) / FRAME for i in range(len(axes[0]) - 1)
+        ]
+        # 継ぎ目の静止は除き、途中で首がほぼ止まっている時間を見る
+        middle = speeds[round(2 / FRAME):-round(2 / FRAME)]
+        self.assertGreater(sum(speed < 1 for speed in middle) / len(middle), 0.3)
+        self.assertGreater(max(middle), 10)
+        self.assertLess(max(middle), 20)
+
+    def test_idle_body_follows_the_head_turn(self):
+        head, body = self.samples["idle"]["ParamAngleX"], self.samples["idle"]["ParamBodyAngleX"]
+        lags = range(0, round(2 / FRAME))
+        best = max(lags, key=lambda lag: correlation(head[:len(head) - lag], body[lag:]))
+        self.assertGreater(best * FRAME, 0.3)
+        self.assertLess(best * FRAME, 1.2)
+
+    def test_reactions_notice_the_touch_before_moving(self):
+        # 予備動作は、フェードインで薄まったあとも見える大きさで残ること
+        for name, lift in (("nod", 2.2), ("shake", 1.2)):
+            with self.subTest(name):
+                fade = self.motions[name]["Meta"]["FadeInTime"]
+                chin, eye = self.samples[name]["ParamAngleY"], self.samples[name]["ParamEyeLOpen"]
+                seen = [
+                    value * (0.5 - 0.5 * math.cos(math.pi * min(i * FRAME / fade, 1)))
+                    for i, value in enumerate(chin)
+                ]
+                bottom = chin.index(min(chin))
+                noticed = max(range(bottom), key=lambda i: seen[i])
+                self.assertGreater(seen[noticed], lift)
+                self.assertLess(noticed * FRAME, 0.35)
+                self.assertLess(bottom * FRAME, 0.8)
+                self.assertAlmostEqual(eye[noticed], 1)
+
+    def test_shoulders_follow_the_head_in_reactions(self):
+        for name, head, body in (
+            ("nod", "ParamAngleY", "ParamBodyAngleY"),
+            ("shake", "ParamAngleZ", "ParamBodyAngleZ"),
+        ):
+            with self.subTest(name):
+                peaks = [
+                    max(range(len(values)), key=lambda i: abs(values[i])) * FRAME
+                    for values in (self.samples[name][head], self.samples[name][body])
+                ]
+                self.assertGreater(peaks[1] - peaks[0], 0.08)
+                self.assertLess(peaks[1] - peaks[0], 0.35)
+
+    def test_reactions_do_not_repeat_the_same_beat(self):
+        # 2 回目は中立まで戻りきらないうちに、1 回目より浅く入る
+        for name, parameter, sign in (("nod", "ParamAngleY", -1), ("shake", "ParamAngleZ", 1)):
+            with self.subTest(name):
+                values = [sign * value for value in self.samples[name][parameter]]
+                turns = turning_points(values)
+                first = next(i for i, (_, value) in enumerate(turns) if value > 0.9 * max(values))
+                (_, deep), (_, between), (_, shallow) = turns[first:first + 3]
+                self.assertGreater(between, 0.1 * deep)
+                self.assertLess(shallow, 0.8 * deep)
 
 
 if __name__ == "__main__":

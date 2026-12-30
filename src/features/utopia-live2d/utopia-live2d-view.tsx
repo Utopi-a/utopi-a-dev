@@ -24,6 +24,7 @@ export function UtopiaLive2DView() {
   const [expression, setExpression] = useState<string>(utopiaExpressions[0].id);
   const voice = useVoiceLevel();
   const speechLevelRef = useRef(0);
+  const speechRoundRef = useRef(0);
   const [followsCursor, setFollowsCursor] = useState(true);
   const followCursorRef = useRef(followsCursor);
   followCursorRef.current = followsCursor;
@@ -43,7 +44,9 @@ export function UtopiaLive2DView() {
           <UtopiaLive2DStage
             handleRef={handleRef}
             voiceLevelRef={voice.levelRef}
+            voiceRoundRef={voice.roundRef}
             speechLevelRef={speechLevelRef}
+            speechRoundRef={speechRoundRef}
             expression={selected?.modelExpression ?? null}
             followCursorRef={followCursorRef}
             reactionExpression="shy"
@@ -71,6 +74,7 @@ export function UtopiaLive2DView() {
           <section aria-label="会話">
             <CompanionTalkPanel
               speechLevelRef={speechLevelRef}
+              speechRoundRef={speechRoundRef}
               onReply={({ expression }) => {
                 setExpression(expression);
                 handleRef.current?.playMotion("Nod");

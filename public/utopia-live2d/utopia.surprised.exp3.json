@@ -27,6 +27,11 @@
             "Id": "ParamMouthO",
             "Value": 1.0,
             "Blend": "Overwrite"
+        },
+        {
+            "Id": "ParamMouthOpenY",
+            "Value": 0.48,
+            "Blend": "Add"
         }
     ]
 }

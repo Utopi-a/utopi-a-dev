@@ -32,6 +32,11 @@
             "Id": "ParamMouthForm",
             "Value": 0.35,
             "Blend": "Add"
+        },
+        {
+            "Id": "ParamCheekLift",
+            "Value": 0.32,
+            "Blend": "Add"
         }
     ]
 }

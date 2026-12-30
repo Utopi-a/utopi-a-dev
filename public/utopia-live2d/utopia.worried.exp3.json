@@ -27,6 +27,11 @@
             "Id": "ParamAngleZ",
             "Value": 4.0,
             "Blend": "Add"
+        },
+        {
+            "Id": "ParamCheekLift",
+            "Value": -0.12,
+            "Blend": "Add"
         }
     ]
 }

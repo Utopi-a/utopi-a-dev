@@ -20,6 +20,8 @@ const TOUCH_GAZE_HOLD_SECONDS = 0.8;
 const GAZE_REACH_RATIO = 0.75;
 /** 真下を見たときに上まぶたを下げる量（そのときの目の開きに対する割合） */
 const DOWNWARD_GAZE_LID_RATIO = 0.16;
+/** 口角を上げきった表情（ParamMouthForm が 1）で、口をすぼめる量を減らす割合。笑顔を保ったまま話す */
+const SMILE_ROUND_REDUCTION = 0.4;
 
 const FACE_DRAWABLE = "ArtMeshFace2";
 /** 頭として反応する描画パーツ。肩や、髪の外側の何もない所は含めない */
@@ -39,14 +41,19 @@ export type Live2DStageHandle = {
 export function UtopiaLive2DStage({
   handleRef,
   voiceLevelRef,
+  voiceRoundRef,
   speechLevelRef,
+  speechRoundRef,
   expression = null,
   followCursorRef,
   reactionExpression,
 }: {
   handleRef: RefObject<Live2DStageHandle | null>;
   voiceLevelRef: RefObject<number>;
+  /** 声の響きから見積もった口のすぼめ具合 0〜1 */
+  voiceRoundRef?: RefObject<number>;
   speechLevelRef?: RefObject<number>;
+  speechRoundRef?: RefObject<number>;
   expression?: string | null;
   /** true の間だけカーソルを目で追う。毎フレーム読むので ref で渡す */
   followCursorRef: RefObject<boolean>;
@@ -221,11 +228,15 @@ export function UtopiaLive2DStage({
         parameterIndex.set(coreModel.getParameterId(index).getString().s, index);
       }
       const mouthIndex = parameterIndex.get("ParamMouthOpenY");
+      const mouthRoundIndex = parameterIndex.get("ParamMouthRound");
+      const mouthOIndex = parameterIndex.get("ParamMouthO");
+      const mouthFormIndex = parameterIndex.get("ParamMouthForm");
       const eyeBallYIndex = parameterIndex.get("ParamEyeBallY");
       const eyeOpenIndices = ["ParamEyeLOpen", "ParamEyeROpen"].flatMap(
         (id) => parameterIndex.get(id) ?? [],
       );
       let mouthOpen = 0;
+      let mouthRound = 0;
       let speechGazeUntil = 0;
       let previousElapsed = model.elapsedTime;
       const motionValues = new Map<number, number>();
@@ -241,17 +252,21 @@ export function UtopiaLive2DStage({
       internalModel.on("afterMotionUpdate", () => {
         // 読み上げ中はカーソルから相手へ視線を戻す。口はマイクと読み上げの大きい方に合わせる。
         const speech = speechLevelRef?.current ?? 0;
+        const microphone = voiceLevelRef.current;
+        const roundRef = speech >= microphone ? speechRoundRef : voiceRoundRef;
         if (speech > 0) {
           speechGazeUntil = model.elapsedTime + SPEECH_GAZE_HOLD_SECONDS * 1000;
         }
         const pose = motion.advance({
           seconds: (model.elapsedTime - previousElapsed) / 1000,
           followsGaze: followCursorRef.current && model.elapsedTime >= speechGazeUntil,
-          voiceLevel: Math.max(voiceLevelRef.current, speech),
+          voiceLevel: Math.max(microphone, speech),
+          voiceRound: roundRef?.current ?? 0,
           reducedMotion: reducedMotion.matches,
         });
         previousElapsed = model.elapsedTime;
         mouthOpen = pose.mouthOpen;
+        mouthRound = pose.mouthRound;
         for (const [id, offset] of Object.entries(pose.offsets)) {
           const index = parameterIndex.get(id);
           if (index !== undefined) {
@@ -266,6 +281,17 @@ export function UtopiaLive2DStage({
         if (mouthIndex !== undefined) {
           const current = coreModel.getParameterValueByIndex(mouthIndex);
           coreModel.setParameterValueByIndex(mouthIndex, Math.max(current, mouthOpen));
+        }
+        if (mouthRoundIndex !== undefined) {
+          const readParameter = (index: number | undefined) =>
+            index === undefined ? 0 : coreModel.getParameterValueByIndex(index);
+          // 驚きの丸い口は別の絵に差し替わる。切り替わる分だけすぼめる量を引き、二重に丸めない
+          const roomBesideSurprise = 1 - readParameter(mouthOIndex);
+          const smile = Math.max(0, readParameter(mouthFormIndex));
+          coreModel.setParameterValueByIndex(
+            mouthRoundIndex,
+            mouthRound * roomBesideSurprise * (1 - SMILE_ROUND_REDUCTION * smile),
+          );
         }
         if (eyeBallYIndex === undefined || reducedMotion.matches) {
           return;
@@ -385,7 +411,7 @@ export function UtopiaLive2DStage({
         dispose();
       }
     };
-  }, [handleRef, voiceLevelRef, speechLevelRef, followCursorRef]);
+  }, [handleRef, voiceLevelRef, voiceRoundRef, speechLevelRef, speechRoundRef, followCursorRef]);
 
   return (
     // 絵は胸の下で切れているので、下端を地の色へ溶かす

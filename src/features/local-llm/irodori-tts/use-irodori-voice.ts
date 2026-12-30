@@ -109,5 +109,8 @@ export function useIrodoriVoice() {
   /** いま鳴っている読み上げの大きさ（RMS）。口の動きに使う */
   const level = useCallback(() => speakerRef.current?.level() ?? 0, []);
 
-  return { state, turnOn, turnOff, stop, follow, level };
+  /** いま鳴っている読み上げの周波数分布。鳴っていなければ null */
+  const spectrum = useCallback(() => speakerRef.current?.spectrum() ?? null, []);
+
+  return { state, turnOn, turnOff, stop, follow, level, spectrum };
 }

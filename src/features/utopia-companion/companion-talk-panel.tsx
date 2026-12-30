@@ -51,6 +51,7 @@ import {
   writeWebSearchSettings,
 } from "@/features/utopia-companion/web-search/web-search-settings";
 import { WebSearchSettingsForm } from "@/features/utopia-companion/web-search/web-search-settings-form";
+import { estimateMouthRound } from "@/features/utopia-live2d/estimate-mouth-round";
 
 /** 読み上げの大きさ（RMS）を口の開き 0〜1 にする範囲 */
 const SILENT_RMS = 0.01;
@@ -78,11 +79,14 @@ function describeEars({ state }: { state: CompanionEarsState }) {
 export function CompanionTalkPanel({
   onReply,
   speechLevelRef,
+  speechRoundRef,
 }: {
   /** 返事の気持ち。キャラクターの表情を変える */
   onReply: (reply: { expression: CompanionExpression }) => void;
   /** 読み上げに合わせて口を動かすため、毎フレーム書き込む */
   speechLevelRef: RefObject<number>;
+  /** 読み上げの響きから見積もった口のすぼめ具合 0〜1。毎フレーム書き込む */
+  speechRoundRef: RefObject<number>;
 }) {
   const brain = useCompanionBrain();
   const voice = useIrodoriVoice();
@@ -111,11 +115,17 @@ export function CompanionTalkPanel({
         1,
         Math.max(0, (rms - SILENT_RMS) / (LOUD_RMS - SILENT_RMS)),
       );
+      const spectrum = voice.spectrum();
+      speechRoundRef.current = spectrum ? estimateMouthRound(spectrum) : 0;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [voice.level, speechLevelRef]);
+    return () => {
+      cancelAnimationFrame(frame);
+      speechLevelRef.current = 0;
+      speechRoundRef.current = 0;
+    };
+  }, [voice.level, voice.spectrum, speechLevelRef, speechRoundRef]);
 
   const ears = useCompanionEars({ onHeard: (text) => void talk({ text }) });
   const earsActivity = describeEars({ state: ears.state });

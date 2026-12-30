@@ -36,6 +36,7 @@ const TRACKING_DOMAINS = [
   "a.co",
   "amzn.asia",
   "amzn.to",
+  "yahoo.jp",
   "bit.ly",
   "t.co",
   "tinyurl.com",

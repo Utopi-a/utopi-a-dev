@@ -223,6 +223,7 @@ const disallowedUrls = [
   "https://utopi-a.dev/",
   "https://px.a8.net/svt/ejp?a8mat=1",
   "https://amzn.to/abc",
+  "https://yahoo.jp/unknown",
   "https://amzn.asia/d/9AbCdEf",
   "https://a.co/d/9AbCdEf",
   "https://track.affiliate-b.com/visit.php?a=test",

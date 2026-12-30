@@ -13,6 +13,9 @@ import { EmbedCard } from "./media/embed-card";
 /** 短文は一覧に何件も並ぶので、1 件あたりの取得を少なくする。 */
 const MAX_METADATA_URLS = { article: 8, short: 2 } satisfies Record<BlogPostKind, number>;
 
+// Creators API は 10 商品ずつ、1 秒に 1 回。4 秒の期限内に最大 4 回照会できる。
+const MAX_AMAZON_ITEMS = { article: 40, short: 2 } satisfies Record<BlogPostKind, number>;
+
 const SPONSORED_REL = ["sponsored", "nofollow", "noopener"];
 
 type Merchant = ReturnType<typeof describeMerchant>;
@@ -29,24 +32,33 @@ export function createLinkResolver({
   postId: string | null;
 }) {
   const isPreview = postId === null;
+  const amazonItems = new Set<string>();
   const metadataUrls = new Set<string>();
   let hasSponsoredLink = false;
   let hasAmazonAd = false;
 
-  function reserveMetadataUrl({
+  function reserveMetadataSource({
     href,
     card,
     merchant,
   }: Pick<BodyLink, "href" | "card"> & { merchant: Merchant }) {
-    const url = isPreview ? null : findMetadataUrl({ href, card, merchant });
+    if (isPreview) return null;
+    const amazon = merchant?.amazonJp;
+    if (amazon) {
+      if (amazon.tag !== process.env.AMAZON_CREATORS_PARTNER_TAG) return null;
+      if (!amazonItems.has(amazon.asin) && amazonItems.size >= MAX_AMAZON_ITEMS[kind]) return null;
+      amazonItems.add(amazon.asin);
+      return amazon;
+    }
+    const url = findMetadataUrl({ href, card, merchant });
     if (!url) return null;
     if (!metadataUrls.has(url) && metadataUrls.size >= MAX_METADATA_URLS[kind]) return null;
     metadataUrls.add(url);
     return url;
   }
 
-  const resolveLink: ResolveLink = ({ href, label, imageId, card, isStandalone }) => {
-    const merchant = describeMerchant({ href });
+  const resolveLink: ResolveLink = ({ href, label, imageId, productPage, card, isStandalone }) => {
+    const merchant = describeMerchant({ href, productPage });
     const isSponsored = card === "ad" || merchant?.affiliate === true;
     if (isSponsored && !isAffiliateEnabled()) {
       const name = merchant?.name ?? new URL(href).hostname;
@@ -80,12 +92,12 @@ export function createLinkResolver({
       const image = buildAssetUrl({ id: photo.id, width });
       return { type: "embed", content: <LinkCard {...props} metadata={{ image }} /> };
     }
-    const metadataUrl = reserveMetadataUrl({ href, card, merchant });
+    const source = reserveMetadataSource({ href, card, merchant });
     return {
       type: "embed",
-      content: metadataUrl ? (
+      content: source ? (
         <Suspense fallback={<LinkCard {...props} />}>
-          <LinkCardWithMetadata {...props} metadataUrl={metadataUrl} preferCard={!!card} />
+          <LinkCardWithMetadata {...props} source={source} preferCard={!!card} />
         </Suspense>
       ) : (
         <LinkCard {...props} />
@@ -97,20 +109,19 @@ export function createLinkResolver({
 }
 
 async function LinkCardWithMetadata({
-  metadataUrl,
+  source,
   preferCard,
   ...card
 }: Omit<Parameters<typeof LinkCard>[0], "metadata"> & {
-  metadataUrl: string;
+  source: string | Parameters<typeof getAmazonMetadata>[0];
   preferCard: boolean;
 }) {
   // 取得の失敗でページごとエラーにしない
-  const amazon = card.merchant?.amazonJp;
-  if (amazon) {
-    const product = await getAmazonMetadata(amazon).catch(() => null);
-    return <LinkCard {...card} href={product?.detailPageURL ?? card.href} metadata={product} />;
+  if (typeof source !== "string") {
+    const product = await getAmazonMetadata(source).catch(() => null);
+    return <LinkCard {...card} metadata={product} />;
   }
-  const metadata = await getLinkMetadata({ href: metadataUrl, preferCard }).catch(() => null);
+  const metadata = await getLinkMetadata({ href: source, preferCard }).catch(() => null);
   if (metadata?.embed) return <EmbedCard href={card.href} embed={metadata.embed} preview={false} />;
   return <LinkCard {...card} metadata={metadata} />;
 }
@@ -126,7 +137,7 @@ function findMetadataUrl({
 }: Pick<BodyLink, "href" | "card"> & { merchant: Merchant }) {
   // 計測用と判定できない広告の URL は、開くとクリックに数えられるかもしれない
   if (card === "ad" && !merchant?.affiliate) return null;
-  if (merchant) return merchant.amazonJp ? href : (merchant.metadataUrl ?? null);
+  if (merchant) return merchant.metadataUrl ?? null;
   const url = new URL(href);
   url.hash = "";
   for (const [key, value] of [...url.searchParams]) {

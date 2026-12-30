@@ -12,6 +12,8 @@ export type BodyLink = {
   /** `[名前](URL)` の名前。URL をそのまま書いたリンクには無い */
   label?: string;
   imageId?: string;
+  /** 広告のリンクタイトルに書かれた、計測を通さない商品ページの候補 */
+  productPage?: string;
   /** `::card[名前](URL)` か `::ad[名前](URL)` で書かれている */
   card?: CardDirective;
   /** 前後に文章が無く、カードや埋め込みに置き換えてよい */
@@ -187,6 +189,10 @@ function toBodyLink({
   return {
     href,
     label: BARE_URL.test(source) ? undefined : text,
+    productPage:
+      dataCard === "ad" && typeof node.properties.title === "string"
+        ? node.properties.title
+        : undefined,
     card: dataCard as CardDirective | undefined,
     isStandalone,
   };

@@ -14,9 +14,9 @@ pnpm test:blog-e2e
 | ファイル | 確かめること |
 | --- | --- |
 | `agent-workflow.spec.ts` | CLI の接続、下書き、メモ、改稿案、反映、公開 |
-| `quick-post.spec.ts` | 写真付きの短文、取り消し、一覧・記事・feed・sitemap からの消去、応答が届かなかった後の再送 |
+| `quick-post.spec.ts` | 写真付きの短文、取り消し、一覧・記事・feed・sitemap からの消去、応答が届かなかった後の再送、別の端末の更新後の取り消し、持ち主ごとの書きかけ |
 | `publication.spec.ts` | 更新の公開、過去の版の復元、取り下げ |
-| `edit-conflict.spec.ts` | 2 つの端末での編集 |
+| `edit-conflict.spec.ts` | 2 つの端末、2 つのタブでの編集 |
 | `confidentiality.spec.ts` | 匿名と持ち主でない利用者に下書きが漏れないこと |
 | `service-worker.spec.ts` | CacheStorage にブログの応答が残らないこと |
 | `markdown.spec.ts` | 記法の表示、コードのコピー、横のはみ出し |

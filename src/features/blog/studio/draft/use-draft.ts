@@ -4,8 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getPostAction, saveDraftAction } from "@/features/blog/actions";
 import type { BlogContent, BlogPostDetail } from "@/features/blog/model";
 import { callAction } from "../call-action";
+import {
+  createDeviceCopyKey,
+  listDeviceCopies,
+  removeDeviceCopy,
+  removeReadCopy,
+  takeOverCopy,
+  writeDeviceCopy,
+} from "../device-copies";
 import { isSameContent } from "./is-same-content";
-import { clearLocalDraft, readLocalDraft, writeLocalDraft } from "./local-draft";
+import { type LocalDraftCopy, localDraftPrefix, localDraftSchema } from "./local-draft";
 
 const AUTOSAVE_DELAY_MS = 1500;
 
@@ -28,6 +36,8 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
   const [saveState, setSaveState] = useState<SaveState>({ type: "saved" });
   const [isKeptOnDevice, setIsKeptOnDevice] = useState(true);
   const [wasRestored, setWasRestored] = useState(false);
+  const [copyKey] = useState(() => createDeviceCopyKey({ prefix: localDraftPrefix({ postId }) }));
+  const [leftovers, setLeftovers] = useState<LocalDraftCopy[]>([]);
 
   const contentRef = useRef(content);
   const baseRef = useRef({ revision: post.revision, content });
@@ -44,12 +54,12 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
 
   const keepOnDevice = useCallback(() => {
     setIsKeptOnDevice(
-      writeLocalDraft({
-        postId,
-        draft: { baseRevision: baseRef.current.revision, content: contentRef.current },
+      writeDeviceCopy({
+        key: copyKey,
+        value: { baseRevision: baseRef.current.revision, content: contentRef.current },
       }),
     );
-  }, [postId]);
+  }, [copyKey]);
 
   const adopt = useCallback(
     (next: { revision: number; content: BlogContent }) => {
@@ -60,9 +70,9 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
       setContent(next.content);
       setRevision(next.revision);
       setSaveState({ type: "saved" });
-      clearLocalDraft({ postId });
+      removeDeviceCopy({ key: copyKey });
     },
-    [postId],
+    [copyKey],
   );
 
   const setBase = useCallback((next: { revision: number; content: BlogContent }) => {
@@ -91,7 +101,7 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
         keepOnDevice();
         setSaveState({ type: "pending" });
       } else {
-        clearLocalDraft({ postId });
+        removeDeviceCopy({ key: copyKey });
         setSaveState({ type: "saved" });
       }
       return true;
@@ -112,7 +122,7 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
         }
         setBase({ revision: latest.value.revision, content: theirs });
         if (!isDirty()) {
-          clearLocalDraft({ postId });
+          removeDeviceCopy({ key: copyKey });
           setSaveState({ type: "saved" });
           return true;
         }
@@ -126,7 +136,7 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
       needsLogin: failure.code === "unauthenticated",
     });
     return false;
-  }, [postId, isDirty, keepOnDevice, setBase, showConflict]);
+  }, [postId, copyKey, isDirty, keepOnDevice, setBase, showConflict]);
 
   const sendOnce = useCallback(async () => {
     clearTimeout(timerRef.current);
@@ -158,12 +168,12 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
       if (!runningRef.current) setSaveState({ type: isDirty() ? "pending" : "saved" });
       if (!isDirty() && !runningRef.current) {
         clearTimeout(timerRef.current);
-        clearLocalDraft({ postId });
+        removeDeviceCopy({ key: copyKey });
         return;
       }
       schedule();
     },
-    [postId, isDirty, keepOnDevice, schedule],
+    [copyKey, isDirty, keepOnDevice, schedule],
   );
 
   /** 未保存の入力を送り終え、画面の内容と一致する版の番号を返す。保存できなければ null。 */
@@ -201,25 +211,56 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
     if (isDirty() && !conflictRef.current) schedule();
   }, [isDirty, schedule]);
 
+  const dropLeftover = useCallback((copy: LocalDraftCopy) => {
+    setLeftovers((current) => current.filter(({ key }) => key !== copy.key));
+  }, []);
+  const discardLeftover = useCallback(
+    (copy: LocalDraftCopy) => {
+      removeReadCopy({ copy });
+      dropLeftover(copy);
+    },
+    [dropLeftover],
+  );
+  const restoreLeftover = useCallback(
+    (copy: LocalDraftCopy) => {
+      takeOverCopy({ copy, key: copyKey });
+      change(copy.value.content);
+      dropLeftover(copy);
+    },
+    [copyKey, change, dropLeftover],
+  );
+
   const initialPostRef = useRef(post);
+  const hasLoadedCopiesRef = useRef(false);
   useEffect(() => {
+    // 開発時の StrictMode は 2 度呼ぶ。2 度目に残りの控えを引き取ると、戻したばかりの内容を上書きする
+    if (hasLoadedCopiesRef.current) return;
+    hasLoadedCopiesRef.current = true;
     const initial = initialPostRef.current;
-    const kept = readLocalDraft({ postId });
-    if (!kept) return;
-    if (isSameContent({ a: kept.content, b: toContent(initial) })) {
-      clearLocalDraft({ postId });
-      return;
-    }
-    contentRef.current = kept.content;
-    setContent(kept.content);
+    const copies = listDeviceCopies({
+      prefix: localDraftPrefix({ postId }),
+      schema: localDraftSchema,
+    });
+    const unsaved = copies.filter((copy) => {
+      const isSaved = isSameContent({ a: copy.value.content, b: toContent(initial) });
+      if (isSaved) removeReadCopy({ copy });
+      return !isSaved;
+    });
+    const [newest, ...older] = unsaved;
+    if (!newest) return;
+    takeOverCopy({ copy: newest, key: copyKey });
+    setLeftovers(older);
+    const { baseRevision, content: kept } = newest.value;
+    contentRef.current = kept;
+    setContent(kept);
     setWasRestored(true);
-    if (kept.baseRevision === initial.revision) {
+    if (baseRevision === initial.revision) {
       setSaveState({ type: "pending" });
       schedule();
     } else {
       showConflict(initial);
     }
-  }, [postId, schedule, showConflict]);
+  }, [postId, copyKey, schedule, showConflict]);
 
   useEffect(() => {
     const retry = () => {
@@ -244,6 +285,9 @@ export function useDraft({ post }: { post: BlogPostDetail }) {
     saveState,
     isKeptOnDevice,
     wasRestored,
+    leftover: leftovers.at(0),
+    discardLeftover,
+    restoreLeftover,
     change,
     flush,
     adopt,

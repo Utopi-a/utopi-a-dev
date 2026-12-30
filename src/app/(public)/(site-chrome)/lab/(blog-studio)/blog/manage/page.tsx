@@ -41,7 +41,11 @@ export default async function LabBlogManagePage({
         <h1 className="site-title">ブログ管理</h1>
         <div className="flex gap-2">
           <CreateArticleButton />
-          <QuickPost isInitiallyOpen={compose === "1"} />
+          <QuickPost
+            key={owner.value.userId}
+            userId={owner.value.userId}
+            isInitiallyOpen={compose === "1"}
+          />
         </div>
       </div>
       <nav aria-label="ブログの管理" className="flex flex-wrap gap-x-5 gap-y-1 text-sm">

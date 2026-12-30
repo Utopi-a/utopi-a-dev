@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { createPhoto, expect, test } from "./fixtures";
-import { openRail } from "./studio-steps";
+import { buildCoOwnerEmail } from "./environment";
+import { createPhoto, expect, signIn, test } from "./fixtures";
+import { openRail, openView, publishUpdate, writeBody } from "./studio-steps";
 
 test("写真付きの短文を公開し、取り消すと公開側から消えて入力欄に戻る", async ({
   studio,
@@ -110,4 +111,64 @@ test("公開の応答だけが届かず、直して送り直す前に取り下�
   await studio.reload();
   await studio.getByRole("button", { name: "短文を書く" }).click();
   await expect(input).toHaveValue(corrected);
+});
+
+test("別の端末で更新を公開した短文は、先の端末で取り消しても新しい版の公開が続く", async ({
+  studio,
+  visitor,
+  openContext,
+}) => {
+  const text = `架空の短文 ${randomUUID()}`;
+  const updated = `更新した${text}`;
+  await studio.getByRole("button", { name: "短文を書く" }).click();
+  const composer = studio.getByRole("dialog", { name: "短文を書く" });
+  await composer.getByRole("textbox", { name: "短文" }).fill(text);
+  await composer.getByRole("button", { name: "公開する" }).click();
+  const undo = studio.getByRole("button", { name: "取り消す" });
+  // 通知は指していると閉じない
+  await undo.hover();
+
+  await test.step("別の端末で更新を公開する", async () => {
+    const { cookies } = await studio.context().storageState();
+    const other = await (await openContext({ storageState: { cookies, origins: [] } })).newPage();
+    await other.goto("/lab/blog/manage");
+    await other.getByRole("link", { name: text }).click();
+    await openView({ studio: other, view: "編集" });
+    await writeBody({ studio: other, body: updated });
+    await publishUpdate({ studio: other });
+  });
+
+  await undo.click();
+  await expect(studio.getByText(/取り消せませんでした.*別の画面で更新/)).toBeVisible();
+  await expect(composer).toBeHidden();
+  await visitor.goto("/blog");
+  await expect(visitor.getByRole("article").filter({ hasText: updated })).toBeVisible();
+});
+
+test("同じブラウザで別の持ち主がログインしても、前の人の書きかけは出ない", async ({
+  studio,
+  owner,
+  createAccount,
+}, { parallelIndex }) => {
+  const text = `架空の非公開の短文 ${randomUUID()}`;
+  const composer = studio.getByRole("dialog", { name: "短文を書く" });
+  const input = composer.getByRole("textbox", { name: "短文" });
+  const openComposer = () => studio.getByRole("button", { name: "短文を書く" }).click();
+  await openComposer();
+  await input.fill(text);
+  await expect(composer.getByText("この端末に保存済み")).toBeVisible();
+
+  const coOwner = await createAccount({ email: buildCoOwnerEmail({ parallelIndex }) });
+  for (const { account, expected } of [
+    { account: coOwner, expected: "" },
+    { account: owner, expected: text },
+  ]) {
+    await studio.keyboard.press("Escape");
+    await expect(composer).toBeHidden();
+    await studio.getByRole("button", { name: "ログアウト" }).click();
+    await studio.waitForURL((url) => !url.pathname.startsWith("/lab/blog"));
+    await signIn({ page: studio, account, next: "/lab/blog/manage" });
+    await openComposer();
+    await expect(input).toHaveValue(expected);
+  }
 });

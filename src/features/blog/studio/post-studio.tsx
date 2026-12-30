@@ -55,6 +55,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { ConflictNotice } from "./draft/conflict-notice";
 import { DraftStatus } from "./draft/draft-status";
 import { LeaveGuard } from "./draft/leave-guard";
+import { LeftoverNotice } from "./draft/leftover-notice";
 import { toContent, useDraft } from "./draft/use-draft";
 import { Editor } from "./edit/editor";
 import { ExpandShortDialog } from "./expand-short/expand-short-dialog";
@@ -126,7 +127,7 @@ export function PostStudio({
   const paperRef = useRef<HTMLDivElement>(null);
 
   const draft = useDraft({ post: initialPost });
-  const { content, revision, saveState, flush, receive, adopt } = draft;
+  const { content, revision, saveState, leftover, flush, receive, adopt } = draft;
   const preview = useLivePreview({ kind: post.kind, content, initial: initialPreview });
   const postId = post.id;
 
@@ -516,6 +517,15 @@ export function PostStudio({
               差分を見る
             </Button>
           </div>
+        ) : null}
+        {leftover && saveState.type !== "conflict" ? (
+          <LeftoverNotice
+            key={leftover.key}
+            current={content}
+            leftover={leftover.value.content}
+            onDiscard={() => draft.discardLeftover(leftover)}
+            onRestore={() => draft.restoreLeftover(leftover)}
+          />
         ) : null}
         {draft.wasRestored && saveState.type !== "conflict" ? (
           <p role="status" className="text-sm text-muted-foreground">

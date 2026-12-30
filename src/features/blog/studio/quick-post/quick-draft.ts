@@ -1,12 +1,28 @@
 import { z } from "zod";
+import { blogContentSchema } from "@/features/blog/schema";
+import {
+  listDeviceCopies,
+  removeDeviceCopy,
+  takeOverCopy,
+  writeDeviceCopy,
+} from "../device-copies";
 
-const STORAGE_KEY = "utopi-blog:quick-post";
+/** 持ち主を区別せずに書いていた頃の key。誰のものか分からない。 */
+const UNOWNED_KEY = "utopi-blog:quick-post";
+
+export const quickDraftPrefix = ({ userId }: { userId: string }) => `${UNOWNED_KEY}:${userId}:`;
+
+/** 公開を受け付ける長さと同じ基準。 */
+export const shortBodySchema = blogContentSchema.shape.body;
 
 const quickDraftSchema = z.object({
   id: z.uuid(),
   text: z.string(),
   photos: z.array(z.object({ assetId: z.uuid(), alt: z.string() })),
-  unconfirmedBodies: z.array(z.string()),
+  // 受け付けない本文は届いているはずがなく、1 つでも添えると送信全体が拒まれ続ける
+  unconfirmedBodies: z
+    .array(z.string())
+    .transform((bodies) => bodies.filter((body) => shortBodySchema.safeParse(body).success)),
   isSeparatePost: z.boolean(),
 });
 
@@ -32,24 +48,26 @@ export function newQuickDraft({
   return { id: crypto.randomUUID(), text, photos, unconfirmedBodies: [], isSeparatePost };
 }
 
-export function readQuickDraft(): QuickDraft {
-  try {
-    const parsed = quickDraftSchema.safeParse(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? ""));
-    if (parsed.success) return parsed.data;
-  } catch {
-    // 保存した書きかけが無い、または読めない
-  }
-  return newQuickDraft();
+/** この画面の書きかけが無ければ、ほかの画面が残した書きかけのうち新しいものを引き取る。 */
+export function openQuickDraft({ userId, key }: { userId: string; key: string }): QuickDraft {
+  const copies = listDeviceCopies({
+    prefix: quickDraftPrefix({ userId }),
+    schema: quickDraftSchema,
+  });
+  const copy = copies.find((candidate) => candidate.key === key) ?? copies.at(0);
+  if (!copy) return newQuickDraft();
+  if (copy.key !== key) takeOverCopy({ copy, key });
+  return copy.value;
 }
 
-export function writeQuickDraft({ draft }: { draft: QuickDraft }): boolean {
+export function writeQuickDraft({ key, draft }: { key: string; draft: QuickDraft }): boolean {
   const isEmpty =
     draft.text === "" && draft.photos.length === 0 && draft.unconfirmedBodies.length === 0;
-  try {
-    if (isEmpty) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
-    return true;
-  } catch {
-    return false;
-  }
+  if (!isEmpty) return writeDeviceCopy({ key, value: draft });
+  removeDeviceCopy({ key });
+  return true;
+}
+
+export function removeUnownedQuickDraft() {
+  removeDeviceCopy({ key: UNOWNED_KEY });
 }

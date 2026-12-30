@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { quickPublishAction, withdrawPostAction } from "@/features/blog/actions";
+import { quickPublishAction, undoPublishAction } from "@/features/blog/actions";
 import { uploadImage } from "../edit/upload-image";
 import { QuickPost } from "./quick-post";
 
@@ -10,7 +10,7 @@ vi.mock("@/lib/theme/site-fonts", () => ({ siteFontVariables: "" }));
 vi.mock("../edit/upload-image", () => ({ uploadImage: vi.fn() }));
 vi.mock("@/features/blog/actions", () => ({
   quickPublishAction: vi.fn(),
-  withdrawPostAction: vi.fn(),
+  undoPublishAction: vi.fn(),
 }));
 
 const quickPublish = vi.mocked(quickPublishAction);
@@ -35,10 +35,12 @@ function choosePhoto() {
   fireEvent.change(fileInput, { target: { files: [file] } });
 }
 
-function renderOpened() {
+const kept = () => Object.values({ ...localStorage }).join("\n");
+
+function renderOpened({ userId = "owner-a" }: { userId?: string } = {}) {
   return render(
     <>
-      <QuickPost isInitiallyOpen />
+      <QuickPost userId={userId} isInitiallyOpen />
       <Toaster />
     </>,
   );
@@ -58,7 +60,7 @@ describe("QuickPost", () => {
     write("変換ちゅう");
     fireEvent.keyDown(input(), { key: "Enter", metaKey: true, isComposing: true });
     expect(quickPublish).not.toHaveBeenCalled();
-    expect(localStorage.getItem("utopi-blog:quick-post")).toContain("変換ちゅう");
+    expect(kept()).toContain("変換ちゅう");
   });
 
   it("送信に失敗したら本文を残し、同じ id で送り直す", async () => {
@@ -72,7 +74,7 @@ describe("QuickPost", () => {
     sendWithKeyboard();
     await screen.findByText("短文を公開しました");
     expect(sentId(1)).toBe(sentId(0));
-    expect(localStorage.getItem("utopi-blog:quick-post")).toBeNull();
+    expect(localStorage).toHaveLength(0);
   });
 
   it("失敗のあとに直した本文は、結果の分からない本文をすべて添えて同じ id で送る", async () => {
@@ -150,19 +152,19 @@ describe("QuickPost", () => {
       body: `直した文\n\n![テスター](${photoUrl})`,
       unconfirmedBodies: [],
     });
-    expect(localStorage.getItem("utopi-blog:quick-post")).toBeNull();
+    expect(localStorage).toHaveLength(0);
   });
 
   it("取り消すと取り下げて本文を戻し、次は新しい id で投稿する", async () => {
     quickPublish.mockResolvedValue(saved);
-    vi.mocked(withdrawPostAction).mockResolvedValue(saved);
+    vi.mocked(undoPublishAction).mockResolvedValue(saved);
     renderOpened();
     write("やっぱり直したい");
     sendWithKeyboard();
     fireEvent.click(await screen.findByRole("button", { name: "取り消す" }));
 
     await waitFor(() => expect(input()).toHaveValue("やっぱり直したい"));
-    expect(withdrawPostAction).toHaveBeenCalledWith({ postId: sentId(0) });
+    expect(undoPublishAction).toHaveBeenCalledWith({ postId: sentId(0), publishedRevision: 1 });
     sendWithKeyboard();
     await waitFor(() => expect(quickPublish).toHaveBeenCalledTimes(2));
     expect(sentId(1)).not.toBe(sentId(0));
@@ -195,7 +197,7 @@ describe("QuickPost", () => {
   it("取り消すと本文と写真を分けて戻し、端末の書きかけにも残す", async () => {
     vi.mocked(uploadImage).mockResolvedValue(uploaded);
     quickPublish.mockResolvedValue(saved);
-    vi.mocked(withdrawPostAction).mockResolvedValue(saved);
+    vi.mocked(undoPublishAction).mockResolvedValue(saved);
     renderOpened();
     write("測った");
     choosePhoto();
@@ -206,8 +208,149 @@ describe("QuickPost", () => {
 
     await waitFor(() => expect(input()).toHaveValue("測った"));
     expect(screen.getByLabelText("写真 1 の説明")).toHaveValue("テスター");
-    const kept = JSON.parse(localStorage.getItem("utopi-blog:quick-post") ?? "");
-    expect(kept).toMatchObject({ text: "測った", photos: [{ assetId, alt: "テスター" }] });
-    expect(kept.id).not.toBe(sentId(0));
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    cleanup();
+    renderOpened();
+    expect(input()).toHaveValue("測った");
+    expect(screen.getByLabelText("写真 1 の説明")).toHaveValue("テスター");
+    fireEvent.click(publishButton());
+    await waitFor(() => expect(quickPublish).toHaveBeenCalledTimes(2));
+    expect(sentId(1)).not.toBe(sentId(0));
+  });
+
+  it("別の画面で更新が公開されていたら、取り消さずに知らせ、入力欄に戻さない", async () => {
+    quickPublish.mockResolvedValue(saved);
+    vi.mocked(undoPublishAction).mockResolvedValue({
+      ok: false,
+      code: "conflict",
+      error: "別の画面で更新が公開されています",
+    });
+    renderOpened();
+    write("最初の文");
+    sendWithKeyboard();
+    fireEvent.click(await screen.findByRole("button", { name: "取り消す" }));
+
+    expect(await screen.findByText(/取り消せませんでした.*別の画面で更新/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "もう一度" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("短文")).not.toBeInTheDocument();
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it("書きかけを持ち主ごとに分け、別の人には出さない", () => {
+    const first = renderOpened({ userId: "owner-a" });
+    write("A の非公開の文");
+    first.unmount();
+
+    const second = renderOpened({ userId: "owner-b" });
+    expect(input()).toHaveValue("");
+    second.unmount();
+
+    renderOpened({ userId: "owner-a" });
+    expect(input()).toHaveValue("A の非公開の文");
+  });
+
+  it("持ち主を区別していなかった頃の書きかけは、誰にも戻さず消す", () => {
+    const legacy = {
+      id: crypto.randomUUID(),
+      text: "誰のものか分からない文",
+      photos: [],
+      unconfirmedBodies: [],
+      isSeparatePost: false,
+    };
+    localStorage.setItem("utopi-blog:quick-post", JSON.stringify(legacy));
+    renderOpened();
+    expect(input()).toHaveValue("");
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it("写真の記法を足すと長すぎる短文は送らずに理由を伝え、短くすれば公開できる", async () => {
+    vi.mocked(uploadImage).mockResolvedValue(uploaded);
+    quickPublish.mockResolvedValue(saved);
+    renderOpened();
+    write("あ".repeat(200_000));
+    choosePhoto();
+    await waitFor(() => expect(publishButton()).toBeEnabled());
+    fireEvent.click(publishButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("200,000 文字まで");
+    expect(quickPublish).not.toHaveBeenCalled();
+
+    write("短くした文");
+    fireEvent.click(publishButton());
+    await screen.findByText("短文を公開しました");
+    expect(quickPublish.mock.calls[0]?.[0].unconfirmedBodies).toEqual([]);
+  });
+
+  it("長すぎる本文が送信済みとして端末に残っていても、送り直せる", async () => {
+    quickPublish.mockResolvedValue(saved);
+    const { unmount } = renderOpened();
+    write("短くした文");
+    unmount();
+    for (const [key, value] of Object.entries({ ...localStorage })) {
+      const tooLong = JSON.stringify(["あ".repeat(200_001), "届いたかもしれない文"]);
+      localStorage.setItem(
+        key,
+        value.replace('"unconfirmedBodies":[]', `"unconfirmedBodies":${tooLong}`),
+      );
+    }
+    renderOpened();
+    sendWithKeyboard();
+    await screen.findByText("短文を公開しました");
+    expect(quickPublish.mock.calls[0]?.[0].unconfirmedBodies).toEqual(["届いたかもしれない文"]);
+  });
+
+  it("サーバーが拒んだ本文は、次の送信に添えない", async () => {
+    quickPublish
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ok: false, code: "invalid", error: "使えないリンクがあります" })
+      .mockResolvedValueOnce(saved);
+    renderOpened();
+    for (const text of ["届いたかもしれない文", "拒まれた文"]) {
+      write(text);
+      sendWithKeyboard();
+      await screen.findByRole("alert");
+    }
+    write("直した文");
+    sendWithKeyboard();
+    await screen.findByText("短文を公開しました");
+    expect(quickPublish.mock.calls[2]?.[0].unconfirmedBodies).toEqual(["届いたかもしれない文"]);
+  });
+
+  it("別のタブの公開が成功しても、書きかけは次に開いたときに戻る", async () => {
+    quickPublish.mockResolvedValue(saved);
+    const first = renderOpened();
+    const second = render(<QuickPost userId="owner-a" isInitiallyOpen />);
+    const [firstInput, secondInput] = screen.getAllByLabelText("短文", { selector: "textarea" });
+    if (!firstInput || !secondInput) throw new Error("入力欄が 2 つありません");
+    fireEvent.change(firstInput, { target: { value: "タブ A の文" } });
+    fireEvent.change(secondInput, { target: { value: "タブ B の文" } });
+    fireEvent.keyDown(firstInput, { key: "Enter", metaKey: true });
+    await screen.findByText("短文を公開しました");
+    first.unmount();
+    second.unmount();
+
+    renderOpened();
+    expect(input()).toHaveValue("タブ B の文");
+  });
+
+  it("2 つのタブに残った書きかけは、新しいものから 1 つずつ戻す", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    quickPublish.mockResolvedValue(saved);
+    const first = renderOpened();
+    const second = render(<QuickPost userId="owner-a" isInitiallyOpen />);
+    const [firstInput, secondInput] = screen.getAllByLabelText("短文", { selector: "textarea" });
+    if (!firstInput || !secondInput) throw new Error("入力欄が 2 つありません");
+    fireEvent.change(firstInput, { target: { value: "タブ A の文" } });
+    vi.setSystemTime(Date.now() + 1000);
+    fireEvent.change(secondInput, { target: { value: "タブ B の文" } });
+    first.unmount();
+    second.unmount();
+    vi.useRealTimers();
+
+    renderOpened();
+    expect(input()).toHaveValue("タブ B の文");
+    sendWithKeyboard();
+    await screen.findByText("短文を公開しました");
+    fireEvent.click(screen.getByRole("button", { name: "短文を書く" }));
+    expect(input()).toHaveValue("タブ A の文");
   });
 });

@@ -32,3 +32,32 @@ test("2 つの端末で直した原稿は、後の保存が上書きせずに差
   await other.reload();
   await expect(body).toHaveValue("後から書いた本文。");
 });
+
+test("同じブラウザの 2 つのタブで直しても、保存できていない方の入力は開き直すと戻る", async ({
+  studio,
+}) => {
+  await writeArticle({ studio, title: "架空の 2 つのタブ", body: "元の本文。" });
+  const url = studio.url();
+  const other = await studio.context().newPage();
+  await other.goto(url);
+  await openView({ studio: other, view: "編集" });
+  const body = other.getByRole("textbox", { name: "Markdown" });
+  await expect(body).toHaveValue("元の本文。");
+  // 通信できないタブ。保存の POST だけを落とす
+  await other.route("**/lab/blog/manage/**", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.fallback(),
+  );
+  await body.fill("保存できていない本文。");
+  await expect(other.getByText("保存できませんでした。")).toBeVisible();
+
+  await writeBody({ studio, body: "先に保存した本文。" });
+  await other.close();
+
+  const reopened = await studio.context().newPage();
+  await reopened.goto(url);
+  await openView({ studio: reopened, view: "編集" });
+  await expect(reopened.getByRole("textbox", { name: "Markdown" })).toHaveValue(
+    "保存できていない本文。",
+  );
+  await expect(reopened.getByText("別の場所で更新されています")).toBeVisible();
+});

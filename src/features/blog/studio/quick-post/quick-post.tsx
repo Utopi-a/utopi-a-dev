@@ -5,17 +5,37 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { quickPublishAction, withdrawPostAction } from "@/features/blog/actions";
+import { quickPublishAction, undoPublishAction } from "@/features/blog/actions";
 import { cn } from "@/lib/cn";
 import { callAction } from "../call-action";
+import { createDeviceCopyKey } from "../device-copies";
 import { imageFiles } from "../edit/image-files";
 import { StudioDialog } from "../studio-dialog";
 import { composeShortBody } from "./compose-short-body";
-import { newQuickDraft, type QuickDraft, readQuickDraft, writeQuickDraft } from "./quick-draft";
+import {
+  newQuickDraft,
+  openQuickDraft,
+  type QuickDraft,
+  quickDraftPrefix,
+  removeUnownedQuickDraft,
+  shortBodySchema,
+  writeQuickDraft,
+} from "./quick-draft";
 import { QuickPhotoList } from "./quick-photo-list";
 import { toUploadedPhotos, useQuickPhotos } from "./use-quick-photos";
 
-export function QuickPost({ isInitiallyOpen = false }: { isInitiallyOpen?: boolean }) {
+const TOO_LONG = `写真の分を含めて ${shortBodySchema.maxLength?.toLocaleString("ja-JP")} 文字までです。短くしてください。`;
+
+type PublishedShort = Pick<QuickDraft, "id" | "text" | "photos"> & { revision: number };
+
+export function QuickPost({
+  userId,
+  isInitiallyOpen = false,
+}: {
+  userId: string;
+  isInitiallyOpen?: boolean;
+}) {
+  const [copyKey] = useState(() => createDeviceCopyKey({ prefix: quickDraftPrefix({ userId }) }));
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<QuickDraft | null>(null);
   const [isKeptOnDevice, setIsKeptOnDevice] = useState(true);
@@ -26,15 +46,18 @@ export function QuickPost({ isInitiallyOpen = false }: { isInitiallyOpen?: boole
   const draftRef = useRef<QuickDraft | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const store = useCallback((next: QuickDraft) => {
-    draftRef.current = next;
-    setDraft(next);
-    setIsKeptOnDevice(writeQuickDraft({ draft: next }));
-  }, []);
+  const store = useCallback(
+    (next: QuickDraft) => {
+      draftRef.current = next;
+      setDraft(next);
+      setIsKeptOnDevice(writeQuickDraft({ key: copyKey, draft: next }));
+    },
+    [copyKey],
+  );
 
   const { items, itemsRef, add, retry, remove, reset, setAlt } = useQuickPhotos({
     onChange: (next) => {
-      const current = draftRef.current ?? readQuickDraft();
+      const current = draftRef.current ?? newQuickDraft();
       store({ ...current, photos: toUploadedPhotos({ items: next }) });
     },
   });
@@ -53,24 +76,29 @@ export function QuickPost({ isInitiallyOpen = false }: { isInitiallyOpen?: boole
   const open = () => {
     // 閉じている間も送っている写真は、端末の書きかけにはまだ無い
     if (itemsRef.current.some(({ upload }) => upload.type !== "uploaded")) setIsOpen(true);
-    else load(readQuickDraft());
+    else load(openQuickDraft({ userId, key: copyKey }));
   };
 
   // 書きかけは端末にあるので、サーバーの描画では開けない
   useEffect(() => {
-    if (isInitiallyOpen) load(readQuickDraft());
-  }, [isInitiallyOpen, load]);
+    removeUnownedQuickDraft();
+    if (isInitiallyOpen) load(openQuickDraft({ userId, key: copyKey }));
+  }, [isInitiallyOpen, load, userId, copyKey]);
 
-  const undo = async ({ id, text, photos }: Pick<QuickDraft, "id" | "text" | "photos">) => {
-    const result = await callAction({ run: () => withdrawPostAction({ postId: id }) });
+  const undo = async (published: PublishedShort) => {
+    const { id, text, photos, revision } = published;
+    const result = await callAction({
+      run: () => undoPublishAction({ postId: id, publishedRevision: revision }),
+    });
     if (!result.ok) {
+      const canRetry = result.code !== "conflict";
       toast.error(`取り消せませんでした。${result.error}`, {
-        action: { label: "もう一度", onClick: () => void undo({ id, text, photos }) },
+        action: canRetry && { label: "もう一度", onClick: () => void undo(published) },
       });
       return;
     }
     // 取り下げた短文と混ざらないよう、戻した内容は新しい id で投稿する
-    const current = readQuickDraft();
+    const current = draftRef.current ?? newQuickDraft();
     const restored = newQuickDraft({
       text: [text, current.text.trim()].filter(Boolean).join("\n\n"),
       photos: [...photos, ...current.photos],
@@ -87,11 +115,15 @@ export function QuickPost({ isInitiallyOpen = false }: { isInitiallyOpen?: boole
 
   const send = async () => {
     if (!draft || !canSend || isSendingRef.current) return;
+    const { id, text, photos, unconfirmedBodies } = draft;
+    const body = composeShortBody({ text, photos });
+    if (!shortBodySchema.safeParse(body).success) {
+      setError(TOO_LONG);
+      return;
+    }
     isSendingRef.current = true;
     setIsSending(true);
     setError(null);
-    const { id, text, photos, unconfirmedBodies } = draft;
-    const body = composeShortBody({ text, photos });
     // 応答の前に画面を閉じても、次に開いたときに送信済みと分かるよう先に残す
     store({ ...draft, unconfirmedBodies: [...new Set([...unconfirmedBodies, body])] });
     const result = await callAction({
@@ -100,8 +132,13 @@ export function QuickPost({ isInitiallyOpen = false }: { isInitiallyOpen?: boole
     isSendingRef.current = false;
     setIsSending(false);
     if (!result.ok) {
-      if (result.code === "conflict") store(newQuickDraft({ text, photos, isSeparatePost: true }));
-      else setError(result.error);
+      if (result.code === "conflict") {
+        store(newQuickDraft({ text, photos, isSeparatePost: true }));
+        return;
+      }
+      // unavailable 以外は、サーバーが公開せずに断ったと分かっている
+      if (result.code !== "unavailable") store(draft);
+      setError(result.error);
       return;
     }
     store(newQuickDraft());
@@ -109,7 +146,10 @@ export function QuickPost({ isInitiallyOpen = false }: { isInitiallyOpen?: boole
     setIsOpen(false);
     toast.success("短文を公開しました", {
       duration: 10_000,
-      action: { label: "取り消す", onClick: () => void undo({ id, text, photos }) },
+      action: {
+        label: "取り消す",
+        onClick: () => void undo({ id, text, photos, revision: result.value.revision }),
+      },
     });
   };
 

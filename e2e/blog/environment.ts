@@ -28,6 +28,11 @@ export function buildOwnerEmail({ parallelIndex }: { parallelIndex: number }) {
   return `blog-e2e-owner-${parallelIndex}@example.invalid`;
 }
 
+/** 同じブラウザを使う、もう 1 人の持ち主。 */
+export function buildCoOwnerEmail({ parallelIndex }: { parallelIndex: number }) {
+  return `blog-e2e-co-owner-${parallelIndex}@example.invalid`;
+}
+
 export const appEnv = {
   DATABASE_URL: databaseUrl,
   BETTER_AUTH_SECRET: "blog-e2e-only-secret-0123456789abcdef",
@@ -35,9 +40,12 @@ export const appEnv = {
   NEXT_PUBLIC_APP_URL: appUrl,
   AUTH_ALLOW_SIGNUP: "true",
   AUTH_REQUIRE_EMAIL_VERIFICATION: "false",
-  OWNER_EMAILS: Array.from({ length: workerCount }, (_, parallelIndex) =>
+  OWNER_EMAILS: Array.from({ length: workerCount }, (_, parallelIndex) => [
     buildOwnerEmail({ parallelIndex }),
-  ).join(","),
+    buildCoOwnerEmail({ parallelIndex }),
+  ])
+    .flat()
+    .join(","),
   GALLERY_STORAGE_ENDPOINT: storageUrl,
   GALLERY_STORAGE_BUCKET: "blog-e2e",
   GALLERY_STORAGE_ACCESS_KEY_ID: "blog-e2e",

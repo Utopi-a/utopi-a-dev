@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import type { TocItem } from "@/features/blog/markdown/render-markdown";
 import type { PublicPost, PublicPostSummary } from "@/features/blog/model";
+import { buildMarkdownLink } from "@/features/blog/public-view/build-markdown-link";
+import { buildPostUrl } from "@/features/blog/public-view/post-metadata";
 import { PostTags } from "@/features/blog/public-view/post-tags";
 import { formatBlogDate, getPostTitle } from "@/features/blog/public-view/post-text";
+import { SharePost } from "@/features/blog/public-view/share-post";
 import { EntryRow } from "@/features/portfolio/entry-row/entry-row";
 import { PageHeader } from "@/features/portfolio/page-header/page-header";
 import "./blog.css";
@@ -31,6 +34,8 @@ export function BlogArticle({ post, content, toc, related }: BlogArticleProps) {
   const updatedDate = formatBlogDate({ date: post.updatedAt });
   const isUpdated =
     Date.parse(post.updatedAt) > Date.parse(post.publishedAt) && updatedDate !== publishedDate;
+  const title = getPostTitle({ post });
+  const url = buildPostUrl({ post });
   return (
     <>
       <article className="blog-article">
@@ -66,6 +71,7 @@ export function BlogArticle({ post, content, toc, related }: BlogArticleProps) {
           </>
         ) : null}
         <div className="blog-prose blog-article-body">{content}</div>
+        <SharePost title={title} url={url} markdownLink={buildMarkdownLink({ title, url })} />
       </article>
       {related.length > 0 ? (
         <section className="blog-related">

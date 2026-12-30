@@ -3,6 +3,11 @@ import type { PublicPost } from "@/features/blog/model";
 import { getPostDescription, getPostTitle } from "@/features/blog/public-view/post-text";
 import { feedAlternates, siteMetadataConfig } from "@/features/portfolio/site-metadata";
 
+/** 開いた URL の追跡用パラメーターを含まない、記事の正規の URL。 */
+export function buildPostUrl({ post }: { post: Pick<PublicPost, "slug"> }) {
+  return `${siteMetadataConfig.siteUrl}/blog/${post.slug}`;
+}
+
 export function buildPostMetadata({ post }: { post: PublicPost }): Metadata {
   const title = getPostTitle({ post });
   const description = getPostDescription({ post });
@@ -28,7 +33,7 @@ export function buildPostMetadata({ post }: { post: PublicPost }): Metadata {
 
 /** script 要素に入れる JSON。本文由来の文字が要素を閉じないよう `<` を逃がす。 */
 export function buildPostJsonLd({ post }: { post: PublicPost }) {
-  const url = `${siteMetadataConfig.siteUrl}/blog/${post.slug}`;
+  const url = buildPostUrl({ post });
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "BlogPosting",

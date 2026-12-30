@@ -73,3 +73,20 @@ test("直したほうがよいものを warning にする", () => {
     ["warning", "code-without-language", 11],
   ]);
 });
+
+test("カードとして表示されない書き方だけを error にする", () => {
+  const url = "https://example.com/a";
+  const body = [
+    `::card[名前](${url})`,
+    `::ad[](<${url}>)`,
+    `文\n::ad[名前](${url})`,
+    `- ::card[名前](${url})`,
+    "::card[名前](http://example.com/a)",
+    `\`::ad[名前](${url})\``,
+  ].join("\n\n");
+  expect(check({ body })).toEqual([
+    ["error", "invalid-card", 6],
+    ["error", "invalid-card", 8],
+    ["error", "invalid-card", 10],
+  ]);
+});

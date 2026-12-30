@@ -29,6 +29,13 @@ export function normalizeLinkUrl(url: string) {
   return pathname + search + hash;
 }
 
+/** カードにしてよい、ログイン情報を含まない https の URL。 */
+export function isCardUrl(url: string) {
+  if (!URL.canParse(url)) return false;
+  const { protocol, username, password } = new URL(url);
+  return protocol === "https:" && !username && !password;
+}
+
 export function normalizeImageUrl(url: string) {
   if (findImageAssetId(url)) return url;
   return /^https:\/\//i.test(url) ? `https${url.slice(5)}` : null;

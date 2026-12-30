@@ -1,5 +1,6 @@
 import { toPlainText } from "@/features/blog/markdown/plain-text";
 import type { PublicPostSummary } from "@/features/blog/model";
+import { buildPostUrl } from "@/features/blog/public-view/post-metadata";
 import { getPostTitle } from "@/features/blog/public-view/post-text";
 import { siteMetadataConfig } from "@/features/portfolio/site-metadata";
 
@@ -23,7 +24,7 @@ function escapeXml({ text }: { text: string }) {
 export function buildBlogFeed({ posts }: { posts: PublicPostSummary[] }) {
   const { siteUrl, applicationName, lang } = siteMetadataConfig;
   const items = posts.map((post) => {
-    const url = `${siteUrl}/blog/${post.slug}`;
+    const url = buildPostUrl({ post });
     const body = post.shortBody ?? "";
     const description = post.excerpt || toPlainText({ body });
     return [

@@ -52,7 +52,7 @@ test("Markdown が公開ページとプレビューで同じように表示さ�
     await expectNoHorizontalScroll({ page });
   }
 
-  await visitor.getByRole("button", { name: "コピー" }).click();
+  await visitor.getByRole("button", { name: "コピー", exact: true }).click();
   await expect(visitor.getByText("コピーしました")).toBeVisible();
   expect((await visitor.evaluate(() => navigator.clipboard.readText())).trimEnd()).toBe(code);
 

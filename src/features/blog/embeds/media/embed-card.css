@@ -1,0 +1,70 @@
+.blog-embed-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  inline-size: 100%;
+  margin-inline: auto;
+  line-height: 1.6;
+}
+
+/* 縦長の動画と投稿は、本文の幅まで広げると画面に収まらない */
+.blog-embed-card[data-size="portrait"] {
+  max-inline-size: 20rem;
+}
+.blog-embed-card:is([data-size="x"], [data-size="instagram"]) {
+  max-inline-size: 34rem;
+}
+
+.blog-embed-frame {
+  display: block;
+  inline-size: 100%;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--muted);
+  /* ページと配色が違う iframe の背後を、ブラウザが不透明な白で塗らないようにする */
+  color-scheme: light;
+}
+.blog-embed-card[data-size="landscape"] .blog-embed-frame {
+  aspect-ratio: 16 / 9;
+  /* YouTube のプレーヤーは 200px 四方以上で表示する決まりになっている */
+  min-block-size: 200px;
+}
+.blog-embed-card[data-size="portrait"] .blog-embed-frame {
+  aspect-ratio: 9 / 16;
+}
+.blog-embed-card:is([data-size="x"], [data-size="instagram"]) .blog-embed-frame {
+  block-size: 24rem;
+}
+/* X は角丸のカードの外側が透けるので、枠の色を敷かない */
+.blog-embed-card[data-size="x"] iframe {
+  background: transparent;
+}
+/* Instagram は明るい配色しかなく、背景が透けるとダークテーマで文字が読めない */
+.blog-embed-card[data-size="instagram"] iframe {
+  background: white;
+}
+
+button.blog-embed-frame {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+button.blog-embed-frame:hover {
+  background: var(--accent);
+}
+
+.blog-embed-card .blog-embed-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2.75rem;
+  color: var(--primary);
+  font-size: 0.875rem;
+}
+
+:is(.blog-embed-frame, .blog-embed-link):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

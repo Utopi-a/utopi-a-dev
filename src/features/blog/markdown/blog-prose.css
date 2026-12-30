@@ -11,9 +11,11 @@
   }
 }
 
-/* 商品カードは自分の見た目を持つので、本文の指定を及ぼさない */
+/* 商品とリンクのカードは自分の見た目を持つので、本文の指定を及ぼさない */
 .blog-prose
-:is(p, ul, ol, blockquote, figure, pre, h2, h3, h4, h5, h6):not(:where(.blog-product *)) {
+:is(p, ul, ol, blockquote, figure, pre, h2, h3, h4, h5, h6):not(
+  :where(.blog-product *, .blog-embed *)
+) {
   margin: 1em 0;
 }
 .blog-prose > :first-child {
@@ -23,7 +25,7 @@
   margin-bottom: 0;
 }
 
-.blog-prose :is(h2, h3, h4, h5, h6):not(:where(.blog-product *)) {
+.blog-prose :is(h2, h3, h4, h5, h6):not(:where(.blog-product *, .blog-embed *)) {
   margin: 1.6em 0 0.6em;
   font-weight: 700;
   line-height: 1.45;
@@ -32,11 +34,11 @@
   word-break: auto-phrase;
   scroll-margin-top: 6rem;
 }
-.blog-prose h2:not(:where(.blog-product *)) {
+.blog-prose h2:not(:where(.blog-product *, .blog-embed *)) {
   margin-top: 1.75em;
   font-size: 1.45em;
 }
-.blog-prose h3:not(:where(.blog-product *)) {
+.blog-prose h3:not(:where(.blog-product *, .blog-embed *)) {
   font-size: 1.2em;
 }
 .blog-prose .blog-anchor {
@@ -57,27 +59,27 @@
   }
 }
 
-.blog-prose a:not(:where(.blog-product *)) {
+.blog-prose a:not(:where(.blog-product *, .blog-embed *)) {
   color: var(--primary);
   text-underline-offset: 0.25em;
 }
-.blog-prose a:not(.blog-anchor, .blog-product *) {
+.blog-prose a:not(.blog-anchor, .blog-product *, .blog-embed *) {
   text-decoration-line: underline;
 }
 
-.blog-prose :is(ul, ol):not(:where(.blog-product *)) {
+.blog-prose :is(ul, ol):not(:where(.blog-product *, .blog-embed *)) {
   padding-left: 1.6em;
 }
-.blog-prose ul:not(:where(.blog-product *)) {
+.blog-prose ul:not(:where(.blog-product *, .blog-embed *)) {
   list-style: disc;
 }
-.blog-prose ol:not(:where(.blog-product *)) {
+.blog-prose ol:not(:where(.blog-product *, .blog-embed *)) {
   list-style: decimal;
 }
-.blog-prose li:not(:where(.blog-product *)) {
+.blog-prose li:not(:where(.blog-product *, .blog-embed *)) {
   margin: 0.3em 0;
 }
-.blog-prose li > :is(ul, ol):not(:where(.blog-product *)) {
+.blog-prose li > :is(ul, ol):not(:where(.blog-product *, .blog-embed *)) {
   margin: 0.3em 0;
 }
 .blog-prose li.task-list-item {
@@ -91,18 +93,18 @@
   accent-color: var(--primary);
 }
 
-.blog-prose blockquote:not(:where(.blog-product *)) {
+.blog-prose blockquote:not(:where(.blog-product *, .blog-embed *)) {
   padding-left: 1.2em;
   border-left: 3px solid var(--primary);
   color: var(--muted-foreground);
 }
-.blog-prose hr:not(:where(.blog-product *)) {
+.blog-prose hr:not(:where(.blog-product *, .blog-embed *)) {
   margin: 2.5em 0;
   border: 0;
   border-top: 1px solid var(--border);
 }
 
-.blog-prose img:not(:where(.blog-product *)) {
+.blog-prose img:not(:where(.blog-product *, .blog-embed *)) {
   max-width: 100%;
   height: auto;
   border-radius: var(--radius);
@@ -114,10 +116,10 @@
   display: block;
   margin-inline: auto;
 }
-.blog-prose figure:not(:where(.blog-product *)) {
+.blog-prose figure:not(:where(.blog-product *, .blog-embed *)) {
   margin: 1.6em 0;
 }
-.blog-prose figcaption:not(:where(.blog-product *)) {
+.blog-prose figcaption:not(:where(.blog-product *, .blog-embed *)) {
   margin-top: 0.6em;
   color: var(--muted-foreground);
   font-size: 0.85em;
@@ -136,8 +138,16 @@
 .blog-prose .blog-raw-html {
   white-space: pre-wrap;
 }
-.blog-prose .blog-product {
+.blog-prose :is(.blog-product, .blog-embed) {
   margin: 1.6em 0;
+}
+.blog-prose > .blog-embed:first-child,
+.blog-prose > .blog-embeds:first-child > :first-child {
+  margin-top: 0;
+}
+.blog-prose > .blog-embed:last-child,
+.blog-prose > .blog-embeds:last-child > :last-child {
+  margin-bottom: 0;
 }
 
 .blog-prose .blog-table {
@@ -166,7 +176,7 @@
   font-weight: 600;
 }
 
-.blog-prose code:not(.blog-code code, .blog-product *) {
+.blog-prose code:not(.blog-code code, .blog-product *, .blog-embed *) {
   padding: 0.15em 0.4em;
   border-radius: calc(var(--radius) * 0.5);
   background: var(--muted);

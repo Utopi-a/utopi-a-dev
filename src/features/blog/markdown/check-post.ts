@@ -111,8 +111,18 @@ function checkSource({ body, tree }: { body: string; tree: Root }): CheckIssue[]
         previousDepth = depth;
         break;
       }
-      case "paragraph":
+      case "paragraph": {
+        const isCard = node.children[0]?.data?.hProperties?.dataCard !== undefined;
         for (const [index, source] of getSource({ node, body }).split("\n").entries()) {
+          if (/^\s*::(?:card|ad)\[/.test(source) && !isCard) {
+            issues.push({
+              level: "error",
+              code: "invalid-card",
+              message:
+                "カードとして表示されません。引用やリストの外に置き、前後を空行で区切り、::card[名前](https://…) の形で書いてください",
+              line: line === undefined ? undefined : line + index,
+            });
+          }
           if (!/^\s*::product\[[^\]]*\]\s*$/.test(source)) continue;
           issues.push({
             level: "error",
@@ -123,6 +133,7 @@ function checkSource({ body, tree }: { body: string; tree: Root }): CheckIssue[]
           });
         }
         break;
+      }
     }
   });
   return issues;

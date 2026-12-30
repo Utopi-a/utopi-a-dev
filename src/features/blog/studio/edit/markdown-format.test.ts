@@ -33,6 +33,8 @@ type Case = [format: MarkdownFormat, before: string, after: string];
 describe("行内の書式", () => {
   it.each<Case>([
     ["bold", "これは‹大事›です", "これは**‹大事›**です"],
+    ["italic", "‹共役 $x^*y^*$ を使う›", "*‹共役 $x^*y^*$ を使う›*"],
+    ["italic", "‹[x](https://a.b/c*d*e)›", "*‹[x](https://a.b/c*d*e)›*"],
     ["italic", "これは‹大事›です", "これは*‹大事›*です"],
     ["strike", "これは‹大事›です", "これは~~‹大事›~~です"],
     ["code", "‹a›です", "`‹a›`です"],
@@ -207,6 +209,7 @@ describe("改行", () => {
 
 describe("リンクと画像", () => {
   it.each<Case>([
+    ["link", '[a|](https://b.c "題")', "‹a›"],
     ["link", "|", "[‹リンクの文字›](https://)"],
     ["link", "‹公式サイト›です", "[公式サイト](‹https://›)です"],
     ["link", "‹https://example.com/a›", "[‹リンクの文字›](https://example.com/a)"],
@@ -310,4 +313,12 @@ it.each(FORMATS)("%s は、どの選択範囲でも文字を失わず、本文�
       if (!isSafe) expect({ start, end, edit, result }).toBe("文字と範囲が保たれる");
     }
   }
+});
+
+it("表の複数行は各セルだけ強調し、区切り行を残す", () => {
+  const value = "| a | b |\n| --- | --- |\n| c | d |";
+  const edit = formatMarkdown({ value, start: 0, end: value.length, format: "bold" });
+  const result = value.slice(0, edit.from) + edit.text + value.slice(edit.to);
+  expect(result).toBe("| **a** | **b** |\n| --- | --- |\n| **c** | **d** |");
+  expect(parseMarkdown({ body: result }).children[0].type).toBe("table");
 });

@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { visit } from "unist-util-visit";
+import { SKIP, visit } from "unist-util-visit";
 import { getSource, parseMarkdown } from "@/features/blog/markdown/parse-markdown";
 import { collectText } from "@/features/blog/markdown/plain-text";
 import type { Edit } from "./markdown-input";
@@ -135,9 +135,17 @@ function toBlankLine({ before }: { before: string }) {
 
 export function hasInsertedReference({ value, edit }: { value: string; edit: Edit }) {
   const body = value.slice(0, edit.from) + edit.text + value.slice(edit.to);
-  let found = false;
-  visit(parseMarkdown({ body }), "footnoteReference", (node) => {
-    if (node.position?.end.offset === edit.selectStart) found = true;
+  const tree = parseMarkdown({ body });
+  const previous = new Set<string>();
+  visit(parseMarkdown({ body: value }), "footnoteDefinition", (node) => {
+    previous.add(node.identifier);
   });
-  return found;
+  let found = false;
+  visit(tree, (node) => {
+    if (node.type === "link" || node.type === "linkReference") return SKIP;
+    if (node.type === "footnoteDefinition") previous.delete(node.identifier);
+    if (node.type === "footnoteReference" && node.position?.end.offset === edit.selectStart)
+      found = true;
+  });
+  return found && !previous.size;
 }

@@ -1,4 +1,5 @@
 import type { Definition, Nodes } from "mdast";
+import { visit } from "unist-util-visit";
 import { getSource, parseMarkdown } from "@/features/blog/markdown/parse-markdown";
 
 type HeadingFormat = "h2" | "h3" | "h4" | "h5" | "h6";
@@ -141,17 +142,69 @@ function hasEmphasis({ run, marker }: { run: number; marker: string }) {
   return marker === "*" ? run % 2 === 1 : run >= marker.length;
 }
 
+function emphasisRanges({ target, type }: { target: Target; type: Nodes["type"] }) {
+  const { value } = target;
+  const markers = new Map<number, number>();
+  const cells = new Map<number, Range[]>();
+  visit(parseMarkdown({ body: value }), (node) => {
+    if (!node.position) return;
+    const { start, end } = node.position;
+    if (node.type === type && start.offset !== undefined && end.offset !== undefined)
+      markers.set(start.offset, end.offset);
+    if (node.type !== "table") return;
+    // 区切り行とセル間の縦棒は書式の対象から外す。
+    const header = node.children[0]?.position?.start.offset;
+    if (header !== undefined) cells.set(findLineEnd({ value, at: header }) + 1, []);
+    for (const row of node.children) {
+      const start = row.position?.start.offset;
+      if (start === undefined) continue;
+      const spans: Range[] = [];
+      cells.set(findLineStart({ value, at: start }), spans);
+      for (const cell of row.children) {
+        const from = cell.children[0]?.position?.start.offset;
+        const to = cell.children.at(-1)?.position?.end.offset;
+        if (from !== undefined && to !== undefined) spans.push({ from, to });
+      }
+    }
+  });
+  const ranges = findContentRanges(target).flatMap((range) => {
+    if (!cells.size) return [range];
+    const spans = cells.get(findLineStart({ value, at: range.from }));
+    return spans
+      ? spans
+          .map((cell) => ({
+            from: Math.max(cell.from, range.from),
+            to: Math.min(cell.to, range.to),
+          }))
+          .filter((cell) => cell.to > cell.from)
+      : [range];
+  });
+  return { markers, ranges };
+}
+
 function formatEmphasis({ target, format }: { target: Target; format: EmphasisFormat }) {
   const { value } = target;
   const { marker, placeholder, nodeType } = EMPHASIS[format];
   const size = marker.length;
-  const ranges = findContentRanges(target);
+  const { markers, ranges } = emphasisRanges({ target, type: nodeType });
   const caret = findCaret(target);
   const around = ranges.length === 0 ? { from: caret, to: caret } : ranges[0];
-  const enclosing = ranges.length <= 1 && findEnclosing({ value, range: around, type: nodeType });
-  if (enclosing) return unwrap({ value, range: around, enclosing, size });
+  if (ranges.length <= 1) {
+    const enclosing = [...markers].findLast(([from, to]) =>
+      around.from === around.to
+        ? from < around.from && around.to < to
+        : from <= around.from && around.to <= to,
+    );
+    if (enclosing)
+      return unwrap({
+        value,
+        range: around,
+        enclosing: { from: enclosing[0], to: enclosing[1] },
+        size,
+      });
+  }
 
-  if (ranges.length > 0 && ranges.every((range) => isEmphasized({ value, range, marker }))) {
+  if (ranges.length > 0 && ranges.every(({ from, to }) => markers.get(from) === to)) {
     return replaceRanges({
       value,
       ranges,
@@ -162,7 +215,7 @@ function formatEmphasis({ target, format }: { target: Target; format: EmphasisFo
     countRunBefore({ value, at: around.from, char: marker[0] }),
     countRunAfter({ value, at: around.to, char: marker[0] }),
   );
-  if (ranges.length <= 1 && hasEmphasis({ run: outerRun, marker })) {
+  if (ranges.length === 0 && hasEmphasis({ run: outerRun, marker })) {
     const text = value.slice(around.from, around.to);
     return makeEdit({ from: around.from - size, to: around.to + size, text });
   }
@@ -172,7 +225,16 @@ function formatEmphasis({ target, format }: { target: Target; format: EmphasisFo
 
   const pieces = ranges.map((range) => {
     const { from, to, lead, tail } = fitEmphasis({ value, range });
-    const inner = removeEmphasis({ text: value.slice(from, to), marker });
+    let inner = "";
+    let cursor = from;
+    for (let i = from; i < to; i++) {
+      const end = markers.get(i);
+      if (end === undefined || end > to) continue;
+      inner += value.slice(cursor, i) + value.slice(i + size, end - size);
+      cursor = end;
+      i = end - 1;
+    }
+    inner += value.slice(cursor, to);
     return { from, to, open: `${lead}${marker}`, inner, close: `${marker}${tail}` };
   });
   if (pieces.length === 1) {
@@ -263,31 +325,6 @@ function insertInline({
     text: `${lead}${marker}${placeholder}${marker}${tail}`,
     select: { from, to: from + placeholder.length },
   });
-}
-
-function isEmphasized({ value, range, marker }: { value: string; range: Range; marker: string }) {
-  const { from, to } = range;
-  const text = value.slice(from, to);
-  const char = marker[0];
-  const run = Math.min(
-    countRunAfter({ value: text, at: 0, char }),
-    countRunBefore({ value: text, at: text.length, char }),
-  );
-  if (text.length <= marker.length * 2 || !hasEmphasis({ run, marker })) return false;
-  // `**a** と **b**` は 1 つの太字ではない
-  const inner = text.slice(run, text.length - run);
-  const innerRuns = inner.match(char === "*" ? /\*+/g : /~+/g) ?? [];
-  return innerRuns.every(({ length }) => !hasEmphasis({ run: length, marker }));
-}
-
-/** 同じ書式は入れ子にできないので、内側の記号を外す。コードの中の記号は残す。 */
-function removeEmphasis({ text, marker }: { text: string; marker: string }) {
-  const patterns: Record<string, RegExp> = {
-    "**": /(`+)[^`][\s\S]*?\1|\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?!\*)/g,
-    "*": /(`+)[^`][\s\S]*?\1|(?<![\\*])\*(?=[^\s*])(.+?)(?<=[^\s*\\])\*(?!\*)/g,
-    "~~": /(`+)[^`][\s\S]*?\1|~~(?=[^\s~])(.+?)(?<=[^\s~])~~/g,
-  };
-  return text.replace(patterns[marker], (match, _code, inner?: string) => inner ?? match);
 }
 
 const PUNCTUATION = /[\p{P}\p{S}]/u;
@@ -825,8 +862,9 @@ function insertBreak({ target }: { target: Target }) {
 }
 
 const LINK =
-  /(?<!!)\[((?:[^[\]\\\n]|\\.)*)\](?:\((?:<[^<>\n]*>|[^\s()<>]*)\)|\[(?!\^)[^[\]\n]+\])/g;
-const IMAGE = /!\[((?:[^[\]\\\n]|\\.)*)\]\((?:<[^<>\n]*>|[^\s()<>]*)\)/g;
+  /(?<!!)\[((?:[^[\]\\\n]|\\.)*)\](?:\((?:<[^<>\n]*>|[^\s()<>]*)(?:[ \t]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\([^()]*\)))?\)|\[(?!\^)[^[\]\n]+\])/g;
+const IMAGE =
+  /!\[((?:[^[\]\\\n]|\\.)*)\]\((?:<[^<>\n]*>|[^\s()<>]*)(?:[ \t]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\([^()]*\)))?\)/g;
 const DEFINITION_LINE = /^ {0,3}\[(?!\^)[^[\]\n]+\]:/;
 
 function formatLink({

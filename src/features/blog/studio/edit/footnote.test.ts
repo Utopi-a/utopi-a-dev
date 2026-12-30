@@ -1,7 +1,7 @@
 import { render, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { renderMarkdown } from "@/features/blog/markdown/render-markdown";
-import { insertFootnote, listFootnotes } from "./footnote";
+import { hasInsertedReference, insertFootnote, listFootnotes } from "./footnote";
 
 type Note = Parameters<typeof insertFootnote>[0]["note"];
 
@@ -160,4 +160,15 @@ test("登録済みの脚注は参照だけを足し、複数の場所から同�
   expect(references).toHaveLength(2);
   expect(notes).toHaveLength(1);
   expect(within(notes[0]).getAllByRole("link", { name: /へ戻る/ })).toHaveLength(2);
+});
+
+test.each([
+  "元の注[^1]\n\n|[^1]: 出典",
+  "[文|章](https://example.com)",
+  "[文|章][a]\n\n[a]: /blog",
+])("リンク内や定義の直前へ脚注を入れない %s", (marked) => {
+  const start = marked.indexOf("|");
+  const value = marked.replace("|", "");
+  const edit = insertFootnote({ value, start, end: start, note: { text: "補足" } });
+  expect(hasInsertedReference({ value, edit })).toBe(false);
 });

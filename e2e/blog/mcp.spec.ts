@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
+import sharp from "sharp";
 import { appUrl } from "./environment";
 import { expect, test } from "./fixtures";
 import { openView, writeBody } from "./studio-steps";
@@ -75,6 +76,7 @@ async function answerAuthorization({
     })}`,
   );
   if (canPublish) await studio.getByRole("checkbox", { name: /公開・取り下げ・削除/ }).check();
+  await expect(studio.getByText(/画像のアップロード/)).toBeVisible();
   await studio.getByRole("button", { name: answer, exact: true }).click();
   await studio.waitForURL((url) => url.origin + url.pathname === client.redirectUri);
   const callback = new URL(studio.url()).searchParams;
@@ -222,6 +224,7 @@ for (const client of [claude, chatGpt]) {
         "list_products",
         "propose_edit",
         "save_draft",
+        "upload_asset",
       ]);
       const crossOrigin = await postMcp({
         request,
@@ -315,6 +318,101 @@ for (const client of [claude, chatGpt]) {
     });
   });
 }
+
+test("画像を Base64 で受け取って非公開で保存し、再送では同じ画像を返す", async ({
+  studio,
+  visitor,
+}) => {
+  const { request } = visitor;
+  await keepRedirectsLocal({ page: studio });
+  const grant = await approve({ studio, request, client: chatGpt });
+  const token = await getAccessToken({ request, grant });
+  const fileName = "架空の写真.png";
+  // 圧縮の効かない画像で、案内している 750KiB に近い大きさにする
+  const photo = await sharp(randomBytes(500 * 500 * 3), {
+    raw: { width: 500, height: 500, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  expect(photo.length).toBeGreaterThan(700 * 1024);
+  expect(photo.length).toBeLessThanOrEqual(750 * 1024);
+  const dataBase64 = photo.toString("base64");
+  const call = (args: Record<string, unknown>) => ({
+    request,
+    method: "tools/call",
+    params: { name: "upload_asset", arguments: args },
+  });
+  const upload = (args: Record<string, unknown>) =>
+    callMcp<
+      ToolResult<{
+        code: string;
+        asset: { id: string; url: string; fileName: string; width: number; height: number };
+      }> & { content: { text: string }[] }
+    >({ ...call(args), token });
+  const listAssets = async () => {
+    const response = await studio.request.get("/api/blog/assets");
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as { assets: { id: string }[] }).assets;
+  };
+
+  await test.step("認証の無い送信、壊れた Base64、画像でないもの、大きすぎるものを断る", async () => {
+    expect((await postMcp(call({ fileName, dataBase64 }))).status()).toBe(401);
+    for (const [name, args, field] of [
+      ["空", { fileName, dataBase64: "" }, "dataBase64"],
+      ["padding が無い", { fileName, dataBase64: "QQ" }, "dataBase64"],
+      ["余りのビットが 0 でない", { fileName, dataBase64: "QR==" }, "dataBase64"],
+      ["URL 用の文字", { fileName, dataBase64: "-_-_" }, "dataBase64"],
+      ["改行を含む", { fileName, dataBase64: "QUFB\nQUFB" }, "dataBase64"],
+      ["data URL", { fileName, dataBase64: "data:image/png;base64,QUFB" }, "dataBase64"],
+      ["空のファイル名", { fileName: "", dataBase64: "QUFB" }, "fileName"],
+      ["長すぎるファイル名", { fileName: "a".repeat(201), dataBase64: "QUFB" }, "fileName"],
+      ["知らない引数", { fileName, dataBase64: "QUFB", url: "https://example.com/a.png" }, "url"],
+    ] as const) {
+      const rejected = await upload(args);
+      expect(rejected.isError, name).toBe(true);
+      expect(rejected.content[0].text, name).toContain("Input validation error");
+      expect(rejected.content[0].text, name).toContain(field);
+    }
+
+    const notImage = await upload({
+      fileName,
+      dataBase64: Buffer.from("画像ではない文字列").toString("base64"),
+    });
+    expect(notImage.isError).toBe(true);
+    expect(notImage.structuredContent.code).toBe("invalid");
+
+    const tooLarge = await postMcp({
+      ...call({ fileName, dataBase64: Buffer.alloc(1024 * 1024).toString("base64") }),
+      token,
+    });
+    expect(tooLarge.status()).toBe(413);
+    expect(await listAssets()).toEqual([]);
+  });
+
+  const uploaded = await upload({ fileName, dataBase64 });
+  expect(uploaded.isError ?? false).toBe(false);
+  const { asset } = uploaded.structuredContent;
+  expect(asset).toMatchObject({
+    url: `/blog/media/${asset.id}`,
+    fileName,
+    width: 500,
+    height: 500,
+  });
+
+  await test.step("再送では同じ画像を返し、増やさない", async () => {
+    const resent = await upload({ fileName: "別の名前.png", dataBase64 });
+    expect(resent.structuredContent.asset).toEqual(asset);
+    expect((await listAssets()).map(({ id }) => id)).toEqual([asset.id]);
+  });
+
+  await test.step("公開した記事で使うまで、持ち主にだけ見せる", async () => {
+    expect((await request.get(asset.url)).status()).toBe(404);
+    const owned = await studio.request.get(asset.url);
+    expect(owned.status()).toBe(200);
+    expect(owned.headers()["cache-control"]).toBe("private, no-store");
+    expect(await sharp(await owned.body()).metadata()).toMatchObject({ width: 500, height: 500 });
+  });
+});
 
 test("接続のキャンセル、違う PKCE、認可コードの再利用ではトークンを渡さない", async ({
   studio,

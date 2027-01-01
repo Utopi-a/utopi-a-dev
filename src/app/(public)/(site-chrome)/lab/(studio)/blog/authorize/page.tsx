@@ -19,7 +19,9 @@ export default async function Authorize({
       <h1 className="text-2xl font-semibold tracking-tight">
         {client.name} にブログへの接続を許可しますか？
       </h1>
-      <p>非公開の原稿、修正メモ、商品を読み取り、下書きの作成・更新と改稿案の提出ができます。</p>
+      <p>
+        非公開の原稿、修正メモ、商品を読み取り、下書きの作成・更新、画像のアップロード、改稿案の提出ができます。
+      </p>
       <form action="/api/blog/oauth/approve" method="post" className="space-y-5">
         <input type="hidden" name="userId" value={owner.value.userId} />
         {[

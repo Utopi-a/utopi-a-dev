@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { revalidateTag } from "next/cache";
 import { z } from "zod";
+import { uploadAsset } from "@/features/blog/assets/upload-asset";
 import { describeError } from "@/features/blog/describe-error";
 import type { AgentActor, BlogResult } from "@/features/blog/model";
 import { findPostIssues } from "@/features/blog/posts/find-post-issues";
@@ -39,6 +40,7 @@ ${canPublish ? "公開・取り下げ・削除は持ち主が対象と操作を�
 - CommonMark と GitHub Flavored Markdown、数式（$…$、$$…$$）が使える。HTML はタグのまま文字として表示される。題名は title に入れ、本文の見出しは ## から始める。
 - リンクカードと埋め込みは、https の URL だけを 1 行に書き、前後を空行で区切る。対応する動画・音楽・SNS は埋め込み、ほかはカードになる。
 - 題名付きのカードは ::card[題名](https://example.com/page)、広告のリンクは ::ad[題名](https://example.com/item) と書く。
+- 画像は upload_asset で送り、返ってきた asset.url を使って ![説明](asset.url) と書く。
 - 登録済みの商品は ::product[商品の ID] と書く。ID は list_products で確かめる。
 - ::card、::ad、::product は引用やリストの外に置き、前後を空行で区切る。`;
 
@@ -90,6 +92,21 @@ const proposeEditArguments = z.strictObject({
     .max(100)
     .default([])
     .describe("この案で対応した修正メモの ID。get_post の comments で確かめる"),
+});
+
+const uploadAssetArguments = z.strictObject({
+  fileName: z.string().min(1).max(200).describe("拡張子を含む画像のファイル名"),
+  dataBase64: z
+    .string()
+    .min(1)
+    .max(1024 * 1024)
+    // Buffer は不正な文字や欠けた padding を黙って読み飛ばすので、符号化し直して一致を確かめる
+    .refine((value) => Buffer.from(value, "base64").toString("base64") === value, {
+      message: "padding 付きの標準 Base64 を、改行や data: の接頭辞を付けずに渡してください",
+    })
+    .describe(
+      "画像ファイルのバイト列を、プログラムで padding 付きの標準 Base64 にした文字列。改行、data: の接頭辞、URL は含めない",
+    ),
 });
 
 function toToolResult({
@@ -239,6 +256,24 @@ export function createBlogMcpServer({
         });
         if (!proposal.ok) return proposal;
         return { ok: true, value: { ...proposal.value, reviewUrl: buildReviewUrl(postId) } };
+      }),
+  );
+
+  server.registerTool(
+    "upload_asset",
+    {
+      title: "画像をアップロードする",
+      description:
+        "手元の JPEG・PNG・WebP を非公開で保存し、本文に書ける asset.url を返す。画像は公開中の記事で使うまで持ち主にしか見えない。リクエスト全体の上限が 1MiB なので、元のファイルは 750KiB 以下を目安にし、超えるときは先に縮小する。dataBase64 はファイルを読むプログラムで作ってそのまま引数に渡し、手で書き写さない。URL からの取得はしないので、画像を外部に公開して渡さない。同じ画像を再送すると、前に保存したものを返す。",
+      inputSchema: uploadAssetArguments,
+      annotations: additive,
+      _meta,
+    },
+    ({ fileName, dataBase64 }) =>
+      respond(async () => {
+        const file = new File([Buffer.from(dataBase64, "base64")], fileName);
+        const asset = await uploadAsset({ actor: agent, file });
+        return asset.ok ? { ok: true, value: { asset: asset.value } } : asset;
       }),
   );
 

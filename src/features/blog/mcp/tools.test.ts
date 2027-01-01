@@ -43,7 +43,7 @@ async function findTool(name: string) {
 }
 
 describe("ツールの一覧", () => {
-  it("読み取りと下書き・改稿案だけを出し、公開や削除を出さない", async () => {
+  it("読み取りと下書き・改稿案・画像の追加だけを出し、公開や削除を出さない", async () => {
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name).sort()).toEqual([
       "check_post",
@@ -53,6 +53,7 @@ describe("ツールの一覧", () => {
       "list_products",
       "propose_edit",
       "save_draft",
+      "upload_asset",
     ]);
   });
 
@@ -64,6 +65,7 @@ describe("ツールの一覧", () => {
     ["create_draft", false, false, true],
     ["save_draft", false, true, true],
     ["propose_edit", false, false, false],
+    ["upload_asset", false, false, true],
   ])("%s の副作用と必要な権限を示す", async (name, readOnlyHint, destructiveHint, idempotentHint) => {
     const tool = await findTool(name);
     expect(tool.annotations).toEqual({
@@ -87,6 +89,7 @@ describe("ツールの一覧", () => {
       ["postId", "baseRevision", "title", "excerpt", "body", "tags", "note"],
       ["commentIds"],
     ],
+    ["upload_asset", ["fileName", "dataBase64"], []],
   ])("%s の引数を示し、知らない引数を許さない", async (name, required, optional) => {
     const { inputSchema } = await findTool(name);
     expect([...(inputSchema.required ?? [])].sort()).toEqual([...required].sort());
@@ -94,6 +97,14 @@ describe("ツールの一覧", () => {
       [...required, ...optional].sort(),
     );
     expect(inputSchema.additionalProperties).toBe(false);
+  });
+
+  it("upload_asset の文字数の上限を示す", async () => {
+    const { inputSchema } = await findTool("upload_asset");
+    expect(inputSchema.properties).toMatchObject({
+      fileName: { type: "string", minLength: 1, maxLength: 200 },
+      dataBase64: { type: "string", minLength: 1, maxLength: 1_048_576 },
+    });
   });
 
   it("接続時に、公開できないこととカードの書き方を伝える", () => {
